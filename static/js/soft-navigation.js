@@ -278,6 +278,8 @@
 
     function canRefreshPage() {
         if (navigationRequest || activeForm) return false;
+        if (document.getElementById('aiCompanionFrame')) return false;
+        if (document.querySelector('#floatingAiDrawer.is-open')) return false;
         const activeElement = document.activeElement;
         if (activeElement && activeElement.closest('.main-content') &&
             activeElement.matches('input, textarea, select, [contenteditable="true"]')) return false;
