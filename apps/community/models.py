@@ -20,10 +20,14 @@ class MediaAsset(models.Model):
     asset_type = models.CharField(max_length=10, choices=TYPE_CHOICES)
     file = models.FileField(
         upload_to='media-assets/%Y/%m/',
+        blank=True,
         validators=[FileExtensionValidator(allowed_extensions=[
             'jpg', 'jpeg', 'png', 'gif', 'webp', 'mp4', 'webm', 'ogv', 'mov', 'mp3', 'm4a', 'ogg', 'wav',
         ])],
     )
+    file_data = models.BinaryField(blank=True, null=True)
+    content_type = models.CharField(max_length=100, blank=True)
+    original_filename = models.CharField(max_length=255, blank=True)
     thumbnail = models.ImageField(upload_to='media-assets/thumbnails/%Y/%m/', blank=True)
     duration_seconds = models.PositiveIntegerField(null=True, blank=True)
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='uploaded_media')
@@ -34,7 +38,15 @@ class MediaAsset(models.Model):
         ordering = ['created_at']
 
     def __str__(self):
-        return f'{self.get_asset_type_display()}: {self.file.name}'
+        return f'{self.get_asset_type_display()}: {self.original_filename or self.file.name}'
+
+    @property
+    def media_url(self):
+        if self.file_data:
+            return f'/community/media/{self.pk}/'
+        if self.file:
+            return self.file.url
+        return ''
 
 
 class PostMedia(models.Model):
@@ -153,6 +165,8 @@ class AnonymousChatSession(models.Model):
     participant2 = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='anon_sessions_2')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='waiting')
     topic = models.CharField(max_length=80, default='General Support', blank=True)
+    participant1_typing_at = models.DateTimeField(null=True, blank=True)
+    participant2_typing_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     ended_at = models.DateTimeField(null=True, blank=True)
 

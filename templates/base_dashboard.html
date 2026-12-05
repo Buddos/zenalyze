@@ -348,6 +348,102 @@
             .main-content { margin-left: 0; width: 100%; max-width: 100%; padding: 1rem; }
             .hamburger { display: flex; }
         }
+
+        /* WhatsApp-style Floating Community Chat Toast */
+        .wa-toast-container {
+            position: fixed;
+            top: 18px;
+            right: 18px;
+            z-index: 10850;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-width: 360px;
+            width: calc(100vw - 36px);
+            pointer-events: none;
+        }
+        .wa-chat-toast {
+            pointer-events: auto;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            background: var(--card-bg);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+            border-left: 4px solid #25D366;
+            border-radius: 16px;
+            padding: 12px 14px;
+            box-shadow: 0 14px 35px rgba(15, 23, 42, 0.22);
+            cursor: pointer;
+            transform: translateX(120%);
+            opacity: 0;
+            transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.28s ease;
+        }
+        .wa-chat-toast.show {
+            transform: translateX(0);
+            opacity: 1;
+        }
+        .wa-chat-toast.hide {
+            transform: translateX(120%);
+            opacity: 0;
+        }
+        .wa-toast-avatar {
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #25D366, #128C7E);
+            color: #ffffff;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            position: relative;
+            overflow: hidden;
+        }
+        .wa-toast-avatar img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .wa-toast-body {
+            flex: 1;
+            min-width: 0;
+        }
+        .wa-toast-title {
+            font-size: 0.84rem;
+            font-weight: 700;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 6px;
+        }
+        .wa-toast-msg {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-top: 2px;
+        }
+        .wa-toast-close {
+            border: 0;
+            background: transparent;
+            color: var(--text-muted);
+            font-size: 1rem;
+            padding: 2px 4px;
+            line-height: 1;
+        }
+        @keyframes bellRing {
+            0%, 100% { transform: rotate(0deg); }
+            20% { transform: rotate(15deg); }
+            40% { transform: rotate(-13deg); }
+            60% { transform: rotate(9deg); }
+            80% { transform: rotate(-6deg); }
+        }
+        .bell-ring {
+            animation: bellRing 0.65s ease;
+        }
     </style>
     <!-- dashboard-page-styles:start -->
     {% block extra_css %}{% endblock %}
@@ -575,6 +671,152 @@
             }
             return cookieValue;
         }
+    </script>
+    <div id="whatsappChatToastContainer" class="wa-toast-container" aria-live="polite"></div>
+    <script>
+        (function () {
+            const LIVE_PULSE_URL = "{% url 'notifications:live_pulse' %}";
+            const MARK_ALL_URL = "{% url 'notifications:mark_all_read' %}";
+            let lastUnreadCount = {{ unread_notifications_count|default:0 }};
+            let lastSeenChatId = Number(sessionStorage.getItem('zenalyze_last_chat_toast_id') || 0);
+            let livePollTimer = null;
+
+            function escapeHtml(str) {
+                const div = document.createElement('div');
+                div.textContent = str || '';
+                return div.innerHTML;
+            }
+
+            window.markAllNotifsReadLive = function (event) {
+                if (event) event.preventDefault();
+                fetch(MARK_ALL_URL, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'X-CSRFToken': getCookie('csrftoken'),
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                })
+                    .then(r => r.json())
+                    .then(() => pollLivePulse())
+                    .catch(() => {});
+            };
+
+            function renderNotificationsDropdown(unreadCount, items) {
+                const dot = document.getElementById('notifBellDot');
+                const bellBtn = document.getElementById('notifBellBtn');
+                const markAllLink = document.getElementById('notifMarkAllLink');
+                const listEl = document.getElementById('notifDropdownList');
+
+                if (dot) {
+                    dot.classList.toggle('d-none', unreadCount <= 0);
+                }
+                if (markAllLink) {
+                    markAllLink.classList.toggle('d-none', unreadCount <= 0);
+                }
+                if (bellBtn && unreadCount > lastUnreadCount) {
+                    const icon = bellBtn.querySelector('i');
+                    if (icon) {
+                        icon.classList.remove('bell-ring');
+                        void icon.offsetWidth;
+                        icon.classList.add('bell-ring');
+                    }
+                }
+                lastUnreadCount = unreadCount;
+
+                if (!listEl) return;
+                if (!items || !items.length) {
+                    listEl.innerHTML = `
+                        <div class="p-4 text-center text-muted small">
+                            <i class="bi bi-bell-slash fs-4 d-block mb-2 text-secondary"></i>
+                            No new notifications
+                        </div>`;
+                    return;
+                }
+                listEl.innerHTML = items.map(n => `
+                    <a href="${escapeHtml(n.link || '#')}" class="notification-item ${n.is_read ? '' : 'unread'}">
+                        <div class="notification-icon ${escapeHtml(n.type || 'system')}">
+                            <i class="bi ${escapeHtml(n.icon_class || 'bi-bell')}"></i>
+                        </div>
+                        <div class="notification-content">
+                            <div class="notification-title">${escapeHtml(n.title)}</div>
+                            <div class="notification-message">${escapeHtml(n.message)}</div>
+                            <div class="notification-time">${escapeHtml(n.time_ago || '')}</div>
+                        </div>
+                    </a>
+                `).join('');
+            }
+
+            function showWhatsAppChatToast(msg) {
+                if (!msg || !msg.id) return;
+                if (document.getElementById('chatStream')) return; // Already in Community Chat
+                const container = document.getElementById('whatsappChatToastContainer');
+                if (!container) return;
+
+                const toast = document.createElement('div');
+                toast.className = 'wa-chat-toast';
+                const avatarHtml = msg.sender_avatar
+                    ? `<img src="${escapeHtml(msg.sender_avatar)}" alt="${escapeHtml(msg.sender_name)}">`
+                    : escapeHtml(msg.sender_initials || 'U');
+
+                toast.innerHTML = `
+                    <div class="wa-toast-avatar">${avatarHtml}</div>
+                    <div class="wa-toast-body">
+                        <div class="wa-toast-title">
+                            <span>${escapeHtml(msg.sender_name)}</span>
+                            <span style="font-size: 0.68rem; color: #25D366; font-weight: 700;">Community</span>
+                        </div>
+                        <div class="wa-toast-msg">${escapeHtml(msg.message)}</div>
+                    </div>
+                    <button type="button" class="wa-toast-close" aria-label="Dismiss">&times;</button>
+                `;
+
+                toast.addEventListener('click', (e) => {
+                    if (e.target.closest('.wa-toast-close')) {
+                        toast.classList.add('hide');
+                        setTimeout(() => toast.remove(), 260);
+                        return;
+                    }
+                    window.location.href = msg.url || '/community/chat/';
+                });
+
+                container.appendChild(toast);
+                requestAnimationFrame(() => toast.classList.add('show'));
+
+                setTimeout(() => {
+                    toast.classList.remove('show');
+                    toast.classList.add('hide');
+                    setTimeout(() => toast.remove(), 280);
+                }, 5000);
+            }
+
+            function pollLivePulse() {
+                if (document.visibilityState !== 'visible') return;
+                fetch(`${LIVE_PULSE_URL}?since_chat_id=${lastSeenChatId}`, {
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                })
+                    .then(r => r.ok ? r.json() : null)
+                    .then(data => {
+                        if (!data || data.status !== 'ok') return;
+                        renderNotificationsDropdown(data.unread_count || 0, data.notifications || []);
+
+                        const chatMsg = data.latest_community_message;
+                        if (chatMsg && chatMsg.id && chatMsg.id > lastSeenChatId) {
+                            lastSeenChatId = chatMsg.id;
+                            sessionStorage.setItem('zenalyze_last_chat_toast_id', String(lastSeenChatId));
+                            showWhatsAppChatToast(chatMsg);
+                        }
+                    })
+                    .catch(() => {});
+            }
+
+            livePollTimer = setInterval(pollLivePulse, 5000);
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') pollLivePulse();
+            });
+            setTimeout(pollLivePulse, 1500);
+        })();
     </script>
     <script src="{% static 'js/soft-navigation.js' %}"></script>
     <!-- dashboard-page-scripts:start -->

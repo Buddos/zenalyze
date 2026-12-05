@@ -499,12 +499,12 @@
                 {% if post.content %}<div class="post-content">{{ post.content }}</div>{% endif %}
                 {% for item in post.media_items.all %}
                     {% if item.media_asset.asset_type == 'image' %}
-                    <a href="{{ item.media_asset.file.url }}" target="_blank" rel="noopener noreferrer" class="d-inline-block mt-3">
-                        <img src="{% if item.media_asset.thumbnail %}{{ item.media_asset.thumbnail.url }}{% else %}{{ item.media_asset.file.url }}{% endif %}" alt="Community post attachment" class="w-100 rounded-3" style="max-height: 360px; object-fit: cover;">
+                    <a href="{{ item.media_asset.media_url }}" target="_blank" rel="noopener noreferrer" class="d-inline-block mt-3">
+                        <img src="{% if item.media_asset.thumbnail %}{{ item.media_asset.thumbnail.url }}{% else %}{{ item.media_asset.media_url }}{% endif %}" alt="Community post attachment" class="w-100 rounded-3" style="max-height: 360px; object-fit: cover;">
                     </a>
                     {% elif item.media_asset.asset_type == 'video' %}
-                    <video class="w-100 rounded-3 mt-3" controls preload="none" {% if item.media_asset.thumbnail %}poster="{{ item.media_asset.thumbnail.url }}"{% endif %}>
-                        <source src="{{ item.media_asset.file.url }}">
+                    <video class="w-100 rounded-3 mt-3" controls preload="metadata" playsinline {% if item.media_asset.thumbnail %}poster="{{ item.media_asset.thumbnail.url }}"{% endif %}>
+                        <source src="{{ item.media_asset.media_url }}">
                         Your browser does not support the video element.
                     </video>
                     {% endif %}

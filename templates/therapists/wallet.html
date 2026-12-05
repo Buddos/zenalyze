@@ -1,0 +1,229 @@
+{% extends "base_dashboard.html" %}
+
+{% block title %}Therapist Wallet &amp; Schedule - Zenalyze{% endblock %}
+{% block topbar_title %}Therapist Wallet &amp; Bookings{% endblock %}
+{% block topbar_subtitle %}Manage session escrow, released earnings, M-Pesa payouts, and scheduled clients{% endblock %}
+
+{% block extra_css %}
+<style>
+    .wallet-stat-card {
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 20px;
+        padding: 1.35rem;
+        box-shadow: var(--shadow-sm);
+        height: 100%;
+    }
+    .wallet-stat-label {
+        font-size: 0.76rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--text-muted);
+        font-weight: 700;
+    }
+    .wallet-stat-value {
+        font-size: 1.55rem;
+        font-weight: 800;
+        color: var(--text-primary);
+        margin-top: 4px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h3 class="fw-bold mb-1" style="color: var(--text-primary);">
+                {% if therapist %}{{ therapist.name }}'s Wallet{% else %}Therapist Wallets{% endif %}
+            </h3>
+            <p class="text-secondary small mb-0">
+                Platform split: <strong>{{ therapist.platform_fee_rate|default:"12.00" }}%</strong> Zenalyze service fee &bull;
+                Therapist keeps the rest upon session completion.
+            </p>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            {% if is_admin and all_therapists %}
+            <form method="GET" action="{% url 'therapists:wallet' %}" class="d-flex align-items-center gap-2">
+                <select name="therapist_id" class="form-select form-select-sm rounded-pill" onchange="this.form.submit()">
+                    {% for item in all_therapists %}
+                    <option value="{{ item.id }}" {% if therapist and item.id == therapist.id %}selected{% endif %}>
+                        {{ item.name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </form>
+            {% endif %}
+            <a href="{% url 'therapists:therapists' %}" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+                <i class="bi bi-arrow-left me-1"></i> Back to Directory
+            </a>
+        </div>
+    </div>
+
+    {% if is_admin %}
+    <div class="card border rounded-4 p-3 mb-4 shadow-sm" style="background: linear-gradient(135deg, rgba(102,126,234,0.08), rgba(16,185,129,0.08));">
+        <div class="row g-3 align-items-center">
+            <div class="col-md-4">
+                <div class="small text-muted fw-semibold">Total Gross Bookings</div>
+                <div class="fw-bold fs-5" style="color: var(--text-primary);">KES {{ platform_totals.gross_total|default:0|floatformat:2 }}</div>
+            </div>
+            <div class="col-md-4">
+                <div class="small text-muted fw-semibold">Zenalyze Platform Fees Earned</div>
+                <div class="fw-bold fs-5 text-primary">KES {{ platform_totals.platform_fee_total|default:0|floatformat:2 }}</div>
+            </div>
+            <div class="col-md-4">
+                <div class="small text-muted fw-semibold">Total Therapist Net Credited</div>
+                <div class="fw-bold fs-5 text-success">KES {{ platform_totals.therapist_net_total|default:0|floatformat:2 }}</div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if wallet %}
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-xl-3">
+            <div class="wallet-stat-card">
+                <div class="wallet-stat-label">Available Balance</div>
+                <div class="wallet-stat-value text-success">{{ wallet.currency }} {{ wallet.available_balance|floatformat:2 }}</div>
+                <div class="small text-muted mt-1">Ready for M-Pesa payout</div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="wallet-stat-card">
+                <div class="wallet-stat-label">Pending Escrow</div>
+                <div class="wallet-stat-value text-warning">{{ wallet.currency }} {{ wallet.pending_balance|floatformat:2 }}</div>
+                <div class="small text-muted mt-1">Releases when session completes</div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="wallet-stat-card">
+                <div class="wallet-stat-label">Total Earned</div>
+                <div class="wallet-stat-value">{{ wallet.currency }} {{ wallet.total_earned|floatformat:2 }}</div>
+                <div class="small text-muted mt-1">Net after platform fee</div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="wallet-stat-card">
+                <div class="wallet-stat-label">Total Withdrawn</div>
+                <div class="wallet-stat-value">{{ wallet.currency }} {{ wallet.total_withdrawn|floatformat:2 }}</div>
+                <div class="small text-muted mt-1">Disbursed via M-Pesa</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        <!-- Request Payout -->
+        <div class="col-lg-4">
+            <div class="card border rounded-4 p-4 shadow-sm h-100" style="background: var(--card-bg);">
+                <h5 class="fw-bold mb-2" style="color: var(--text-primary);"><i class="bi bi-send-check text-success me-2"></i> Withdraw to M-Pesa</h5>
+                <p class="small text-secondary mb-3">Transfer released earnings to your M-Pesa number (PayHero / Daraja B2C ready).</p>
+                <form method="POST" action="{% url 'therapists:request_payout' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="therapist_id" value="{{ therapist.id }}">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-secondary">Amount ({{ wallet.currency }})</label>
+                        <input type="number" step="0.01" min="1" max="{{ wallet.available_balance }}" name="amount" class="form-control rounded-3" placeholder="e.g. 1500" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-secondary">M-Pesa Phone Number</label>
+                        <input type="tel" name="payout_phone" class="form-control rounded-3" value="{{ wallet.payout_phone }}" placeholder="0712345678" required>
+                    </div>
+                    <button type="submit" class="btn btn-success w-100 rounded-pill fw-bold" {% if wallet.available_balance <= 0 %}disabled{% endif %}>
+                        <i class="bi bi-cash-coin me-1"></i> Request M-Pesa Payout
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Scheduled Bookings -->
+        <div class="col-lg-8">
+            <div class="card border rounded-4 p-4 shadow-sm h-100" style="background: var(--card-bg);">
+                <h5 class="fw-bold mb-3" style="color: var(--text-primary);"><i class="bi bi-calendar2-week text-primary me-2"></i> Scheduled Client Bookings</h5>
+                {% if sessions %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="text-muted">
+                            <tr>
+                                <th>Client</th>
+                                <th>Date &amp; Time</th>
+                                <th>Net Credit</th>
+                                <th>Payment</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for s in sessions %}
+                            <tr>
+                                <td class="fw-bold" style="color: var(--text-primary);">{{ s.user.display_title }}</td>
+                                <td>{{ s.session_date|date:"M d, Y" }} {% if s.session_time %}{{ s.session_time|time:"g:i A" }}{% endif %}</td>
+                                <td class="fw-bold text-success">KES {{ s.therapist_net_amount|floatformat:2 }}</td>
+                                <td>
+                                    <span class="badge {% if s.payment_status == 'released' %}bg-success{% elif s.payment_status == 'paid' %}bg-info text-dark{% else %}bg-secondary{% endif %} rounded-pill">
+                                        {{ s.get_payment_status_display }}
+                                    </span>
+                                </td>
+                                <td>
+                                    {% if s.payment_status == 'paid' %}
+                                    <form method="POST" action="{% url 'therapists:complete_session' s.id %}" class="m-0">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-outline-success btn-sm rounded-pill px-3 fw-bold">
+                                            Complete &amp; Release
+                                        </button>
+                                    </form>
+                                    {% elif s.payment_status == 'released' %}
+                                    <span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Released</span>
+                                    {% else %}
+                                    <span class="text-muted">{{ s.status|title }}</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-center py-4 text-muted small">No client bookings scheduled yet.</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Wallet Ledger -->
+    <div class="card border rounded-4 p-4 shadow-sm" style="background: var(--card-bg);">
+        <h5 class="fw-bold mb-3" style="color: var(--text-primary);"><i class="bi bi-journal-check text-primary me-2"></i> Wallet Transaction Ledger</h5>
+        {% if ledger %}
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="text-muted">
+                    <tr>
+                        <th>Type</th>
+                        <th>Description</th>
+                        <th>Gross</th>
+                        <th>Zenalyze Fee</th>
+                        <th>Net Wallet</th>
+                        <th>Date</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in ledger %}
+                    <tr>
+                        <td><span class="badge bg-primary bg-opacity-10 text-primary rounded-pill">{{ item.get_tx_type_display }}</span></td>
+                        <td>{{ item.description }}</td>
+                        <td>KES {{ item.gross_amount|floatformat:2 }}</td>
+                        <td class="text-muted">KES {{ item.platform_fee_amount|floatformat:2 }}</td>
+                        <td class="fw-bold {% if item.tx_type == 'payout' %}text-danger{% else %}text-success{% endif %}">
+                            {% if item.tx_type == 'payout' %}-{% else %}+{% endif %}KES {{ item.net_amount|floatformat:2 }}
+                        </td>
+                        <td class="text-muted">{{ item.created_at|date:"M d, Y g:i A" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="text-center py-4 text-muted small">No wallet transactions recorded yet.</div>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

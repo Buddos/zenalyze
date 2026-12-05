@@ -1,125 +1,187 @@
 {% extends "base_dashboard.html" %}
 
 {% block title %}Therapy & Professional Support - Zenalyze{% endblock %}
-{% block page_title %}Professional Therapy & Counseling{% endblock %}
-{% block page_subtitle %}Connect with licensed psychologists, therapists, and certified mental wellness practitioners{% endblock %}
+{% block topbar_title %}Professional Therapy &amp; Counseling{% endblock %}
+{% block topbar_subtitle %}Book licensed counselors with escrow-protected payments and instant therapist alerts{% endblock %}
 
 {% block extra_css %}
 <style>
     .therapy-hero-banner {
-        background: linear-gradient(135deg, rgba(93, 138, 168, 0.15), rgba(127, 182, 133, 0.15));
+        background: linear-gradient(135deg, rgba(102, 126, 234, 0.14), rgba(16, 185, 129, 0.10));
         border: 1px solid var(--border-color);
-        border-radius: 20px;
-        padding: 2.5rem;
+        border-radius: 22px;
+        padding: 2rem 2.25rem;
         margin-bottom: 2rem;
+    }
+    .trust-pill {
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 14px;
+        padding: 10px 14px;
+        font-size: 0.78rem;
+        color: var(--text-secondary);
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
     }
     .therapists-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(335px, 1fr));
         gap: 1.5rem;
         margin-bottom: 3rem;
     }
     .therapist-card {
         background: var(--card-bg);
         border: 1px solid var(--border-color);
-        border-radius: 20px;
-        padding: 1.75rem;
-        box-shadow: 0 8px 25px rgba(0,0,0,0.03);
+        border-radius: 22px;
+        padding: 1.65rem;
+        box-shadow: var(--shadow-sm);
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        transition: transform 0.25s, box-shadow 0.25s;
+        transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
     }
     .therapist-card:hover {
         transform: translateY(-4px);
-        box-shadow: 0 15px 35px rgba(0,0,0,0.06);
+        box-shadow: var(--shadow-md);
+        border-color: rgba(102, 126, 234, 0.55);
     }
     .therapist-avatar {
-        width: 64px;
-        height: 64px;
+        width: 62px;
+        height: 62px;
         border-radius: 16px;
         background: linear-gradient(135deg, #667eea, #764ba2);
         color: white;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 1.75rem;
+        font-size: 1.65rem;
         font-weight: 700;
         flex-shrink: 0;
     }
     .verified-badge {
-        background: rgba(16, 185, 129, 0.1);
+        background: rgba(16, 185, 129, 0.12);
         color: #10b981;
         font-size: 0.72rem;
         font-weight: 700;
-        padding: 0.25rem 0.6rem;
+        padding: 0.28rem 0.65rem;
         border-radius: 50px;
         display: inline-flex;
         align-items: center;
         gap: 0.25rem;
     }
+    .fee-box {
+        background: var(--hover-bg);
+        border-radius: 14px;
+        padding: 12px 14px;
+        margin-bottom: 14px;
+    }
     .session-item {
         background: var(--card-bg);
         border: 1px solid var(--border-color);
-        border-radius: 16px;
-        padding: 1.25rem 1.5rem;
+        border-radius: 18px;
+        padding: 1.15rem 1.4rem;
         display: flex;
+        flex-wrap: wrap;
         justify-content: space-between;
         align-items: center;
-        margin-bottom: 1rem;
+        gap: 12px;
+        margin-bottom: 0.85rem;
+        box-shadow: var(--shadow-sm);
+    }
+    .checkout-breakdown {
+        background: var(--hover-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 16px;
+        padding: 14px 16px;
     }
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="therapy-hero-banner">
-    <div class="row align-items-center">
+    <div class="row align-items-center g-3">
         <div class="col-lg-8">
-            <h2 class="fw-bold mb-2"><i class="bi bi-chat-heart text-primary me-2"></i> Professional Care, When You Need It</h2>
-            <p class="text-secondary mb-3">Our vetted counselors are specialized in anxiety, depression, trauma, stress management, and relationship dynamics.</p>
-            <div class="d-flex gap-3">
-                <a href="#directorySection" class="btn btn-primary" style="border-radius: 12px; padding: 0.6rem 1.4rem;">
-                    Find a Therapist
+            <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3 py-1 fw-bold mb-2">
+                <i class="bi bi-shield-check me-1"></i> Escrow-Protected Bookings &amp; Fair Split
+            </span>
+            <h2 class="fw-bold mb-2" style="color: var(--text-primary);">Professional Care, When You Need It</h2>
+            <p class="text-secondary mb-3">
+                Book a vetted counselor and pay securely. Your fee goes into the therapist's escrow wallet
+                (88% therapist earnings, 12% Zenalyze platform fee) and your therapist is notified immediately.
+            </p>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="#directorySection" class="btn btn-primary rounded-pill px-4 fw-bold">
+                    <i class="bi bi-search-heart me-1"></i> Find a Therapist
                 </a>
-                <a href="{% url 'core:crisis_help' %}" class="btn btn-outline-danger" style="border-radius: 12px; padding: 0.6rem 1.4rem;">
+                {% if has_therapist_wallet %}
+                <a href="{% url 'therapists:wallet' %}" class="btn btn-outline-primary rounded-pill px-4 fw-bold">
+                    <i class="bi bi-wallet2 me-1"></i> Therapist Wallet &amp; Schedule
+                </a>
+                {% endif %}
+                <a href="{% url 'core:crisis_help' %}" class="btn btn-outline-danger rounded-pill px-4">
                     Immediate Crisis Help
                 </a>
             </div>
+        </div>
+        <div class="col-lg-4 d-flex flex-column gap-2">
+            <div class="trust-pill"><i class="bi bi-lock-fill text-success"></i> Funds held safely in escrow until session</div>
+            <div class="trust-pill"><i class="bi bi-bell-fill text-primary"></i> Instant therapist schedule notification</div>
+            <div class="trust-pill"><i class="bi bi-phone-fill text-info"></i> PayHero &amp; M-Pesa Daraja ready</div>
         </div>
     </div>
 </div>
 
 <!-- My Upcoming & Past Sessions -->
 <div class="mb-5">
-    <h4 class="fw-bold mb-3"><i class="bi bi-calendar-event me-2"></i> My Therapy Sessions</h4>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4 class="fw-bold mb-0" style="color: var(--text-primary);"><i class="bi bi-calendar-event text-primary me-2"></i> My Therapy Sessions</h4>
+    </div>
     {% if user_sessions %}
         {% for session in user_sessions %}
         <div class="session-item">
             <div>
-                <div class="fw-bold text-primary fs-6">{{ session.therapist.name }}</div>
+                <div class="fw-bold fs-6" style="color: var(--text-primary);">{{ session.therapist.name }}</div>
                 <div class="text-secondary small">
-                    <i class="bi bi-clock me-1"></i> {{ session.session_date|date:"F j, Y" }} {% if session.session_time %}at {{ session.session_time|time:"g:i A" }}{% endif %} ({{ session.duration_minutes }} min)
+                    <i class="bi bi-clock me-1"></i> {{ session.session_date|date:"F j, Y" }}
+                    {% if session.session_time %}at {{ session.session_time|time:"g:i A" }}{% endif %}
+                    ({{ session.duration_minutes }} min)
                 </div>
+                {% if session.gross_amount > 0 %}
+                <div class="small text-muted mt-1">
+                    Paid: <strong class="text-success">KES {{ session.gross_amount|floatformat:2 }}</strong>
+                    {% if session.payment_transaction and session.payment_transaction.external_reference %}
+                    &bull; Ref: <code>{{ session.payment_transaction.external_reference }}</code>
+                    {% endif %}
+                    {% if session.therapist_notified_at %}
+                    &bull; <span class="text-primary"><i class="bi bi-bell-check me-1"></i>Therapist notified</span>
+                    {% endif %}
+                </div>
+                {% endif %}
             </div>
-            <div>
-                <span class="badge {% if session.status == 'scheduled' %}bg-primary{% elif session.status == 'completed' %}bg-success{% else %}bg-secondary{% endif %} px-3 py-2" style="border-radius: 50px;">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span class="badge {% if session.payment_status == 'released' %}bg-success{% elif session.payment_status == 'paid' %}bg-info text-dark{% else %}bg-warning text-dark{% endif %} rounded-pill px-3 py-2">
+                    {{ session.get_payment_status_display }}
+                </span>
+                <span class="badge {% if session.status == 'scheduled' %}bg-primary{% elif session.status == 'completed' %}bg-success{% else %}bg-secondary{% endif %} rounded-pill px-3 py-2">
                     {{ session.status|title }}
                 </span>
             </div>
         </div>
         {% endfor %}
     {% else %}
-        <div class="card p-4 text-center text-secondary border-0" style="background: var(--hover-bg); border-radius: 16px;">
-            <p class="mb-0">You don't have any therapy sessions booked yet. Book a session with a licensed counselor below.</p>
+        <div class="card p-4 text-center text-secondary border rounded-4" style="background: var(--card-bg);">
+            <p class="mb-0 small">You don't have any therapy sessions booked yet. Select a licensed counselor below to book &amp; pay.</p>
         </div>
     {% endif %}
 </div>
 
 <!-- Therapist Directory -->
 <div id="directorySection" class="mb-4">
-    <h4 class="fw-bold mb-3"><i class="bi bi-person-badge me-2"></i> Licensed Counselors</h4>
+    <h4 class="fw-bold mb-3" style="color: var(--text-primary);"><i class="bi bi-person-badge text-primary me-2"></i> Licensed Counselors</h4>
     <div class="therapists-grid">
         {% for therapist in therapists %}
+        {% with split=therapist.fee_split_preview %}
         <div class="therapist-card">
             <div>
                 <div class="d-flex justify-content-between align-items-start mb-3">
@@ -130,32 +192,43 @@
                     <span class="verified-badge"><i class="bi bi-patch-check-fill"></i> Verified</span>
                     {% endif %}
                 </div>
-                <h5 class="fw-bold mb-1">{{ therapist.name }}</h5>
+                <h5 class="fw-bold mb-1" style="color: var(--text-primary);">{{ therapist.name }}</h5>
                 <div class="text-primary small fw-semibold mb-2">{{ therapist.specialization|default:"General Psychotherapy" }}</div>
                 <p class="text-secondary small mb-3" style="line-height: 1.5;">{{ therapist.bio|truncatewords:25 }}</p>
 
-                <div class="small text-secondary mb-2">
+                <div class="small text-secondary mb-1">
                     <i class="bi bi-briefcase me-1"></i> {{ therapist.experience_years }}+ years experience
                 </div>
-                <div class="small text-secondary mb-2">
+                <div class="small text-secondary mb-3">
                     <i class="bi bi-translate me-1"></i> {{ therapist.languages_spoken }}
                 </div>
-                <div class="small fw-bold text-success mb-3">
-                    <i class="bi bi-cash me-1"></i> KES {{ therapist.consultation_fee|floatformat:0 }} / 50 min session
+
+                <div class="fee-box">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="small text-secondary">Session Fee (50 min)</span>
+                        <span class="fw-bold text-success">KES {{ therapist.consultation_fee|floatformat:0 }}</span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mt-1" style="font-size: 0.72rem; color: var(--text-muted);">
+                        <span>Therapist Wallet ({{ 100|add:"0" }}% - {{ therapist.platform_fee_rate|floatformat:0 }}%): KES {{ split.therapist_net|floatformat:0 }}</span>
+                        <span>Zenalyze Fee: KES {{ split.platform_fee|floatformat:0 }}</span>
+                    </div>
                 </div>
             </div>
 
             <div class="pt-3 border-top d-flex gap-2" style="border-color: var(--border-color) !important;">
-                <button class="btn btn-sm btn-primary flex-grow-1" onclick="openBookingModal('{{ therapist.id }}', '{{ therapist.name|escapejs }}')" style="border-radius: 10px; padding: 0.5rem;">
-                    <i class="bi bi-calendar-plus me-1"></i> Book Session
+                <button type="button"
+                        class="btn btn-sm btn-primary flex-grow-1 rounded-pill py-2 fw-bold"
+                        onclick="openBookingModal('{{ therapist.id }}', '{{ therapist.name|escapejs }}', '{{ split.gross }}', '{{ split.therapist_net }}', '{{ split.platform_fee }}', '{{ split.fee_rate }}')">
+                    <i class="bi bi-calendar-check me-1"></i> Book &amp; Pay Session
                 </button>
                 {% if therapist.whatsapp %}
-                <a href="https://wa.me/{{ therapist.whatsapp }}" target="_blank" class="btn btn-sm btn-outline-success" style="border-radius: 10px; padding: 0.5rem 0.75rem;" title="WhatsApp">
+                <a href="https://wa.me/{{ therapist.whatsapp }}" target="_blank" class="btn btn-sm btn-outline-success rounded-pill px-3" title="WhatsApp">
                     <i class="bi bi-whatsapp"></i>
                 </a>
                 {% endif %}
             </div>
         </div>
+        {% endwith %}
         {% empty %}
         <div class="col-12 text-center py-5 text-secondary">
             <p>No therapists listed at this time.</p>
@@ -164,37 +237,74 @@
     </div>
 </div>
 
-<!-- Booking Modal -->
-<div class="modal fade" id="bookingModal" tabindex="-1">
+<!-- Booking & Payment Modal -->
+<div class="modal fade" id="bookingModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content" style="border-radius: 20px; background: var(--card-bg); border: 1px solid var(--border-color);">
+        <div class="modal-content rounded-4 border" style="background: var(--card-bg); border-color: var(--border-color) !important;">
             <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title fw-bold">Book Therapy Session</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <h5 class="modal-title fw-bold" style="color: var(--text-primary);">Book &amp; Pay Therapy Session</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form method="POST" action="{% url 'therapists:book_session' %}">
                 {% csrf_token %}
                 <input type="hidden" name="therapist_id" id="modalTherapistId">
                 <div class="modal-body">
-                    <div class="alert alert-info py-2 px-3 small mb-3" style="border-radius: 12px;">
+                    <div class="alert alert-info py-2 px-3 small mb-3 rounded-3">
                         Booking with: <strong id="modalTherapistName"></strong>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label text-secondary small fw-semibold">Preferred Date</label>
-                        <input type="date" name="session_date" class="form-control" required style="border-radius: 12px;">
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-7">
+                            <label class="form-label text-secondary small fw-semibold">Preferred Date</label>
+                            <input type="date" name="session_date" class="form-control rounded-3" required>
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label text-secondary small fw-semibold">Preferred Time</label>
+                            <input type="time" name="session_time" class="form-control rounded-3">
+                        </div>
                     </div>
+
                     <div class="mb-3">
-                        <label class="form-label text-secondary small fw-semibold">Preferred Time</label>
-                        <input type="time" name="session_time" class="form-control" style="border-radius: 12px;">
+                        <label class="form-label text-secondary small fw-semibold">Payment Method</label>
+                        <select name="payment_provider" id="paymentProviderSelect" class="form-select rounded-3">
+                            <option value="payhero">M-Pesa via PayHero (STK Push Ready)</option>
+                            <option value="daraja">M-Pesa via Safaricom Daraja (STK Push Ready)</option>
+                            <option value="instant_checkout">Instant Escrow Checkout (Test / Sandbox)</option>
+                        </select>
                     </div>
-                    <div class="mb-3">
+
+                    <div class="mb-3" id="mpesaPhoneGroup">
+                        <label class="form-label text-secondary small fw-semibold">M-Pesa Phone Number</label>
+                        <input type="tel" name="payment_phone" id="paymentPhoneInput" class="form-control rounded-3" placeholder="e.g. 0712345678 or 254712345678">
+                        <div class="form-text small">Used for M-Pesa STK prompt when PayHero/Daraja is triggered.</div>
+                    </div>
+
+                    <div class="checkout-breakdown mb-3">
+                        <div class="small fw-bold mb-2" style="color: var(--text-primary);">Transparent Fee Split</div>
+                        <div class="d-flex justify-content-between small text-secondary mb-1">
+                            <span>Therapist Wallet Credit (Escrow)</span>
+                            <strong id="modalNetAmount">KES 0.00</strong>
+                        </div>
+                        <div class="d-flex justify-content-between small text-secondary mb-2">
+                            <span>Zenalyze Platform Fee (<span id="modalFeeRate">12</span>%)</span>
+                            <span id="modalPlatformFee">KES 0.00</span>
+                        </div>
+                        <div class="d-flex justify-content-between border-top pt-2 fw-bold" style="color: var(--text-primary);">
+                            <span>Total Payable</span>
+                            <span class="text-success" id="modalGrossAmount">KES 0.00</span>
+                        </div>
+                    </div>
+
+                    <div class="mb-2">
                         <label class="form-label text-secondary small fw-semibold">Session Goals / Notes (Confidential)</label>
-                        <textarea name="notes" class="form-control" rows="3" placeholder="What would you like to focus on in this session?" style="border-radius: 12px;"></textarea>
+                        <textarea name="notes" class="form-control rounded-3" rows="2" placeholder="What would you like to focus on in this session?"></textarea>
                     </div>
                 </div>
                 <div class="modal-footer border-0 pt-0">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" style="border-radius: 12px;">Cancel</button>
-                    <button type="submit" class="btn btn-primary" style="border-radius: 12px;">Confirm Booking</button>
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">
+                        <i class="bi bi-lock-fill me-1"></i> Pay &amp; Confirm Booking
+                    </button>
                 </div>
             </form>
         </div>
@@ -204,10 +314,14 @@
 
 {% block extra_js %}
 <script>
-    function openBookingModal(id, name) {
+    function openBookingModal(id, name, gross, net, platformFee, feeRate) {
         document.getElementById('modalTherapistId').value = id;
         document.getElementById('modalTherapistName').textContent = name;
-        new bootstrap.Modal(document.getElementById('bookingModal')).show();
+        document.getElementById('modalGrossAmount').textContent = `KES ${Number(gross || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        document.getElementById('modalNetAmount').textContent = `KES ${Number(net || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        document.getElementById('modalPlatformFee').textContent = `KES ${Number(platformFee || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        document.getElementById('modalFeeRate').textContent = Number(feeRate || 12).toFixed(0);
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('bookingModal')).show();
     }
 </script>
 {% endblock %}

@@ -383,3 +383,82 @@ class CommunityChatModerationTests(TestCase):
 
         # Restored user can access dashboard again
         self.assertEqual(self.client.get(reverse('wellness:dashboard')).status_code, 200)
+
+
+class AnonymousChatTypingIndicatorTests(TestCase):
+    def setUp(self):
+        self.peer1 = User.objects.create_user(
+            username='anon_peer_1',
+            email='anon1@example.test',
+            password='safe-test-pass-123',
+        )
+        self.peer2 = User.objects.create_user(
+            username='anon_peer_2',
+            email='anon2@example.test',
+            password='safe-test-pass-123',
+        )
+        self.session = AnonymousChatSession.objects.create(
+            session_code='ANONTEST1',
+            participant1=self.peer1,
+            participant2=self.peer2,
+            status='active',
+            topic='Stress',
+        )
+
+    def test_typing_indicator_is_visible_to_other_peer_and_clears_on_send(self):
+        self.client.force_login(self.peer1)
+        type_res = self.client.post(
+            reverse('community:typing_anon_chat', args=[self.session.session_code]),
+            data=json.dumps({'is_typing': True}),
+            content_type='application/json',
+        )
+        self.assertEqual(type_res.status_code, 200)
+
+        # Peer 2 sees peer_typing=True
+        peer2_client = self.client_class()
+        peer2_client.force_login(self.peer2)
+        poll_res = peer2_client.get(reverse('community:poll_anon_messages', args=[self.session.session_code]))
+        self.assertEqual(poll_res.status_code, 200)
+        self.assertTrue(poll_res.json()['peer_typing'])
+
+        # Peer 1 does not see their own typing indicator
+        self_poll = self.client.get(reverse('community:poll_anon_messages', args=[self.session.session_code]))
+        self.assertFalse(self_poll.json()['peer_typing'])
+
+        # Sending message clears Peer 1's typing indicator immediately
+        send_res = self.client.post(
+            reverse('community:send_anon_message', args=[self.session.session_code]),
+            data=json.dumps({'message': 'Hi, I am here to listen.'}),
+            content_type='application/json',
+        )
+        self.assertEqual(send_res.status_code, 200)
+        poll_after = peer2_client.get(reverse('community:poll_anon_messages', args=[self.session.session_code]))
+        self.assertFalse(poll_after.json()['peer_typing'])
+
+    def test_database_backed_community_media_upload_and_range_serving(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        self.client.force_login(self.peer1)
+        photo = SimpleUploadedFile('story.png', b'\x89PNG\r\n\x1a\nfake-image-bytes', content_type='image/png')
+        res = self.client.post(reverse('community:create_post'), {
+            'title': 'My Calm Walk',
+            'content': 'Sharing a peaceful sunset.',
+            'category': 'General',
+            'media_files': [photo],
+        })
+        self.assertRedirects(res, reverse('community:community'))
+
+        asset = MediaAsset.objects.order_by('-id').first()
+        self.assertIsNotNone(asset)
+        self.assertEqual(bytes(asset.file_data), b'\x89PNG\r\n\x1a\nfake-image-bytes')
+        self.assertEqual(asset.media_url, f'/community/media/{asset.id}/')
+
+        serve_res = self.client.get(asset.media_url)
+        self.assertEqual(serve_res.status_code, 200)
+        self.assertEqual(serve_res['Content-Type'], 'image/png')
+        self.assertEqual(serve_res.content, b'\x89PNG\r\n\x1a\nfake-image-bytes')
+
+        range_res = self.client.get(asset.media_url, HTTP_RANGE='bytes=0-3')
+        self.assertEqual(range_res.status_code, 206)
+        self.assertEqual(range_res.content, b'\x89PNG')
+

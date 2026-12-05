@@ -1,13 +1,14 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.http import JsonResponse
+from django.http import HttpResponse, HttpResponseNotFound, JsonResponse
 from django.db import transaction
 from django.views.decorators.http import require_POST
 from django.views.decorators.cache import never_cache
 from django.utils.crypto import get_random_string
 from django.utils import timezone
 import json
+import mimetypes
 
 from django.contrib.auth import get_user_model
 from django.db.models import Q
@@ -225,9 +226,13 @@ def create_post_view(request):
             moderation_status='pending' if uploads else 'visible',
         )
         for position, (upload, asset_type) in enumerate(zip(uploads, media_types)):
+            raw_bytes = upload.read()
+            guessed_type = getattr(upload, 'content_type', '') or mimetypes.guess_type(upload.name)[0] or 'application/octet-stream'
             asset = MediaAsset.objects.create(
                 asset_type=asset_type,
-                file=upload,
+                file_data=raw_bytes,
+                content_type=guessed_type[:100],
+                original_filename=upload.name[:255],
                 uploaded_by=request.user,
                 processing_status='ready',
             )
@@ -247,6 +252,44 @@ def create_post_view(request):
     else:
         messages.success(request, 'Your post has been published.')
     return redirect('community:community')
+
+
+def serve_media_asset_view(request, asset_id):
+    """Serve database-backed community photo/video attachments with Range support."""
+    asset = get_object_or_404(MediaAsset, id=asset_id)
+    if not asset.file_data:
+        if asset.file:
+            return redirect(asset.file.url)
+        return HttpResponseNotFound()
+
+    data = bytes(asset.file_data)
+    total_len = len(data)
+    content_type = asset.content_type or 'application/octet-stream'
+    range_header = request.META.get('HTTP_RANGE', '').strip()
+
+    if range_header.startswith('bytes='):
+        range_spec = range_header[6:].split(',')[0].strip()
+        start_str, _, end_str = range_spec.partition('-')
+        try:
+            start = int(start_str) if start_str else 0
+            end = int(end_str) if end_str else total_len - 1
+            start = max(0, min(start, total_len - 1))
+            end = max(start, min(end, total_len - 1))
+            chunk = data[start:end + 1]
+            response = HttpResponse(chunk, status=206, content_type=content_type)
+            response['Content-Range'] = f'bytes {start}-{end}/{total_len}'
+            response['Content-Length'] = str(len(chunk))
+            response['Accept-Ranges'] = 'bytes'
+            response['Cache-Control'] = 'public, max-age=86400'
+            return response
+        except ValueError:
+            pass
+
+    response = HttpResponse(data, content_type=content_type)
+    response['Content-Length'] = str(total_len)
+    response['Accept-Ranges'] = 'bytes'
+    response['Cache-Control'] = 'public, max-age=86400'
+    return response
 
 
 @login_required
@@ -716,6 +759,12 @@ def send_anon_message_api(request, session_code):
         msg = AnonymousMessage.objects.create(
             session=session, user=request.user, message_text=text, is_anonymous=True
         )
+        if request.user == session.participant1 and session.participant1_typing_at is not None:
+            session.participant1_typing_at = None
+            session.save(update_fields=['participant1_typing_at'])
+        elif request.user == session.participant2 and session.participant2_typing_at is not None:
+            session.participant2_typing_at = None
+            session.save(update_fields=['participant2_typing_at'])
         return JsonResponse({
             'status': 'ok',
             'message': {
@@ -726,6 +775,34 @@ def send_anon_message_api(request, session_code):
             }
         })
     return JsonResponse({'status': 'error', 'message': 'Empty message'}, status=400)
+
+
+@login_required
+@require_POST
+@never_cache
+def typing_anon_chat_api(request, session_code):
+    """Update typing heartbeat for the current anonymous chat participant."""
+    session = get_object_or_404(AnonymousChatSession, session_code=session_code)
+    if request.user != session.participant1 and request.user != session.participant2:
+        return JsonResponse({'status': 'error', 'message': 'Unauthorized'}, status=403)
+    if session.status != 'active':
+        return JsonResponse({'status': 'ok', 'is_typing': False})
+
+    try:
+        data = json.loads(request.body or '{}')
+    except Exception:
+        data = {}
+    is_typing = bool(data.get('is_typing', True))
+    now_ts = timezone.now() if is_typing else None
+
+    if request.user == session.participant1:
+        session.participant1_typing_at = now_ts
+        session.save(update_fields=['participant1_typing_at'])
+    else:
+        session.participant2_typing_at = now_ts
+        session.save(update_fields=['participant2_typing_at'])
+
+    return JsonResponse({'status': 'ok', 'is_typing': is_typing})
 
 
 @login_required
@@ -773,11 +850,21 @@ def poll_anon_messages_api(request, session_code):
         for m in msgs_qs
     ]
 
+    peer_typing_at = (
+        session.participant2_typing_at
+        if request.user == session.participant1
+        else session.participant1_typing_at
+    )
+    peer_typing = bool(
+        peer_typing_at and (timezone.now() - peer_typing_at).total_seconds() <= 5
+    )
+
     return JsonResponse({
         'status': 'ok',
         'messages': out,
         'session_status': session.status,
         'has_peer': session.participant2 is not None,
+        'peer_typing': peer_typing,
         'topic': session.topic,
         'last_id': out[-1]['id'] if out else since_id,
     })

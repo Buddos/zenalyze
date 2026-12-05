@@ -1,0 +1,66 @@
+import json
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from apps.community.models import CommunityMessage
+from .models import Notification
+
+
+User = get_user_model()
+
+
+class LiveNotificationsAndCommunityToastTests(TestCase):
+    def setUp(self):
+        self.alice = User.objects.create_user(
+            username='alice_live',
+            email='alice_live@example.test',
+            password='safe-password-123',
+        )
+        self.bob = User.objects.create_user(
+            username='bob_live',
+            email='bob_live@example.test',
+            password='safe-password-123',
+        )
+
+    def test_live_pulse_delivers_realtime_notifications_and_community_toast(self):
+        Notification.objects.create(
+            user=self.alice,
+            type='wellness',
+            title='Booking Confirmed',
+            message='Your session is ready.',
+        )
+        msg = CommunityMessage.objects.create(
+            user=self.bob,
+            message='Hey everyone, how is your evening going?',
+        )
+
+        # Alice sees her unread notification AND Bob's community chat toast
+        self.client.force_login(self.alice)
+        res = self.client.get(reverse('notifications:live_pulse'))
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data['unread_count'], 1)
+        self.assertEqual(data['notifications'][0]['title'], 'Booking Confirmed')
+        self.assertIsNotNone(data['latest_community_message'])
+        self.assertEqual(data['latest_community_message']['id'], msg.id)
+        self.assertIn('evening going', data['latest_community_message']['message'])
+
+        # Passing since_chat_id=msg.id suppresses duplicate toast
+        res_dup = self.client.get(reverse('notifications:live_pulse'), {'since_chat_id': msg.id})
+        self.assertIsNone(res_dup.json()['latest_community_message'])
+
+        # Mark all read via AJAX clears unread_count immediately
+        mark_res = self.client.post(
+            reverse('notifications:mark_all_read'),
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(mark_res.status_code, 200)
+        res_after = self.client.get(reverse('notifications:live_pulse'))
+        self.assertEqual(res_after.json()['unread_count'], 0)
+
+        # Bob does NOT receive a toast for his own community chat message
+        self.client.force_login(self.bob)
+        bob_res = self.client.get(reverse('notifications:live_pulse'))
+        self.assertIsNone(bob_res.json()['latest_community_message'])

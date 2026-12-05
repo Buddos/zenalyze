@@ -58,20 +58,16 @@
 
         <!-- Notifications Dropdown -->
         <div class="dropdown">
-            <button class="topbar-btn" data-bs-toggle="dropdown" title="Notifications" aria-expanded="false">
+            <button class="topbar-btn" id="notifBellBtn" data-bs-toggle="dropdown" title="Notifications" aria-expanded="false">
                 <i class="bi bi-bell"></i>
-                {% if unread_notifications_count > 0 %}
-                <span class="notif-dot"></span>
-                {% endif %}
+                <span class="notif-dot {% if unread_notifications_count == 0 %}d-none{% endif %}" id="notifBellDot"></span>
             </button>
             <div class="dropdown-menu dropdown-menu-end notification-dropdown shadow-lg">
                 <div class="notification-dropdown-header">
                     <h6 class="mb-0">Notifications</h6>
-                    {% if unread_notifications_count > 0 %}
-                    <a href="{% url 'notifications:mark_all_read' %}" class="mark-all-link">Mark all read</a>
-                    {% endif %}
+                    <a href="{% url 'notifications:mark_all_read' %}" id="notifMarkAllLink" onclick="markAllNotifsReadLive(event)" class="mark-all-link {% if unread_notifications_count == 0 %}d-none{% endif %}">Mark all read</a>
                 </div>
-                <div class="notification-dropdown-list">
+                <div class="notification-dropdown-list" id="notifDropdownList">
                     {% if recent_notifications %}
                         {% for n in recent_notifications %}
                         <a href="{{ n.link|default:'#' }}" class="notification-item {% if not n.is_read %}unread{% endif %}">
