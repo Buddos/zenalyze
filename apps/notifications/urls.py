@@ -10,4 +10,5 @@ urlpatterns = [
     path('notifications/<int:notif_id>/read/', views.mark_read_view, name='mark_read'),
     path('notifications/read-all/', views.mark_all_read_view, name='mark_all_read'),
     path('notifications/reminders/add/', views.add_reminder_view, name='add_reminder'),
+    path('notifications/reminders/<int:reminder_id>/delete/', views.delete_reminder_view, name='delete_reminder'),
 ]

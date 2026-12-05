@@ -64,3 +64,35 @@ class LiveNotificationsAndCommunityToastTests(TestCase):
         self.client.force_login(self.bob)
         bob_res = self.client.get(reverse('notifications:live_pulse'))
         self.assertIsNone(bob_res.json()['latest_community_message'])
+
+    def test_calendar_reminder_creation_due_dispatch_and_deletion(self):
+        from datetime import date, time
+        from django.utils import timezone
+        from .models import UserReminder
+
+        self.client.force_login(self.alice)
+        today = timezone.localdate()
+        res = self.client.post(reverse('notifications:add_reminder'), {
+            'title': 'Evening Meditation',
+            'reminder_type': 'meditation',
+            'reminder_date': today.isoformat(),
+            'reminder_time': '00:01',
+            'message': '10-minute breathing reset',
+        })
+        self.assertRedirects(res, reverse('notifications:notifications'))
+
+        rem = UserReminder.objects.get(user=self.alice, title='Evening Meditation')
+        self.assertEqual(rem.reminder_date, today)
+        self.assertFalse(rem.is_recurring)
+
+        # Calling live_pulse dispatches due calendar reminder into real-time Notification bell
+        pulse = self.client.get(reverse('notifications:live_pulse'))
+        self.assertEqual(pulse.status_code, 200)
+        self.assertEqual(pulse.json()['unread_count'], 1)
+        self.assertIn('Evening Meditation', pulse.json()['notifications'][0]['title'])
+
+        # Delete reminder
+        del_res = self.client.post(reverse('notifications:delete_reminder', args=[rem.id]))
+        self.assertRedirects(del_res, reverse('notifications:notifications'))
+        self.assertFalse(UserReminder.objects.filter(id=rem.id).exists())
+

@@ -1,4 +1,5 @@
-from datetime import timedelta
+from datetime import date, timedelta
+import json
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -21,11 +22,29 @@ def notifications_view(request):
         Q(user=user) | Q(is_global=True)
     ).order_by('-created_at')[:40]
 
-    reminders = UserReminder.objects.filter(user=user, is_active=True)
+    reminders = list(
+        UserReminder.objects.filter(user=user, is_active=True).order_by('reminder_date', 'reminder_time', '-created_at')
+    )
+    reminders_payload = [
+        {
+            'id': r.id,
+            'title': r.title,
+            'type': r.reminder_type,
+            'date': r.reminder_date.isoformat() if r.reminder_date else '',
+            'time': r.reminder_time.strftime('%H:%M') if r.reminder_time else '',
+            'time_display': r.reminder_time.strftime('%I:%M %p') if r.reminder_time else 'All day',
+            'is_recurring': r.is_recurring,
+            'message': r.message,
+        }
+        for r in reminders
+    ]
 
     return render(request, 'notifications/notifications.html', {
+        'active_nav': 'notifications',
         'notifications': notifications,
         'reminders': reminders,
+        'reminders_json': json.dumps(reminders_payload),
+        'today_iso': timezone.localdate().isoformat(),
     })
 
 
@@ -61,19 +80,81 @@ def mark_all_read_view(request):
 def add_reminder_view(request):
     title = request.POST.get('title', '').strip()
     reminder_type = request.POST.get('reminder_type', 'custom')
-    reminder_time = request.POST.get('reminder_time')
+    reminder_time = request.POST.get('reminder_time', '').strip() or None
+    reminder_date_raw = request.POST.get('reminder_date', '').strip()
+    message = request.POST.get('message', '').strip()
+    is_recurring = request.POST.get('is_recurring') in ('on', 'true', '1', 'yes')
 
-    if title and reminder_time:
+    parsed_date = None
+    if reminder_date_raw:
+        try:
+            parsed_date = date.fromisoformat(reminder_date_raw)
+        except ValueError:
+            messages.error(request, 'Enter a valid calendar date for your reminder.')
+            return redirect('notifications:notifications')
+
+    if not parsed_date and not is_recurring:
+        is_recurring = True
+
+    if title and (reminder_time or parsed_date):
         UserReminder.objects.create(
             user=request.user,
-            title=title,
+            title=title[:255],
+            message=message,
             reminder_type=reminder_type,
+            reminder_date=parsed_date,
             reminder_time=reminder_time,
-            is_active=True
+            is_recurring=is_recurring,
+            recurrence_pattern='daily' if is_recurring else 'once',
+            is_active=True,
         )
-        messages.success(request, f"Daily reminder '{title}' saved!")
+        when_label = parsed_date.strftime('%b %d, %Y') if parsed_date else 'Daily'
+        messages.success(request, f"Reminder '{title}' scheduled ({when_label}).")
+    else:
+        messages.error(request, 'Please provide a reminder name and a calendar date or time.')
 
     return redirect('notifications:notifications')
+
+
+@login_required
+@require_POST
+def delete_reminder_view(request, reminder_id):
+    reminder = get_object_or_404(UserReminder, id=reminder_id, user=request.user)
+    reminder.delete()
+    messages.success(request, 'Reminder removed.')
+    return redirect('notifications:notifications')
+
+
+def _dispatch_due_reminders(user):
+    """Trigger in-app notifications for due calendar or daily reminders."""
+    now_local = timezone.localtime()
+    today = now_local.date()
+    now_time = now_local.time()
+    due_candidates = UserReminder.objects.filter(
+        user=user,
+        is_active=True,
+    ).filter(
+        Q(reminder_date=today) | Q(is_recurring=True)
+    )
+    created_any = False
+    for rem in due_candidates:
+        if rem.last_sent and timezone.localtime(rem.last_sent).date() == today:
+            continue
+        if rem.reminder_time and rem.reminder_time > now_time:
+            continue
+        Notification.objects.create(
+            user=user,
+            type='reminder',
+            title=f'Reminder: {rem.title}',
+            message=rem.message or f'Time for your {rem.get_reminder_type_display().lower()} routine.',
+            link='/notifications/',
+            icon='alarm',
+        )
+        rem.last_sent = timezone.now()
+        rem.save(update_fields=['last_sent'])
+        created_any = True
+    if created_any:
+        cache.delete(f'ctx_notifs_{user.pk}')
 
 
 @login_required
@@ -81,6 +162,7 @@ def add_reminder_view(request):
 def live_pulse_api(request):
     """Realtime polling endpoint for platform notifications and WhatsApp-style community chat alerts."""
     user = request.user
+    _dispatch_due_reminders(user)
     unread_qs = Notification.objects.filter(
         Q(user=user) | Q(is_global=True),
         is_read=False,

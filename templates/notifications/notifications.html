@@ -1,8 +1,8 @@
 {% extends "base_dashboard.html" %}
 
-{% block title %}Notifications & Reminders - Zenalyze{% endblock %}
-{% block page_title %}Notifications & Reminders{% endblock %}
-{% block page_subtitle %}Stay on track with your daily check-ins, achievements, and wellness routines{% endblock %}
+{% block title %}Notifications &amp; Reminders - Zenalyze{% endblock %}
+{% block topbar_title %}Notifications &amp; Calendar Reminders{% endblock %}
+{% block topbar_subtitle %}Schedule wellness reminders on your calendar and stay on top of alerts{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -10,15 +10,15 @@
         background: var(--card-bg);
         border: 1px solid var(--border-color);
         border-radius: 20px;
-        padding: 2rem;
-        box-shadow: 0 5px 20px rgba(0,0,0,0.02);
-        margin-bottom: 2rem;
+        padding: 1.65rem;
+        box-shadow: var(--shadow-sm);
+        margin-bottom: 1.5rem;
     }
     .notif-item {
         display: flex;
         align-items: flex-start;
-        gap: 1.25rem;
-        padding: 1.25rem;
+        gap: 1.15rem;
+        padding: 1.15rem;
         border-radius: 16px;
         margin-bottom: 0.75rem;
         border: 1px solid var(--border-color);
@@ -26,8 +26,8 @@
         transition: background 0.2s;
     }
     .notif-item.unread {
-        background: rgba(102, 126, 234, 0.05);
-        border-color: rgba(102, 126, 234, 0.3);
+        background: rgba(102, 126, 234, 0.06);
+        border-color: rgba(102, 126, 234, 0.35);
     }
     .notif-icon-circle {
         width: 44px;
@@ -38,28 +38,83 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 1.25rem;
+        font-size: 1.2rem;
         flex-shrink: 0;
     }
     .reminder-pill-card {
         background: var(--hover-bg);
         border: 1px solid var(--border-color);
         border-radius: 16px;
-        padding: 1.25rem;
-        margin-bottom: 1rem;
+        padding: 1rem 1.15rem;
+        margin-bottom: 0.85rem;
+    }
+
+    /* Interactive Reminder Calendar */
+    .cal-weekdays, .cal-days-grid {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 6px;
+        text-align: center;
+    }
+    .cal-weekday {
+        font-size: 0.7rem;
+        font-weight: 700;
+        color: var(--text-muted);
+        text-transform: uppercase;
+        padding-bottom: 4px;
+    }
+    .cal-day-btn {
+        border: 1px solid transparent;
+        background: var(--hover-bg);
+        color: var(--text-primary);
+        border-radius: 12px;
+        height: 40px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        cursor: pointer;
+        transition: all 0.18s ease;
+    }
+    .cal-day-btn:hover {
+        border-color: #667eea;
+        background: rgba(102, 126, 234, 0.1);
+    }
+    .cal-day-btn.is-today {
+        border-color: #667eea;
+        color: #667eea;
+        font-weight: 800;
+    }
+    .cal-day-btn.is-selected {
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        color: #ffffff;
+        border-color: transparent;
+    }
+    .cal-day-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: #10b981;
+        margin-top: 2px;
+    }
+    .cal-day-btn.is-selected .cal-day-dot {
+        background: #ffffff;
     }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="row">
-    <div class="col-lg-8">
+<div class="row g-4">
+    <div class="col-lg-7">
         <div class="notif-card">
             <div class="d-flex justify-content-between align-items-center mb-4">
-                <h5 class="fw-bold mb-0"><i class="bi bi-bell me-2 text-primary"></i> Activity & Alerts</h5>
+                <h5 class="fw-bold mb-0"><i class="bi bi-bell me-2 text-primary"></i> Activity &amp; Alerts</h5>
                 <form method="POST" action="{% url 'notifications:mark_all_read' %}">
                     {% csrf_token %}
-                    <button type="submit" class="btn btn-sm btn-outline-primary" style="border-radius: 10px;">
+                    <button type="submit" class="btn btn-sm btn-outline-primary rounded-pill px-3">
                         <i class="bi bi-check2-all me-1"></i> Mark All as Read
                     </button>
                 </form>
@@ -78,7 +133,7 @@
                     <p class="text-secondary small mb-2">{{ notif.message }}</p>
                     <div class="d-flex gap-2">
                         {% if notif.link %}
-                        <a href="{{ notif.link }}" class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size: 0.75rem; border-radius: 6px;">View</a>
+                        <a href="{{ notif.link }}" class="btn btn-sm btn-outline-primary py-0 px-2 rounded-pill" style="font-size: 0.75rem;">View</a>
                         {% endif %}
                         {% if not notif.is_read %}
                         <form method="POST" action="{% url 'notifications:mark_read' notif.id %}">
@@ -100,69 +155,234 @@
         </div>
     </div>
 
-    <!-- Right Column: Habit Reminders -->
-    <div class="col-lg-4">
+    <!-- Right Column: Calendar & Reminders -->
+    <div class="col-lg-5">
+        <!-- Interactive Calendar Card -->
         <div class="notif-card">
-            <h5 class="fw-bold mb-3"><i class="bi bi-alarm me-2 text-primary"></i> Routine Reminders</h5>
-            <p class="text-secondary small mb-4">Set automatic prompts to check in, reflect, or practice mindfulness.</p>
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="fw-bold mb-0"><i class="bi bi-calendar3 me-2 text-primary"></i> Reminder Calendar</h5>
+                <div class="d-flex align-items-center gap-1">
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-circle" onclick="shiftCalendarMonth(-1)" aria-label="Previous month">
+                        <i class="bi bi-chevron-left"></i>
+                    </button>
+                    <span class="small fw-bold px-2" id="calendarMonthLabel">Month</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-circle" onclick="shiftCalendarMonth(1)" aria-label="Next month">
+                        <i class="bi bi-chevron-right"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="cal-weekdays mb-1">
+                <div class="cal-weekday">Sun</div>
+                <div class="cal-weekday">Mon</div>
+                <div class="cal-weekday">Tue</div>
+                <div class="cal-weekday">Wed</div>
+                <div class="cal-weekday">Thu</div>
+                <div class="cal-weekday">Fri</div>
+                <div class="cal-weekday">Sat</div>
+            </div>
+            <div class="cal-days-grid mb-3" id="calendarDaysGrid"></div>
+            <div class="d-flex justify-content-between align-items-center pt-2 border-top" style="border-color: var(--border-color) !important;">
+                <span class="small text-secondary" id="selectedDateLabel">Tap any date to schedule</span>
+                <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold" onclick="openReminderModalForSelectedDate()">
+                    <i class="bi bi-calendar-plus me-1"></i> Add for Date
+                </button>
+            </div>
+        </div>
+
+        <!-- Scheduled & Routine Reminders -->
+        <div class="notif-card">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="fw-bold mb-0"><i class="bi bi-alarm me-2 text-primary"></i> Scheduled Reminders</h5>
+                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="openReminderModalForDate('')">
+                    <i class="bi bi-plus-lg me-1"></i> New
+                </button>
+            </div>
 
             {% for reminder in reminders %}
             <div class="reminder-pill-card">
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                    <span class="fw-bold text-primary">{{ reminder.title }}</span>
-                    <span class="badge bg-success bg-opacity-10 text-success small">Active</span>
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                    <div>
+                        <span class="fw-bold text-primary d-block">{{ reminder.title }}</span>
+                        {% if reminder.message %}
+                        <span class="small text-secondary d-block">{{ reminder.message }}</span>
+                        {% endif %}
+                    </div>
+                    <form method="POST" action="{% url 'notifications:delete_reminder' reminder.id %}" class="m-0">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-sm btn-link text-danger p-0" title="Delete reminder" aria-label="Delete reminder">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </form>
                 </div>
-                <div class="text-secondary small">
-                    <i class="bi bi-clock me-1"></i> {{ reminder.reminder_time|default:"Daily" }}
+                <div class="d-flex flex-wrap align-items-center gap-2 text-secondary small mt-2">
+                    <span>
+                        <i class="bi bi-calendar-event me-1"></i>
+                        {% if reminder.reminder_date %}
+                            {{ reminder.reminder_date|date:"M d, Y" }}
+                        {% else %}
+                            Daily Routine
+                        {% endif %}
+                    </span>
+                    {% if reminder.reminder_time %}
+                    <span><i class="bi bi-clock me-1"></i> {{ reminder.reminder_time|time:"g:i A" }}</span>
+                    {% endif %}
+                    {% if reminder.is_recurring %}
+                    <span class="badge bg-info bg-opacity-10 text-info rounded-pill">Repeats Daily</span>
+                    {% endif %}
                 </div>
             </div>
             {% empty %}
-            <p class="text-secondary small">No active daily reminders configured yet.</p>
+            <p class="text-secondary small mb-0">No reminders scheduled yet. Click any day on the calendar above to add one!</p>
             {% endfor %}
-
-            <button class="btn btn-primary w-100 mt-2" data-bs-toggle="modal" data-bs-target="#newReminderModal" style="border-radius: 12px; padding: 0.65rem;">
-                <i class="bi bi-plus-lg me-1"></i> Add Custom Reminder
-            </button>
         </div>
     </div>
 </div>
 
-<!-- Modal: New Reminder -->
-<div class="modal fade" id="newReminderModal" tabindex="-1">
+<!-- Modal: New Calendar / Routine Reminder -->
+<div class="modal fade" id="newReminderModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content" style="border-radius: 20px; background: var(--card-bg); border: 1px solid var(--border-color);">
+        <div class="modal-content rounded-4 border" style="background: var(--card-bg); border-color: var(--border-color) !important;">
             <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title fw-bold">Set Wellness Reminder</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <h5 class="modal-title fw-bold">Set Calendar / Wellness Reminder</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form method="POST" action="{% url 'notifications:add_reminder' %}">
                 {% csrf_token %}
                 <div class="modal-body">
                     <div class="mb-3">
                         <label class="form-label text-secondary small fw-semibold">Reminder Name</label>
-                        <input type="text" name="title" class="form-control" placeholder="e.g. Evening Reflection" required style="border-radius: 12px;">
+                        <input type="text" name="title" class="form-control rounded-3" placeholder="e.g. Evening Reflection or Therapy Prep" required>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label text-secondary small fw-semibold">Habit Type</label>
-                        <select name="reminder_type" class="form-select" style="border-radius: 12px;">
+                        <label class="form-label text-secondary small fw-semibold">Habit / Category</label>
+                        <select name="reminder_type" class="form-select rounded-3">
                             <option value="mood">Mood Check-in</option>
                             <option value="journal">Daily Journaling</option>
-                            <option value="meditation">Meditation & Breathing</option>
+                            <option value="meditation">Meditation &amp; Breathing</option>
+                            <option value="exercise">Mindful Exercise</option>
                             <option value="water">Drink Water</option>
+                            <option value="sleep">Sleep Wind-down</option>
                             <option value="custom">Other Custom Prompt</option>
                         </select>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label text-secondary small fw-semibold">Time of Day</label>
-                        <input type="time" name="reminder_time" class="form-control" required style="border-radius: 12px;">
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label text-secondary small fw-semibold">Calendar Date</label>
+                            <input type="date" name="reminder_date" id="reminderDateInput" class="form-control rounded-3" value="{{ today_iso }}">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label text-secondary small fw-semibold">Time of Day</label>
+                            <input type="time" name="reminder_time" id="reminderTimeInput" class="form-control rounded-3" value="09:00" required>
+                        </div>
+                    </div>
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" name="is_recurring" id="reminderRecurringInput">
+                        <label class="form-check-label small text-secondary" for="reminderRecurringInput">
+                            Repeat daily (leave off for a specific calendar date only)
+                        </label>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label text-secondary small fw-semibold">Note (Optional)</label>
+                        <textarea name="message" class="form-control rounded-3" rows="2" placeholder="Add a gentle note for yourself..."></textarea>
                     </div>
                 </div>
                 <div class="modal-footer border-0 pt-0">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" style="border-radius: 12px;">Cancel</button>
-                    <button type="submit" class="btn btn-primary" style="border-radius: 12px;">Save Reminder</button>
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Save Reminder</button>
                 </div>
             </form>
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const REMINDERS_DATA = {{ reminders_json|safe }};
+    const TODAY_ISO = "{{ today_iso }}";
+    let selectedIsoDate = TODAY_ISO;
+    let calYear, calMonth;
+
+    (function initCal() {
+        const parts = TODAY_ISO.split('-').map(Number);
+        calYear = parts[0];
+        calMonth = parts[1] - 1;
+        renderReminderCalendar();
+    })();
+
+    function pad2(n) {
+        return String(n).padStart(2, '0');
+    }
+
+    function shiftCalendarMonth(delta) {
+        calMonth += delta;
+        if (calMonth < 0) {
+            calMonth = 11;
+            calYear -= 1;
+        } else if (calMonth > 11) {
+            calMonth = 0;
+            calYear += 1;
+        }
+        renderReminderCalendar();
+    }
+
+    function renderReminderCalendar() {
+        const grid = document.getElementById('calendarDaysGrid');
+        const label = document.getElementById('calendarMonthLabel');
+        if (!grid || !label) return;
+
+        const firstDay = new Date(calYear, calMonth, 1);
+        const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+        const startWeekday = firstDay.getDay();
+        const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+        label.textContent = `${monthNames[calMonth]} ${calYear}`;
+
+        const datesWithReminders = new Set(REMINDERS_DATA.filter(r => r.date).map(r => r.date));
+        grid.innerHTML = '';
+
+        for (let i = 0; i < startWeekday; i++) {
+            const spacer = document.createElement('div');
+            grid.appendChild(spacer);
+        }
+
+        for (let day = 1; day <= daysInMonth; day++) {
+            const iso = `${calYear}-${pad2(calMonth + 1)}-${pad2(day)}`;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'cal-day-btn';
+            if (iso === TODAY_ISO) btn.classList.add('is-today');
+            if (iso === selectedIsoDate) btn.classList.add('is-selected');
+
+            const numSpan = document.createElement('span');
+            numSpan.textContent = day;
+            btn.appendChild(numSpan);
+
+            if (datesWithReminders.has(iso)) {
+                const dot = document.createElement('span');
+                dot.className = 'cal-day-dot';
+                btn.appendChild(dot);
+            }
+
+            btn.addEventListener('click', () => {
+                selectedIsoDate = iso;
+                const selLabel = document.getElementById('selectedDateLabel');
+                if (selLabel) selLabel.textContent = `Selected: ${iso}`;
+                renderReminderCalendar();
+                openReminderModalForDate(iso);
+            });
+
+            grid.appendChild(btn);
+        }
+    }
+
+    function openReminderModalForDate(isoDate) {
+        const dateInput = document.getElementById('reminderDateInput');
+        if (dateInput) dateInput.value = isoDate || TODAY_ISO;
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('newReminderModal')).show();
+    }
+
+    function openReminderModalForSelectedDate() {
+        openReminderModalForDate(selectedIsoDate || TODAY_ISO);
+    }
+</script>
 {% endblock %}
