@@ -117,38 +117,7 @@ Dashboard pages read their current data from the configured database on each req
 
 The bundled breathing-practice videos and thumbnails are served through Django static files so they can be collected for deployment. User-uploaded media still uses `MEDIA_ROOT` and needs persistent object storage in production.
 
-## ▶️ Running the Application
 
-```bash
-# Development server
-python manage.py runserver
-
-# Verify all routes are working
-python verify_all_routes.py
-
-# Check Supabase connection status
-python check_supabase_connection.py
-
-# Seed exercises, system settings, motivations, and notifications
-python manage.py seed_from_legacy
-
-# Run Django checks
-python manage.py check
-```
-
-
-
-
-
-## 🔐 Security
-
-- Passwords hashed with Django's PBKDF2 + SHA-256
-- CSRF protection on all state-changing views
-- 30-minute session timeout on inactivity
-- All credentials stored in environment variables — never in source code
-- Row-Level Security (RLS) can be enabled on Supabase tables for extra protection
-
----
 
 ## 📄 License
 
