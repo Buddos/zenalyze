@@ -18,7 +18,7 @@ load_dotenv(BASE_DIR / '.env')
 # Add apps to sys.path
 sys.path.insert(0, str(BASE_DIR / 'apps'))
 
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'django-insecure-zenalyze-mental-wellness-platform-2026-key')
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or 'django-insecure-zenalyze-mental-wellness-platform-2026-key'
 
 debug_setting = os.environ.get('VERCEL_DEBUG', 'False') if os.environ.get('VERCEL') else os.environ.get('DEBUG', 'True')
 DEBUG = debug_setting.lower() in ('true', '1', 'yes')
@@ -28,6 +28,7 @@ ALLOWED_HOSTS = ['*']
 # CSRF trusted origins — required for Vercel / any HTTPS reverse-proxy
 CSRF_TRUSTED_ORIGINS = [
     'https://zenalyze-six.vercel.app',
+    'https://zenalyze-peach.vercel.app',
     'https://*.vercel.app',
     'http://localhost:8000',
     'http://127.0.0.1:8000',
@@ -143,9 +144,9 @@ if IS_VERCEL and DATABASES['default']['ENGINE'] != 'django.db.backends.postgresq
     )
 
 # Supabase API Configuration
-SUPABASE_URL = os.environ.get('SUPABASE_URL', 'https://cpmjwdmjgkqxehjkvhgb.supabase.co')
-SUPABASE_ANON_KEY = os.environ.get('SUPABASE_ANON_KEY', os.environ.get('SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_XVquVHtAOOOi5UDp9N2O7w_RZCHK4uS'))
-SUPABASE_PROJECT_ID = os.environ.get('SUPABASE_PROJECT_ID', 'cpmjwdmjgkqxehjkvhgb')
+SUPABASE_URL = os.environ.get('SUPABASE_URL') or 'https://cpmjwdmjgkqxehjkvhgb.supabase.co'
+SUPABASE_ANON_KEY = os.environ.get('SUPABASE_ANON_KEY') or os.environ.get('SUPABASE_PUBLISHABLE_KEY') or 'sb_publishable_XVquVHtAOOOi5UDp9N2O7w_RZCHK4uS'
+SUPABASE_PROJECT_ID = os.environ.get('SUPABASE_PROJECT_ID') or 'cpmjwdmjgkqxehjkvhgb'
 
 # Google Identity Services uses a public OAuth client ID in the browser.
 GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '').strip()

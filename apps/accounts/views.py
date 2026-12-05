@@ -156,6 +156,12 @@ def csrf_failure_view(request, reason=''):
             'errors': ['Your security token expired. Please try again.'],
             'google_client_id': settings.GOOGLE_CLIENT_ID,
         })
+    if request.path_info == '/auth/google/':
+        rotate_token(request)
+        return JsonResponse({
+            'status': 'error',
+            'message': 'Your security token expired. Please refresh the page and try again.',
+        }, status=403)
     return default_csrf_failure(request, reason=reason)
 
 
@@ -500,56 +506,63 @@ def google_auth_view(request):
     google_picture = picture_claim if isinstance(picture_claim, str) else ''
 
     created = False
-    user = User.objects.filter(email__iexact=google_email).first()
-    if user is None:
-        base_username = re.sub(r'[^a-zA-Z0-9_.-]', '_', google_email.split('@')[0])[:28] or 'google_user'
-        username = base_username
-        counter = 1
-        while User.objects.filter(username__iexact=username).exists():
-            suffix = str(counter)
-            username = f'{base_username[:28 - len(suffix)]}{suffix}'
-            counter += 1
+    try:
+        user = User.objects.filter(email__iexact=google_email).first()
+        if user is None:
+            base_username = re.sub(r'[^a-zA-Z0-9_.-]', '_', google_email.split('@')[0])[:28] or 'google_user'
+            username = base_username
+            counter = 1
+            while User.objects.filter(username__iexact=username).exists():
+                suffix = str(counter)
+                username = f'{base_username[:28 - len(suffix)]}{suffix}'
+                counter += 1
 
-        user = User.objects.create_user(
-            username=username,
-            email=google_email,
-            password=None,
-            full_name=google_name,
-            first_name=google_first[:150],
-            last_name=google_last[:150],
-            role='user',
+            user = User.objects.create_user(
+                username=username,
+                email=google_email,
+                password=None,
+                full_name=google_name,
+                first_name=google_first[:150],
+                last_name=google_last[:150],
+                role='user',
+            )
+            if google_picture:
+                user.avatar_url = google_picture
+                user.save(update_fields=['avatar_url'])
+            created = True
+        else:
+            updated_fields = []
+            if not user.full_name and google_name:
+                user.full_name = google_name
+                updated_fields.append('full_name')
+            if not user.first_name and google_first:
+                user.first_name = google_first[:150]
+                updated_fields.append('first_name')
+            if not user.last_name and google_last:
+                user.last_name = google_last[:150]
+                updated_fields.append('last_name')
+            if updated_fields:
+                user.save(update_fields=updated_fields)
+
+        UserSettings.objects.get_or_create(user=user, defaults={'theme': 'light'})
+
+        if not user.is_active:
+            return JsonResponse({'status': 'error', 'message': 'This account is suspended. Please contact support.'}, status=403)
+
+        login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+        UserActivityLog.objects.create(
+            user=user,
+            action='google_register' if created else 'google_login',
+            details='Google Identity Services sign-in',
+            ip_address=request.META.get('REMOTE_ADDR'),
+            user_agent=request.META.get('HTTP_USER_AGENT', '')[:500],
         )
-        if google_picture:
-            user.avatar_url = google_picture
-            user.save(update_fields=['avatar_url'])
-        created = True
-    else:
-        updated_fields = []
-        if not user.full_name and google_name:
-            user.full_name = google_name
-            updated_fields.append('full_name')
-        if not user.first_name and google_first:
-            user.first_name = google_first[:150]
-            updated_fields.append('first_name')
-        if not user.last_name and google_last:
-            user.last_name = google_last[:150]
-            updated_fields.append('last_name')
-        if updated_fields:
-            user.save(update_fields=updated_fields)
-
-    UserSettings.objects.get_or_create(user=user, defaults={'theme': 'light'})
-
-    if not user.is_active:
-        return JsonResponse({'status': 'error', 'message': 'This account is suspended. Please contact support.'}, status=403)
-
-    login(request, user, backend='django.contrib.auth.backends.ModelBackend')
-    UserActivityLog.objects.create(
-        user=user,
-        action='google_register' if created else 'google_login',
-        details='Google Identity Services sign-in',
-        ip_address=request.META.get('REMOTE_ADDR'),
-        user_agent=request.META.get('HTTP_USER_AGENT', '')[:500],
-    )
+    except Exception:
+        logger.exception('Database error during Google sign-in for %s', google_email)
+        return JsonResponse({
+            'status': 'error',
+            'message': 'Could not complete Google sign-in on the server. Ensure database migrations are applied.',
+        }, status=500)
     return JsonResponse({
         'status': 'ok',
         'created': created,

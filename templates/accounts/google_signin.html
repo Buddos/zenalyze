@@ -52,7 +52,7 @@
                 const contentType = result.headers.get('content-type') || '';
                 const data = contentType.includes('application/json') ? await result.json() : null;
                 if (!result.ok || !data || data.status !== 'ok') {
-                    throw new Error((data && data.message) || 'Google sign-in failed. Please refresh and try again.');
+                    throw new Error((data && data.message) || `Google sign-in failed (HTTP ${result.status}). Please refresh and try again.`);
                 }
                 window.location.assign(data.redirect || '/dashboard/');
             })
