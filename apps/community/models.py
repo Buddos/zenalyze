@@ -224,6 +224,18 @@ class ChatBlacklist(models.Model):
     class Meta:
         ordering = ['-blacklisted_at']
 
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        from django.core.cache import cache
+        cache.delete(f'user_suspended_{self.user_id}')
+
+    def delete(self, *args, **kwargs):
+        uid = self.user_id
+        res = super().delete(*args, **kwargs)
+        from django.core.cache import cache
+        cache.delete(f'user_suspended_{uid}')
+        return res
+
     def is_currently_suspended(self):
         if not self.is_active:
             return False

@@ -3,32 +3,247 @@
 
 {% block title %}Meditation & Breathing - Zenalyze{% endblock %}
 {% block topbar_title %}Mindful Practices{% endblock %}
-{% block topbar_subtitle %}Scientifically backed breathwork and somatic meditation exercises{% endblock %}
+{% block topbar_subtitle %}Guided meditation, breathwork, and somatic video sessions{% endblock %}
 
 {% block extra_css %}
 <style>
+    .meditation-hero {
+        background: linear-gradient(135deg, rgba(102, 126, 234, 0.12) 0%, rgba(118, 75, 162, 0.10) 60%, rgba(56, 189, 248, 0.08) 100%);
+        border: 1px solid var(--border-color);
+        border-radius: 22px;
+        padding: 26px 28px;
+        margin-bottom: 24px;
+    }
+    .hero-stat-pill {
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 14px;
+        padding: 10px 16px;
+        min-width: 120px;
+        box-shadow: var(--shadow-sm);
+    }
+
+    /* Featured Video Template Spotlight */
+    .spotlight-card {
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 22px;
+        overflow: hidden;
+        box-shadow: var(--shadow-sm);
+        margin-bottom: 26px;
+    }
+    .spotlight-media-btn {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        min-height: 250px;
+        max-height: 330px;
+        border: 0;
+        padding: 0;
+        display: block;
+        overflow: hidden;
+        background: #0f172a;
+        cursor: pointer;
+    }
+    .spotlight-media-btn img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: transform 0.45s ease;
+    }
+    .spotlight-media-btn:hover img {
+        transform: scale(1.04);
+    }
+
+    /* Category Pills */
+    .cat-pill {
+        border-radius: 999px;
+        padding: 8px 16px;
+        font-size: 0.84rem;
+        font-weight: 600;
+        border: 1px solid var(--border-color);
+        background: var(--card-bg);
+        color: var(--text-secondary);
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: all 0.2s ease;
+    }
+    .cat-pill:hover {
+        border-color: #667eea;
+        color: #667eea;
+        transform: translateY(-1px);
+    }
+    .cat-pill.active {
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        border-color: transparent;
+        color: #ffffff;
+        box-shadow: 0 6px 18px rgba(102, 126, 234, 0.28);
+    }
+
+    /* Modern Exercise Card */
     .exercise-card {
         background: var(--card-bg);
-        border-radius: 20px;
-        padding: 24px;
+        border-radius: 22px;
         border: 1px solid var(--border-color);
-        transition: all 0.25s ease;
+        overflow: hidden;
+        transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
         height: 100%;
         display: flex;
         flex-direction: column;
-        justify-content: space-between;
+        box-shadow: var(--shadow-sm);
     }
     .exercise-card:hover {
-        transform: translateY(-4px);
+        transform: translateY(-5px);
         box-shadow: var(--shadow-md);
-        border-color: #667eea;
+        border-color: rgba(102, 126, 234, 0.55);
     }
-    
+
+    /* Top Video / Media Template */
+    .exercise-media-template {
+        position: relative;
+        aspect-ratio: 16 / 10;
+        width: 100%;
+        overflow: hidden;
+        background: #0f172a;
+        cursor: pointer;
+        border: 0;
+        padding: 0;
+        display: block;
+        text-align: left;
+    }
+    .exercise-media-template img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: transform 0.4s ease, filter 0.3s ease;
+    }
+    .exercise-media-template:hover img {
+        transform: scale(1.06);
+        filter: brightness(0.88);
+    }
+    .media-scrim {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, rgba(15, 23, 42, 0.22) 0%, rgba(15, 23, 42, 0.08) 45%, rgba(15, 23, 42, 0.72) 100%);
+        pointer-events: none;
+    }
+    .media-top-badges {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        right: 12px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        pointer-events: none;
+    }
+    .media-badge-pill {
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        background: rgba(15, 23, 42, 0.62);
+        color: #f8fafc;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        padding: 5px 11px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    .media-play-fab {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) scale(1);
+        width: 58px;
+        height: 58px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.22);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1.5px solid rgba(255, 255, 255, 0.65);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.55rem;
+        box-shadow: 0 10px 28px rgba(15, 23, 42, 0.35);
+        transition: transform 0.25s ease, background 0.25s ease;
+        pointer-events: none;
+    }
+    .exercise-media-template:hover .media-play-fab,
+    .spotlight-media-btn:hover .media-play-fab {
+        transform: translate(-50%, -50%) scale(1.1);
+        background: rgba(102, 126, 234, 0.9);
+        border-color: #ffffff;
+    }
+    .media-bottom-label {
+        position: absolute;
+        bottom: 11px;
+        left: 12px;
+        right: 12px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        color: #f8fafc;
+        font-size: 0.76rem;
+        font-weight: 600;
+        pointer-events: none;
+    }
+
+    .exercise-card-body {
+        padding: 20px 22px 16px;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+    }
+    .exercise-desc {
+        color: var(--text-secondary);
+        font-size: 0.87rem;
+        line-height: 1.55;
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+    .exercise-benefits-box {
+        background: var(--hover-bg);
+        border-radius: 12px;
+        padding: 10px 12px;
+        font-size: 0.78rem;
+        color: var(--text-secondary);
+        margin-top: auto;
+    }
+    .exercise-card-footer {
+        padding: 14px 22px 18px;
+        border-top: 1px solid var(--border-color);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+    }
+
+    /* Video Modal Cinema Stage */
+    .video-modal-stage {
+        background: #020617;
+        border-radius: 16px;
+        overflow: hidden;
+        position: relative;
+    }
+    .video-modal-stage video {
+        width: 100%;
+        max-height: 62vh;
+        display: block;
+        background: #000000;
+    }
+
     /* Interactive Breathing Circle Animation */
     .breathing-modal-circle-wrap {
         width: 220px;
         height: 220px;
-        margin: 30px auto;
+        margin: 24px auto;
         position: relative;
         display: flex;
         align-items: center;
@@ -44,13 +259,13 @@
         align-items: center;
         justify-content: center;
         color: white;
-        box-shadow: 0 0 35px rgba(102,126,234,0.4);
+        box-shadow: 0 0 35px rgba(102, 126, 234, 0.4);
         transition: all 4s ease-in-out;
     }
     .breathing-circle.inhale {
         transform: scale(1.6);
         background: linear-gradient(135deg, #764ba2, #f093fb);
-        box-shadow: 0 0 60px rgba(118,75,162,0.6);
+        box-shadow: 0 0 60px rgba(118, 75, 162, 0.6);
     }
     .breathing-circle.exhale {
         transform: scale(0.9);
@@ -69,101 +284,331 @@
 
 {% block dashboard_content %}
 <div class="container-fluid">
-    <!-- Category Filter -->
-    <div class="d-flex flex-wrap gap-2 mb-4">
-        <a href="?cat=" class="btn btn-sm {% if not selected_cat %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3">All Practices</a>
-        <a href="?cat=breathing" class="btn btn-sm {% if selected_cat == 'breathing' %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3">Breathing</a>
-        <a href="?cat=meditation" class="btn btn-sm {% if selected_cat == 'meditation' %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3">Meditation</a>
-        <a href="?cat=yoga_flow" class="btn btn-sm {% if selected_cat == 'yoga_flow' %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3">Yoga Flow</a>
-        <a href="?cat=grounding" class="btn btn-sm {% if selected_cat == 'grounding' %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3">Grounding</a>
+    <!-- Hero Header -->
+    <div class="meditation-hero d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3 py-1 fw-bold mb-2">
+                <i class="bi bi-sparkles me-1"></i> Somatic &amp; Breath Sanctuary
+            </span>
+            <h3 class="fw-bold mb-1" style="color: var(--text-primary);">Meditation &amp; Mindful Practices</h3>
+            <p class="text-secondary small mb-0">
+                Choose a guided video session or interactive breathwork to reset your nervous system.
+            </p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <div class="hero-stat-pill">
+                <div class="text-muted" style="font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em;">Practices</div>
+                <div class="fw-bold fs-5" style="color: var(--text-primary);">{{ exercises|length }}</div>
+            </div>
+            <div class="hero-stat-pill">
+                <div class="text-muted" style="font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em;">Completed</div>
+                <div class="fw-bold fs-5 text-success">{{ completed_count }}</div>
+            </div>
+        </div>
     </div>
 
     {% if continue_session %}
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 border-bottom pb-3 mb-4">
-        <div>
-            <h5 class="fw-bold mb-1">Continue where you left off</h5>
-            <div class="small text-secondary">{{ continue_session.exercise.title }}</div>
+    <div class="card border rounded-4 p-3 mb-4 shadow-sm" style="background: var(--card-bg);">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div class="d-flex align-items-center gap-3">
+                <div class="rounded-circle bg-primary bg-opacity-10 text-primary d-flex align-items-center justify-content-center" style="width: 44px; height: 44px;">
+                    <i class="bi bi-play-circle-fill fs-4"></i>
+                </div>
+                <div>
+                    <div class="small text-muted fw-semibold">Continue where you left off</div>
+                    <div class="fw-bold" style="color: var(--text-primary);">{{ continue_session.exercise.title }}</div>
+                </div>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" onclick="continuePractice({{ continue_session.exercise_id }}, {{ continue_session.progress_seconds }})">
+                <i class="bi bi-play-fill me-1"></i> Resume Session
+            </button>
         </div>
-        <button class="btn btn-outline-primary btn-sm" onclick="continuePractice({{ continue_session.exercise_id }}, {{ continue_session.progress_seconds }})">
-            <i class="bi bi-play-fill me-1"></i> Continue
-        </button>
     </div>
     {% endif %}
+
+    {% if featured_video_ex %}
+    {% if featured_video_ex.category == 'breathing' %}
+        {% static 'images/practices/breathing.svg' as spot_fallback %}
+    {% elif featured_video_ex.category == 'yoga' or featured_video_ex.category == 'yoga_flow' %}
+        {% static 'images/practices/yoga.svg' as spot_fallback %}
+    {% elif featured_video_ex.category == 'grounding' or featured_video_ex.category == 'mindfulness' %}
+        {% static 'images/practices/grounding.svg' as spot_fallback %}
+    {% else %}
+        {% static 'images/practices/meditation.svg' as spot_fallback %}
+    {% endif %}
+    <div class="spotlight-card">
+        <div class="row g-0 align-items-stretch">
+            <div class="col-lg-6">
+                <button type="button" class="spotlight-media-btn" onclick="openPracticeMedia({{ featured_video_ex.id }})" aria-label="Play {{ featured_video_ex.title }} video">
+                    <img src="{% if featured_video_ex.video_type == 'file' and featured_video_ex.thumbnail_image %}{{ featured_video_ex.thumbnail_image }}{% elif featured_video_ex.practice_media and featured_video_ex.practice_media.processing_status == 'ready' and featured_video_ex.practice_media.thumbnail %}{{ featured_video_ex.practice_media.thumbnail.url }}{% elif featured_video_ex.thumbnail_file %}{{ featured_video_ex.thumbnail_file.url }}{% elif featured_video_ex.thumbnail_image %}{{ featured_video_ex.thumbnail_image }}{% else %}{{ spot_fallback }}{% endif %}" data-fallback="{{ spot_fallback }}" onerror="this.onerror=null;this.src=this.dataset.fallback;" alt="{{ featured_video_ex.title }} video preview">
+                    <div class="media-scrim"></div>
+                    <div class="media-top-badges">
+                        <span class="media-badge-pill"><i class="bi bi-stars text-warning me-1"></i> Featured Video Practice</span>
+                        <span class="media-badge-pill"><i class="bi bi-clock me-1"></i> {{ featured_video_ex.duration_minutes }} min</span>
+                    </div>
+                    <div class="media-play-fab">
+                        <i class="bi bi-play-fill ms-1"></i>
+                    </div>
+                    <div class="media-bottom-label">
+                        <span><i class="bi bi-camera-video-fill me-1"></i> Click to open exercise video</span>
+                    </div>
+                </button>
+            </div>
+            <div class="col-lg-6 d-flex flex-column justify-content-center p-4 p-lg-5">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3 py-1 fw-bold text-uppercase small">
+                        {{ featured_video_ex.get_category_display }}
+                    </span>
+                    <span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-3 py-1 text-capitalize small">
+                        {{ featured_video_ex.difficulty_level }}
+                    </span>
+                </div>
+                <h4 class="fw-bold mb-2" style="color: var(--text-primary);">{{ featured_video_ex.title }}</h4>
+                <p class="text-secondary small mb-3">{{ featured_video_ex.description }}</p>
+                {% if featured_video_ex.benefits %}
+                <div class="exercise-benefits-box mb-4">
+                    <i class="bi bi-heart-pulse text-primary me-1"></i> <strong>Benefits:</strong> {{ featured_video_ex.benefits }}
+                </div>
+                {% endif %}
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-primary rounded-pill px-4 fw-bold" onclick="openPracticeMedia({{ featured_video_ex.id }})">
+                        <i class="bi bi-play-circle-fill me-1"></i> Watch Exercise Video
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-3" onclick="startExercise('{{ featured_video_ex.id }}', '{{ featured_video_ex.title|escapejs }}', {{ featured_video_ex.duration_minutes }})">
+                        <i class="bi bi-wind me-1"></i> Guided Timer
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Category Filter -->
+    <div class="d-flex flex-wrap gap-2 mb-4">
+        <a href="?cat=" class="cat-pill {% if not selected_cat %}active{% endif %}">
+            <i class="bi bi-grid"></i> All Practices
+        </a>
+        <a href="?cat=breathing" class="cat-pill {% if selected_cat == 'breathing' %}active{% endif %}">
+            <i class="bi bi-wind"></i> Breathing
+        </a>
+        <a href="?cat=meditation" class="cat-pill {% if selected_cat == 'meditation' %}active{% endif %}">
+            <i class="bi bi-flower1"></i> Meditation
+        </a>
+        <a href="?cat=yoga_flow" class="cat-pill {% if selected_cat == 'yoga_flow' %}active{% endif %}">
+            <i class="bi bi-person-arms-up"></i> Yoga Flow
+        </a>
+        <a href="?cat=grounding" class="cat-pill {% if selected_cat == 'grounding' %}active{% endif %}">
+            <i class="bi bi-tree"></i> Grounding
+        </a>
+    </div>
 
     <!-- Exercises Grid -->
     <div class="row g-4 mb-5">
         {% for ex in exercises %}
+        {% if ex.category == 'breathing' %}
+            {% static 'images/practices/breathing.svg' as fallback_image %}
+        {% elif ex.category == 'yoga' or ex.category == 'yoga_flow' %}
+            {% static 'images/practices/yoga.svg' as fallback_image %}
+        {% elif ex.category == 'grounding' or ex.category == 'mindfulness' %}
+            {% static 'images/practices/grounding.svg' as fallback_image %}
+        {% else %}
+            {% static 'images/practices/meditation.svg' as fallback_image %}
+        {% endif %}
+
         <div class="col-md-6 col-lg-4" id="practice-{{ ex.id }}">
             <div class="exercise-card">
-                <div>
-                    {% if ex.category == 'breathing' %}
-                    {% static 'images/practices/breathing.svg' as fallback_image %}
-                    {% elif ex.category == 'yoga' or ex.category == 'yoga_flow' %}
-                    {% static 'images/practices/yoga.svg' as fallback_image %}
-                    {% elif ex.category == 'grounding' or ex.category == 'mindfulness' %}
-                    {% static 'images/practices/grounding.svg' as fallback_image %}
-                    {% else %}
-                    {% static 'images/practices/meditation.svg' as fallback_image %}
-                    {% endif %}
-                    <div class="mb-3">
-                        <img src="{% if ex.video_type == 'file' and ex.thumbnail_image %}{{ ex.thumbnail_image }}{% elif ex.practice_media and ex.practice_media.processing_status == 'ready' and ex.practice_media.thumbnail %}{{ ex.practice_media.thumbnail.url }}{% elif ex.practice_media and ex.practice_media.processing_status == 'ready' and ex.practice_media.asset_type == 'image' and ex.practice_media.file %}{{ ex.practice_media.file.url }}{% elif ex.thumbnail_file %}{{ ex.thumbnail_file.url }}{% elif ex.thumbnail_image %}{{ ex.thumbnail_image }}{% else %}{{ fallback_image }}{% endif %}" data-fallback="{{ fallback_image }}" onerror="this.onerror=null;this.src=this.dataset.fallback;" alt="{{ ex.title }} thumbnail" class="img-fluid rounded-3 w-100" style="max-height: 220px; object-fit: cover;">
+                <!-- Top Clickable Video / Media Template -->
+                {% if ex.video_type == 'file' and ex.video_url %}
+                <button type="button"
+                        class="exercise-media-template"
+                        id="practice-media-{{ ex.id }}"
+                        data-practice-trigger
+                        data-media-kind="video"
+                        data-practice-id="{{ ex.id }}"
+                        data-title="{{ ex.title }}"
+                        data-category="{{ ex.get_category_display }}"
+                        data-difficulty="{{ ex.difficulty_level }}"
+                        data-duration="{{ ex.duration_minutes }}"
+                        data-description="{{ ex.description }}"
+                        data-benefits="{{ ex.benefits }}"
+                        data-instructions="{{ ex.instructions }}"
+                        data-video-src="{{ ex.video_url }}"
+                        data-poster="{% if ex.thumbnail_image %}{{ ex.thumbnail_image }}{% else %}{{ fallback_image }}{% endif %}"
+                        data-session-id="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.id }}{% endif %}"
+                        data-progress-seconds="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.progress_seconds }}{% else %}0{% endif %}"
+                        onclick="openPracticeMedia({{ ex.id }})"
+                        aria-label="Open video for {{ ex.title }}">
+                    <img src="{% if ex.thumbnail_image %}{{ ex.thumbnail_image }}{% else %}{{ fallback_image }}{% endif %}" data-fallback="{{ fallback_image }}" onerror="this.onerror=null;this.src=this.dataset.fallback;" alt="{{ ex.title }} thumbnail">
+                    <div class="media-scrim"></div>
+                    <div class="media-top-badges">
+                        <span class="media-badge-pill">{{ ex.get_category_display }}</span>
+                        <span class="media-badge-pill"><i class="bi bi-clock me-1"></i>{{ ex.duration_minutes }} min</span>
                     </div>
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <span class="badge bg-primary bg-opacity-10 text-primary fw-bold text-uppercase px-3 py-2 rounded-pill small">
-                            {{ ex.get_category_display }}
-                        </span>
-                        <span class="text-muted small fw-semibold">
-                            <i class="bi bi-clock me-1 text-primary"></i> {{ ex.duration_minutes }} mins
-                        </span>
+                    <div class="media-play-fab"><i class="bi bi-play-fill ms-1"></i></div>
+                    <div class="media-bottom-label">
+                        <span><i class="bi bi-camera-video-fill me-1"></i> Video Guide</span>
+                        <span>Tap to watch <i class="bi bi-arrow-up-right ms-1"></i></span>
                     </div>
-                    <h5 class="fw-bold mb-2" style="color: var(--text-primary);">{{ ex.title }}</h5>
-                    <p class="text-secondary small mb-3">{{ ex.description }}</p>
+                </button>
 
-                    {% if ex.video_type == 'file' and ex.video_url %}
-                    <video id="practice-media-{{ ex.id }}" data-practice-player data-practice-id="{{ ex.id }}" data-session-id="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.id }}{% endif %}" data-progress-seconds="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.progress_seconds }}{% else %}0{% endif %}" class="w-100 rounded-3 mb-3" controls preload="metadata" playsinline poster="{% if ex.thumbnail_image %}{{ ex.thumbnail_image }}{% else %}{{ fallback_image }}{% endif %}">
-                        <source src="{{ ex.video_url }}" type="video/mp4">
-                        Your browser does not support the video element.
-                    </video>
-                    {% elif ex.practice_media and ex.practice_media.asset_type == 'video' and ex.practice_media.processing_status == 'ready' and ex.practice_media.file %}
-                    <video id="practice-media-{{ ex.id }}" data-practice-player data-practice-id="{{ ex.id }}" data-session-id="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.id }}{% endif %}" data-progress-seconds="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.progress_seconds }}{% else %}0{% endif %}" class="w-100 rounded-3 mb-3" controls preload="metadata" playsinline poster="{% if ex.practice_media.thumbnail %}{{ ex.practice_media.thumbnail.url }}{% else %}{{ fallback_image }}{% endif %}">
-                        <source src="{{ ex.practice_media.file.url }}">
-                        Your browser does not support the video element.
-                    </video>
-                    {% elif ex.practice_media and ex.practice_media.asset_type == 'audio' and ex.practice_media.processing_status == 'ready' and ex.practice_media.file %}
-                    <audio id="practice-media-{{ ex.id }}" data-practice-player data-practice-id="{{ ex.id }}" data-session-id="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.id }}{% endif %}" data-progress-seconds="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.progress_seconds }}{% else %}0{% endif %}" class="w-100 mb-3" controls preload="metadata">
-                        <source src="{{ ex.practice_media.file.url }}">
-                        Your browser does not support the audio element.
-                    </audio>
-                    {% elif ex.video_file %}
-                    <video id="practice-media-{{ ex.id }}" data-practice-player data-practice-id="{{ ex.id }}" data-session-id="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.id }}{% endif %}" data-progress-seconds="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.progress_seconds }}{% else %}0{% endif %}" class="w-100 rounded-3 mb-3" controls preload="metadata" playsinline poster="{% if ex.thumbnail_file %}{{ ex.thumbnail_file.url }}{% else %}{{ fallback_image }}{% endif %}">
-                        <source src="{{ ex.video_file.url }}">
-                        Your browser does not support the video element.
-                    </video>
-                    {% endif %}
+                {% elif ex.practice_media and ex.practice_media.asset_type == 'video' and ex.practice_media.processing_status == 'ready' and ex.practice_media.file %}
+                <button type="button"
+                        class="exercise-media-template"
+                        id="practice-media-{{ ex.id }}"
+                        data-practice-trigger
+                        data-media-kind="video"
+                        data-practice-id="{{ ex.id }}"
+                        data-title="{{ ex.title }}"
+                        data-category="{{ ex.get_category_display }}"
+                        data-difficulty="{{ ex.difficulty_level }}"
+                        data-duration="{{ ex.duration_minutes }}"
+                        data-description="{{ ex.description }}"
+                        data-benefits="{{ ex.benefits }}"
+                        data-instructions="{{ ex.instructions }}"
+                        data-video-src="{{ ex.practice_media.file.url }}"
+                        data-poster="{% if ex.practice_media.thumbnail %}{{ ex.practice_media.thumbnail.url }}{% else %}{{ fallback_image }}{% endif %}"
+                        data-session-id="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.id }}{% endif %}"
+                        data-progress-seconds="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.progress_seconds }}{% else %}0{% endif %}"
+                        onclick="openPracticeMedia({{ ex.id }})"
+                        aria-label="Open video for {{ ex.title }}">
+                    <img src="{% if ex.practice_media.thumbnail %}{{ ex.practice_media.thumbnail.url }}{% else %}{{ fallback_image }}{% endif %}" data-fallback="{{ fallback_image }}" onerror="this.onerror=null;this.src=this.dataset.fallback;" alt="{{ ex.title }} thumbnail">
+                    <div class="media-scrim"></div>
+                    <div class="media-top-badges">
+                        <span class="media-badge-pill">{{ ex.get_category_display }}</span>
+                        <span class="media-badge-pill"><i class="bi bi-clock me-1"></i>{{ ex.duration_minutes }} min</span>
+                    </div>
+                    <div class="media-play-fab"><i class="bi bi-play-fill ms-1"></i></div>
+                    <div class="media-bottom-label">
+                        <span><i class="bi bi-camera-video-fill me-1"></i> Video Guide</span>
+                        <span>Tap to watch <i class="bi bi-arrow-up-right ms-1"></i></span>
+                    </div>
+                </button>
+
+                {% elif ex.video_file %}
+                <button type="button"
+                        class="exercise-media-template"
+                        id="practice-media-{{ ex.id }}"
+                        data-practice-trigger
+                        data-media-kind="video"
+                        data-practice-id="{{ ex.id }}"
+                        data-title="{{ ex.title }}"
+                        data-category="{{ ex.get_category_display }}"
+                        data-difficulty="{{ ex.difficulty_level }}"
+                        data-duration="{{ ex.duration_minutes }}"
+                        data-description="{{ ex.description }}"
+                        data-benefits="{{ ex.benefits }}"
+                        data-instructions="{{ ex.instructions }}"
+                        data-video-src="{{ ex.video_file.url }}"
+                        data-poster="{% if ex.thumbnail_file %}{{ ex.thumbnail_file.url }}{% else %}{{ fallback_image }}{% endif %}"
+                        data-session-id="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.id }}{% endif %}"
+                        data-progress-seconds="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.progress_seconds }}{% else %}0{% endif %}"
+                        onclick="openPracticeMedia({{ ex.id }})"
+                        aria-label="Open video for {{ ex.title }}">
+                    <img src="{% if ex.thumbnail_file %}{{ ex.thumbnail_file.url }}{% else %}{{ fallback_image }}{% endif %}" data-fallback="{{ fallback_image }}" onerror="this.onerror=null;this.src=this.dataset.fallback;" alt="{{ ex.title }} thumbnail">
+                    <div class="media-scrim"></div>
+                    <div class="media-top-badges">
+                        <span class="media-badge-pill">{{ ex.get_category_display }}</span>
+                        <span class="media-badge-pill"><i class="bi bi-clock me-1"></i>{{ ex.duration_minutes }} min</span>
+                    </div>
+                    <div class="media-play-fab"><i class="bi bi-play-fill ms-1"></i></div>
+                    <div class="media-bottom-label">
+                        <span><i class="bi bi-camera-video-fill me-1"></i> Video Guide</span>
+                        <span>Tap to watch <i class="bi bi-arrow-up-right ms-1"></i></span>
+                    </div>
+                </button>
+
+                {% elif ex.practice_media and ex.practice_media.asset_type == 'audio' and ex.practice_media.processing_status == 'ready' and ex.practice_media.file %}
+                <button type="button"
+                        class="exercise-media-template"
+                        id="practice-media-{{ ex.id }}"
+                        data-practice-trigger
+                        data-media-kind="audio"
+                        data-practice-id="{{ ex.id }}"
+                        data-title="{{ ex.title }}"
+                        data-category="{{ ex.get_category_display }}"
+                        data-difficulty="{{ ex.difficulty_level }}"
+                        data-duration="{{ ex.duration_minutes }}"
+                        data-description="{{ ex.description }}"
+                        data-benefits="{{ ex.benefits }}"
+                        data-instructions="{{ ex.instructions }}"
+                        data-audio-src="{{ ex.practice_media.file.url }}"
+                        data-poster="{% if ex.practice_media.thumbnail %}{{ ex.practice_media.thumbnail.url }}{% else %}{{ fallback_image }}{% endif %}"
+                        data-session-id="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.id }}{% endif %}"
+                        data-progress-seconds="{% if continue_session and continue_session.exercise_id == ex.id %}{{ continue_session.progress_seconds }}{% else %}0{% endif %}"
+                        onclick="openPracticeMedia({{ ex.id }})"
+                        aria-label="Open audio for {{ ex.title }}">
+                    <img src="{% if ex.practice_media.thumbnail %}{{ ex.practice_media.thumbnail.url }}{% elif ex.thumbnail_file %}{{ ex.thumbnail_file.url }}{% elif ex.thumbnail_image %}{{ ex.thumbnail_image }}{% else %}{{ fallback_image }}{% endif %}" data-fallback="{{ fallback_image }}" onerror="this.onerror=null;this.src=this.dataset.fallback;" alt="{{ ex.title }} thumbnail">
+                    <div class="media-scrim"></div>
+                    <div class="media-top-badges">
+                        <span class="media-badge-pill">{{ ex.get_category_display }}</span>
+                        <span class="media-badge-pill"><i class="bi bi-clock me-1"></i>{{ ex.duration_minutes }} min</span>
+                    </div>
+                    <div class="media-play-fab"><i class="bi bi-headphones"></i></div>
+                    <div class="media-bottom-label">
+                        <span><i class="bi bi-soundwave me-1"></i> Guided Audio</span>
+                        <span>Tap to listen <i class="bi bi-arrow-up-right ms-1"></i></span>
+                    </div>
+                </button>
+
+                {% else %}
+                <button type="button"
+                        class="exercise-media-template"
+                        onclick="startExercise('{{ ex.id }}', '{{ ex.title|escapejs }}', {{ ex.duration_minutes }})"
+                        aria-label="Start {{ ex.title }}">
+                    <img src="{% if ex.practice_media and ex.practice_media.processing_status == 'ready' and ex.practice_media.thumbnail %}{{ ex.practice_media.thumbnail.url }}{% elif ex.practice_media and ex.practice_media.processing_status == 'ready' and ex.practice_media.asset_type == 'image' and ex.practice_media.file %}{{ ex.practice_media.file.url }}{% elif ex.thumbnail_file %}{{ ex.thumbnail_file.url }}{% elif ex.thumbnail_image %}{{ ex.thumbnail_image }}{% else %}{{ fallback_image }}{% endif %}" data-fallback="{{ fallback_image }}" onerror="this.onerror=null;this.src=this.dataset.fallback;" alt="{{ ex.title }} thumbnail">
+                    <div class="media-scrim"></div>
+                    <div class="media-top-badges">
+                        <span class="media-badge-pill">{{ ex.get_category_display }}</span>
+                        <span class="media-badge-pill"><i class="bi bi-clock me-1"></i>{{ ex.duration_minutes }} min</span>
+                    </div>
+                    <div class="media-play-fab"><i class="bi bi-wind"></i></div>
+                    <div class="media-bottom-label">
+                        <span><i class="bi bi-circle-half me-1"></i> Interactive Practice</span>
+                        <span>Tap to begin <i class="bi bi-arrow-up-right ms-1"></i></span>
+                    </div>
+                </button>
+                {% endif %}
+
+                <!-- Card Body -->
+                <div class="exercise-card-body">
+                    <h5 class="fw-bold mb-2" style="color: var(--text-primary);">{{ ex.title }}</h5>
+                    <p class="exercise-desc mb-3">{{ ex.description }}</p>
 
                     {% if ex.benefits %}
-                    <div class="p-2 rounded bg-light small text-muted mb-3" style="font-size: 0.78rem;">
+                    <div class="exercise-benefits-box">
                         <strong>Benefits:</strong> {{ ex.benefits }}
                     </div>
                     {% endif %}
                 </div>
 
-                <div class="pt-3 border-top d-flex justify-content-between align-items-center">
-                    <span class="badge bg-secondary bg-opacity-10 text-secondary text-capitalize">
+                <!-- Card Footer -->
+                <div class="exercise-card-footer">
+                    <span class="badge bg-secondary bg-opacity-10 text-secondary text-capitalize rounded-pill px-3 py-2">
                         {{ ex.difficulty_level }}
                     </span>
-                    <button class="btn btn-primary btn-sm rounded-pill px-3 fw-bold" 
-                            onclick="startExercise('{{ ex.id }}', '{{ ex.title|escapejs }}', {{ ex.duration_minutes }})">
-                        <i class="bi bi-play-fill me-1"></i> Start Session
-                    </button>
+                    <div class="d-flex align-items-center gap-2">
+                        {% if ex.video_type == 'file' and ex.video_url or ex.practice_media and ex.practice_media.processing_status == 'ready' and ex.practice_media.file or ex.video_file %}
+                        <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold" onclick="openPracticeMedia({{ ex.id }})">
+                            <i class="bi bi-play-fill me-1"></i>
+                            {% if ex.practice_media and ex.practice_media.asset_type == 'audio' %}Play Audio{% else %}Watch Video{% endif %}
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-2" title="Guided Breathing Timer" onclick="startExercise('{{ ex.id }}', '{{ ex.title|escapejs }}', {{ ex.duration_minutes }})">
+                            <i class="bi bi-wind"></i>
+                        </button>
+                        {% else %}
+                        <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold" onclick="startExercise('{{ ex.id }}', '{{ ex.title|escapejs }}', {{ ex.duration_minutes }})">
+                            <i class="bi bi-play-fill me-1"></i> Start Session
+                        </button>
+                        {% endif %}
+                    </div>
                 </div>
             </div>
         </div>
         {% empty %}
         <div class="col-12">
-            <div class="text-center py-5 text-secondary">
+            <div class="card rounded-4 border p-5 text-center text-secondary" style="background: var(--card-bg);">
                 <i class="bi bi-flower1 fs-1 d-block mb-2 text-success"></i>
-                <h5 class="fw-bold">No practices in this category yet</h5>
+                <h5 class="fw-bold" style="color: var(--text-primary);">No practices in this category yet</h5>
                 <p class="small mb-0">Check back soon for a new guided practice.</p>
             </div>
         </div>
@@ -206,6 +651,49 @@
     </div>
 </div>
 
+<!-- Exercise Video / Audio Modal -->
+<div class="modal fade" id="exerciseVideoModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 overflow-hidden" style="background: var(--card-bg);">
+            <div class="modal-header border-bottom px-4 py-3">
+                <div>
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-2 py-1 small" id="videoModalCategory">Meditation</span>
+                        <span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-2 py-1 small text-capitalize" id="videoModalDifficulty">Beginner</span>
+                        <span class="text-muted small" id="videoModalDuration">5 min</span>
+                    </div>
+                    <h5 class="modal-title fw-bold mb-0" id="videoModalTitle" style="color: var(--text-primary);">Guided Practice</h5>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="video-modal-stage mb-3">
+                    <video id="videoModalPlayer" controls preload="metadata" playsinline class="w-100"></video>
+                    <audio id="audioModalPlayer" controls preload="metadata" class="w-100 d-none p-3"></audio>
+                </div>
+                <p class="text-secondary small mb-3" id="videoModalDescription"></p>
+                <div class="exercise-benefits-box mb-3 d-none" id="videoModalInstructionsWrap">
+                    <strong>Instructions:</strong> <span id="videoModalInstructions"></span>
+                </div>
+                <div class="exercise-benefits-box d-none" id="videoModalBenefitsWrap">
+                    <strong>Benefits:</strong> <span id="videoModalBenefits"></span>
+                </div>
+            </div>
+            <div class="modal-footer border-top px-4 py-3 d-flex justify-content-between align-items-center">
+                <form method="POST" action="{% url 'wellness:exercises' %}" class="m-0">
+                    {% csrf_token %}
+                    <input type="hidden" name="exercise_id" id="videoCompExId">
+                    <input type="hidden" name="duration_minutes" id="videoCompDuration">
+                    <button type="submit" class="btn btn-success btn-sm rounded-pill px-3 fw-bold">
+                        <i class="bi bi-check2-circle me-1"></i> Mark Session Complete
+                    </button>
+                </form>
+                <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-4" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Interactive Breathing Modal -->
 <div class="modal fade" id="breathingModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
     <div class="modal-dialog modal-dialog-centered">
@@ -228,7 +716,7 @@
                     <form method="POST" action="{% url 'wellness:exercises' %}">
                         {% csrf_token %}
                         <input type="hidden" name="exercise_id" id="compExId">
-                        <input type="hidden" name="duration" id="compDuration">
+                        <input type="hidden" name="duration_minutes" id="compDuration">
                         <div class="row g-2 mb-3">
                             <div class="col-6">
                                 <label class="small text-muted fw-bold">Mood Before</label>
@@ -257,78 +745,186 @@
 
 {% block extra_js %}
 <script>
-    function continuePractice(exerciseId, progressSeconds) {
-        const player = document.getElementById(`practice-media-${exerciseId}`);
-        if (!player) return;
-        document.getElementById(`practice-${exerciseId}`).scrollIntoView({ behavior: 'smooth', block: 'center' });
-        player.currentTime = progressSeconds;
-        player.play();
+    const videoModalEl = document.getElementById('exerciseVideoModal');
+    const videoPlayer = document.getElementById('videoModalPlayer');
+    const audioPlayer = document.getElementById('audioModalPlayer');
+    let activeMediaState = {
+        trigger: null,
+        player: null,
+        practiceId: null,
+        sessionId: null,
+        lastCheckpoint: 0,
+        creatingSession: null,
+        savingProgress: false,
+    };
+
+    function getActivePlayer() {
+        return activeMediaState.player;
     }
 
-    document.querySelectorAll('[data-practice-player]').forEach(player => {
-        let sessionId = player.dataset.sessionId || null;
-        let lastCheckpoint = Number(player.dataset.progressSeconds || 0);
-        let creatingSession = null;
-        let savingProgress = false;
+    async function ensurePracticeSession() {
+        if (!activeMediaState.practiceId) return null;
+        if (activeMediaState.sessionId) return activeMediaState.sessionId;
+        if (activeMediaState.creatingSession) return activeMediaState.creatingSession;
 
-        async function ensurePracticeSession() {
-            if (sessionId) return sessionId;
-            if (creatingSession) return creatingSession;
-            creatingSession = fetch(`/exercises/session/start/${player.dataset.practiceId}/`, {
-                method: 'POST',
-                headers: { 'X-CSRFToken': getCookie('csrftoken') },
-            }).then(response => response.json()).then(data => {
+        activeMediaState.creatingSession = fetch(`/exercises/session/start/${activeMediaState.practiceId}/`, {
+            method: 'POST',
+            headers: { 'X-CSRFToken': getCookie('csrftoken') },
+        })
+            .then(response => response.json())
+            .then(data => {
                 if (data.status !== 'ok') throw new Error('Could not start practice session.');
-                sessionId = data.session_id;
-                player.dataset.sessionId = sessionId;
-                if (data.progress_seconds > 0 && player.currentTime === 0) {
-                    player.currentTime = data.progress_seconds;
+                activeMediaState.sessionId = data.session_id;
+                if (activeMediaState.trigger) {
+                    activeMediaState.trigger.dataset.sessionId = data.session_id;
                 }
-                return sessionId;
-            }).finally(() => { creatingSession = null; });
-            return creatingSession;
-        }
+                const p = getActivePlayer();
+                if (p && data.progress_seconds > 0 && p.currentTime === 0) {
+                    p.currentTime = data.progress_seconds;
+                }
+                return data.session_id;
+            })
+            .finally(() => { activeMediaState.creatingSession = null; });
 
-        async function savePracticeProgress(force = false) {
-            if (savingProgress || (!force && player.currentTime - lastCheckpoint < 15)) return;
-            savingProgress = true;
-            try {
-                const id = await ensurePracticeSession();
-                const response = await fetch(`/exercises/session/${id}/progress/`, {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRFToken': getCookie('csrftoken'),
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({ progress_seconds: player.currentTime }),
-                });
-                if (response.ok) lastCheckpoint = player.currentTime;
-            } finally {
-                savingProgress = false;
-            }
-        }
+        return activeMediaState.creatingSession;
+    }
 
+    async function savePracticeProgress(force = false) {
+        const p = getActivePlayer();
+        if (!p || !activeMediaState.practiceId) return;
+        if (activeMediaState.savingProgress || (!force && p.currentTime - activeMediaState.lastCheckpoint < 15)) return;
+        activeMediaState.savingProgress = true;
+        try {
+            const id = await ensurePracticeSession();
+            if (!id) return;
+            const response = await fetch(`/exercises/session/${id}/progress/`, {
+                method: 'POST',
+                headers: {
+                    'X-CSRFToken': getCookie('csrftoken'),
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ progress_seconds: p.currentTime }),
+            });
+            if (response.ok) activeMediaState.lastCheckpoint = p.currentTime;
+        } finally {
+            activeMediaState.savingProgress = false;
+        }
+    }
+
+    [videoPlayer, audioPlayer].forEach(player => {
+        if (!player) return;
         player.addEventListener('play', () => ensurePracticeSession().catch(console.error));
         player.addEventListener('timeupdate', () => savePracticeProgress());
         player.addEventListener('pause', () => savePracticeProgress(true));
         player.addEventListener('ended', () => savePracticeProgress(true));
     });
 
+    if (videoModalEl) {
+        videoModalEl.addEventListener('hidden.bs.modal', () => {
+            if (videoPlayer) {
+                videoPlayer.pause();
+                videoPlayer.removeAttribute('src');
+                videoPlayer.load();
+            }
+            if (audioPlayer) {
+                audioPlayer.pause();
+                audioPlayer.removeAttribute('src');
+                audioPlayer.load();
+            }
+        });
+    }
+
+    function openPracticeMedia(exerciseId, seekSeconds = null) {
+        const trigger = document.getElementById(`practice-media-${exerciseId}`);
+        if (!trigger) return;
+
+        const kind = trigger.dataset.mediaKind || 'video';
+        document.getElementById('videoModalTitle').innerText = trigger.dataset.title || 'Guided Practice';
+        document.getElementById('videoModalCategory').innerText = trigger.dataset.category || '';
+        document.getElementById('videoModalDifficulty').innerText = trigger.dataset.difficulty || '';
+        document.getElementById('videoModalDuration').innerText = `${trigger.dataset.duration || 5} min`;
+        document.getElementById('videoModalDescription').innerText = trigger.dataset.description || '';
+        document.getElementById('videoCompExId').value = exerciseId;
+        document.getElementById('videoCompDuration').value = trigger.dataset.duration || 5;
+
+        const instr = (trigger.dataset.instructions || '').trim();
+        const instrWrap = document.getElementById('videoModalInstructionsWrap');
+        if (instr) {
+            document.getElementById('videoModalInstructions').innerText = instr;
+            instrWrap.classList.remove('d-none');
+        } else {
+            instrWrap.classList.add('d-none');
+        }
+
+        const benefits = (trigger.dataset.benefits || '').trim();
+        const benefitsWrap = document.getElementById('videoModalBenefitsWrap');
+        if (benefits) {
+            document.getElementById('videoModalBenefits').innerText = benefits;
+            benefitsWrap.classList.remove('d-none');
+        } else {
+            benefitsWrap.classList.add('d-none');
+        }
+
+        const startAt = seekSeconds !== null
+            ? Number(seekSeconds)
+            : Number(trigger.dataset.progressSeconds || 0);
+
+        activeMediaState = {
+            trigger,
+            player: kind === 'audio' ? audioPlayer : videoPlayer,
+            practiceId: exerciseId,
+            sessionId: trigger.dataset.sessionId || null,
+            lastCheckpoint: startAt,
+            creatingSession: null,
+            savingProgress: false,
+        };
+
+        if (kind === 'audio') {
+            videoPlayer.classList.add('d-none');
+            audioPlayer.classList.remove('d-none');
+            audioPlayer.src = trigger.dataset.audioSrc || '';
+            audioPlayer.load();
+            if (startAt > 0) {
+                audioPlayer.addEventListener('loadedmetadata', () => {
+                    audioPlayer.currentTime = startAt;
+                }, { once: true });
+            }
+        } else {
+            audioPlayer.classList.add('d-none');
+            videoPlayer.classList.remove('d-none');
+            videoPlayer.poster = trigger.dataset.poster || '';
+            videoPlayer.src = trigger.dataset.videoSrc || '';
+            videoPlayer.load();
+            if (startAt > 0) {
+                videoPlayer.addEventListener('loadedmetadata', () => {
+                    videoPlayer.currentTime = startAt;
+                }, { once: true });
+            }
+        }
+
+        const modal = bootstrap.Modal.getOrCreateInstance(videoModalEl);
+        modal.show();
+        activeMediaState.player.play().catch(() => {});
+    }
+
+    function continuePractice(exerciseId, progressSeconds) {
+        const trigger = document.getElementById(`practice-media-${exerciseId}`);
+        if (trigger) {
+            openPracticeMedia(exerciseId, progressSeconds);
+        }
+    }
+
     let breathInterval = null;
-    let currentExId = null;
-    let currentDuration = 5;
 
     function startExercise(id, title, duration) {
-        currentExId = id;
-        currentDuration = duration;
+        stopBreathing();
         document.getElementById('modalExTitle').innerText = title;
         document.getElementById('compExId').value = id;
         document.getElementById('compDuration').value = duration;
         document.getElementById('sessionCompletionBox').style.display = 'none';
-        
-        const modal = new bootstrap.Modal(document.getElementById('breathingModal'));
-        modal.show();
 
+        const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('breathingModal'));
+        modal.show();
         runBreathingCycle();
     }
 
@@ -339,11 +935,11 @@
 
         let cycle = 1;
         const totalCycles = 4;
-        let step = 0; // 0: inhale (4s), 1: hold (4s), 2: exhale (4s), 3: hold empty (4s)
+        let step = 0;
 
         function tick() {
             if (cycle > totalCycles) {
-                clearInterval(breathInterval);
+                stopBreathing();
                 phase.innerText = 'Completed';
                 timer.innerText = '✨';
                 circle.className = 'breathing-circle';
@@ -378,21 +974,25 @@
     }
 
     function countdown(seconds, callback) {
+        stopBreathing();
         let remaining = seconds;
         document.getElementById('breathTimer').innerText = remaining;
-        const cd = setInterval(() => {
+        breathInterval = setInterval(() => {
             remaining--;
             if (remaining > 0) {
                 document.getElementById('breathTimer').innerText = remaining;
             } else {
-                clearInterval(cd);
+                stopBreathing();
                 callback();
             }
         }, 1000);
     }
 
     function stopBreathing() {
-        clearInterval(breathInterval);
+        if (breathInterval) {
+            clearInterval(breathInterval);
+            breathInterval = null;
+        }
     }
 </script>
 {% endblock %}

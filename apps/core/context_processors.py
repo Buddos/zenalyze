@@ -1,3 +1,8 @@
+from functools import lru_cache
+from django.core.cache import cache
+
+
+@lru_cache(maxsize=4)
 def get_theme_css(theme='light'):
     shared = {
         '--sidebar-bg': '#0f172a',
@@ -284,19 +289,21 @@ html[data-theme="dark"] .border-top {
 
 def theme_context(request):
     theme = None
-    if request.user.is_authenticated:
-        if hasattr(request.user, 'settings') and request.user.settings.theme:
-            theme = request.user.settings.theme
-        elif 'user_theme' in request.session:
-            theme = request.session['user_theme']
-    
-    if not theme and 'user_theme' in request.session:
+    if 'user_theme' in request.session:
         theme = request.session['user_theme']
+    elif request.user.is_authenticated:
+        try:
+            if hasattr(request.user, 'settings') and request.user.settings.theme:
+                theme = request.user.settings.theme
+                request.session['user_theme'] = theme
+        except Exception:
+            pass
+
     if not theme and 'user_theme' in request.COOKIES:
         theme = request.COOKIES['user_theme']
     if not theme and 'theme' in request.COOKIES:
         theme = request.COOKIES['theme']
-        
+
     if theme not in ['light', 'dark', 'auto']:
         theme = 'light'
 
@@ -313,18 +320,33 @@ def theme_context(request):
     user_stats = {'mood_count': 0, 'exercise_count': 0}
     community_stats = {'total_posts': 0}
     if request.user.is_authenticated:
-        try:
-            from apps.wellness.models import MoodEntry, UserExerciseSession
-            from apps.community.models import CommunityPost
-            user_stats = {
-                'mood_count': MoodEntry.objects.filter(user=request.user).count(),
-                'exercise_count': UserExerciseSession.objects.filter(user=request.user).count(),
-            }
-            community_stats = {
-                'total_posts': CommunityPost.objects.filter(status='active', moderation_status='visible').count(),
-            }
-        except Exception:
-            pass
+        user_stats_key = f'ctx_user_stats_{request.user.pk}'
+        cached_user_stats = cache.get(user_stats_key)
+        if cached_user_stats is not None:
+            user_stats = cached_user_stats
+        else:
+            try:
+                from apps.wellness.models import MoodEntry, UserExerciseSession
+                user_stats = {
+                    'mood_count': MoodEntry.objects.filter(user=request.user).count(),
+                    'exercise_count': UserExerciseSession.objects.filter(user=request.user).count(),
+                }
+                cache.set(user_stats_key, user_stats, 25)
+            except Exception:
+                pass
+
+        cached_comm_stats = cache.get('ctx_community_stats')
+        if cached_comm_stats is not None:
+            community_stats = cached_comm_stats
+        else:
+            try:
+                from apps.community.models import CommunityPost
+                community_stats = {
+                    'total_posts': CommunityPost.objects.filter(status='active', moderation_status='visible').count(),
+                }
+                cache.set('ctx_community_stats', community_stats, 60)
+            except Exception:
+                pass
 
     return {
         'current_theme': theme,

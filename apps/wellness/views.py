@@ -2,11 +2,14 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
+from django.core.cache import cache
+from django.db.models import Count, Q
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 from datetime import timedelta
 import json
+import random
 from decimal import Decimal, InvalidOperation
 
 from .models import (
@@ -19,6 +22,28 @@ from apps.community.models import CommunityPost
 from apps.accounts.models import User, UserActivityLog
 
 
+def _pick_random_obj(cache_key, queryset, ttl=300):
+    ids = cache.get(cache_key)
+    if not ids:
+        ids = list(queryset.values_list('id', flat=True))
+        if ids:
+            cache.set(cache_key, ids, ttl)
+    if not ids:
+        return None
+    obj = queryset.filter(id=random.choice(ids)).first()
+    if obj is None:
+        cache.delete(cache_key)
+        ids = list(queryset.values_list('id', flat=True))
+        if ids:
+            cache.set(cache_key, ids, ttl)
+            return queryset.filter(id=random.choice(ids)).first()
+    return obj
+
+
+def _get_random_active_quote():
+    return _pick_random_obj('active_quote_ids_v1', Quote.objects.filter(is_active=True), 300)
+
+
 def _get_or_create_today_motivation(user):
     """Return today's DailyMotivation for the user, creating one if needed."""
     today = timezone.localdate()
@@ -26,7 +51,7 @@ def _get_or_create_today_motivation(user):
     if latest and timezone.localtime(latest.created_at).date() == today:
         return latest
 
-    pool_mot = DailyMotivation.objects.filter(user=None).order_by('?').first()
+    pool_mot = _pick_random_obj('pool_motivation_ids_v1', DailyMotivation.objects.filter(user=None), 300)
     if pool_mot:
         return DailyMotivation.objects.create(
             user=user,
@@ -34,7 +59,7 @@ def _get_or_create_today_motivation(user):
             motivation_type=pool_mot.motivation_type,
         )
 
-    fallback_quote = Quote.objects.filter(is_active=True).order_by('?').first()
+    fallback_quote = _get_random_active_quote()
     if fallback_quote:
         return DailyMotivation.objects.create(
             user=user,
@@ -146,16 +171,15 @@ def dashboard_view(request):
 
     streak, logged_today, _ = _sync_mood_streak(user)
 
-    # Mood trend for past 7 days
+    # Mood trend & stats from a single recent MoodEntry query
     seven_days_ago = today - timedelta(days=6)
-    recent_moods = MoodEntry.objects.filter(
-        user=user, created_at__date__gte=seven_days_ago
-    ).order_by('created_at')
+    recent_moods_list = list(MoodEntry.objects.filter(user=user).order_by('-created_at')[:30])
 
     day_scores = {}
-    for m in recent_moods:
+    for m in reversed(recent_moods_list):
         d = timezone.localtime(m.created_at).date()
-        day_scores.setdefault(d, []).append(m.mood_score)
+        if d >= seven_days_ago:
+            day_scores.setdefault(d, []).append(m.mood_score)
 
     weekly_mood = []
     date_map = {}
@@ -172,19 +196,19 @@ def dashboard_view(request):
     chart_labels = list(date_map.keys())
     chart_values = [v if v is not None else 5 for v in date_map.values()]
 
-    # Stats
-    all_moods = MoodEntry.objects.filter(user=user)
-    total_moods = all_moods.count()
+    total_moods = (
+        len(recent_moods_list)
+        if len(recent_moods_list) < 30
+        else MoodEntry.objects.filter(user=user).count()
+    )
     today_mood = next(
-        (m for m in all_moods[:10] if timezone.localtime(m.created_at).date() == today),
+        (m for m in recent_moods_list[:10] if timezone.localtime(m.created_at).date() == today),
         None,
     )
 
-    # Average mood
     avg_mood = 0.0
-    if total_moods > 0:
-        scores = [m.mood_score for m in all_moods[:30]]
-        avg_mood = round(sum(scores) / len(scores), 1)
+    if recent_moods_list:
+        avg_mood = round(sum(m.mood_score for m in recent_moods_list) / len(recent_moods_list), 1)
 
     # Journal & Exercise counts
     journal_count = JournalEntry.objects.filter(user=user).count()
@@ -198,21 +222,24 @@ def dashboard_view(request):
     ).select_related('exercise').order_by('-started_at').first()
 
     # Recent activities
-    recent_entries = all_moods[:5]
-    latest_journals = JournalEntry.objects.filter(user=user)[:3]
+    recent_entries = recent_moods_list[:5]
+    latest_journals = list(JournalEntry.objects.filter(user=user)[:3])
     recent_activities = _build_user_activities(user, limit=6)
 
-    # Active users on Zenalyze
-    active_users = max(
-        1,
-        User.objects.filter(
-            is_active=True,
-            last_active__gte=timezone.now() - timedelta(minutes=10),
-        ).count(),
-    )
+    # Active users on Zenalyze (cached 30s)
+    active_users = cache.get('dashboard_active_users')
+    if active_users is None:
+        active_users = max(
+            1,
+            User.objects.filter(
+                is_active=True,
+                last_active__gte=timezone.now() - timedelta(minutes=10),
+            ).count(),
+        )
+        cache.set('dashboard_active_users', active_users, 30)
 
     # Daily quote & today's motivation
-    daily_quote = Quote.objects.filter(is_active=True).order_by('?').first()
+    daily_quote = _get_random_active_quote()
     daily_motivation = _get_or_create_today_motivation(user)
 
     context = {
@@ -411,25 +438,45 @@ def exercises_view(request):
     
     if request.method == 'POST':
         exercise_id = request.POST.get('exercise_id')
-        duration = int(request.POST.get('duration_minutes', 5))
+        duration = _clamp_int(
+            request.POST.get('duration_minutes') or request.POST.get('duration'),
+            5, 1, 240,
+        )
+        mood_before = _clamp_int(request.POST.get('mood_before'), 5, 1, 10)
+        mood_after = _clamp_int(request.POST.get('mood_after'), 7, 1, 10)
         if exercise_id:
             ex = get_object_or_404(Exercise, id=exercise_id)
             UserExerciseSession.objects.create(
                 user=request.user,
                 exercise=ex,
                 duration_minutes=duration,
-                completed=True
+                mood_before=mood_before,
+                mood_after=mood_after,
+                completed=True,
             )
             messages.success(request, f"Completed {ex.title}! Great focus and mindfulness.")
             return redirect('wellness:exercises')
-            
+
+    exercises_list = list(exercises)
+    featured_video_ex = next(
+        (
+            ex for ex in exercises_list
+            if (ex.video_type == 'file' and ex.video_url)
+            or (ex.media_asset_id and ex.media_asset.asset_type == 'video' and ex.media_asset.processing_status == 'ready' and ex.media_asset.file)
+            or ex.video_file
+        ),
+        None,
+    )
+
     return render(request, 'wellness/exercises.html', {
-        'exercises': exercises,
+        'active_nav': 'exercises',
+        'exercises': exercises_list,
+        'featured_video_ex': featured_video_ex,
         'sessions': user_sessions,
         'continue_session': continue_session,
         'history': completed_sessions,
         'selected_cat': selected_cat,
-        'completed_count': UserExerciseSession.objects.filter(user=request.user).count()
+        'completed_count': UserExerciseSession.objects.filter(user=request.user).count(),
     })
 
 
@@ -612,32 +659,40 @@ def financial_view(request):
     if display_currency not in supported_currencies:
         display_currency = 'KES'
     display_symbol, currency_name = supported_currencies[display_currency]
-    entries = FinancialEntry.objects.filter(user=user, currency=display_currency)
+    all_entries = list(FinancialEntry.objects.filter(user=user, currency=display_currency).order_by('-created_at'))
     today = timezone.localdate()
-    total_income = sum((entry.amount for entry in entries if entry.category == 'Income'), Decimal('0'))
-    total_savings = sum((entry.amount for entry in entries if entry.category == 'Savings'), Decimal('0'))
-    total_expenses = sum(
-        (entry.amount for entry in entries if entry.category not in {'Income', 'Savings'}),
-        Decimal('0'),
-    )
+    total_income = Decimal('0')
+    total_savings = Decimal('0')
+    total_expenses = Decimal('0')
     spending_by_category = {}
-    for entry in entries:
-        if entry.category not in {'Income', 'Savings'}:
+    month_income = Decimal('0')
+    month_savings = Decimal('0')
+    month_expenses = Decimal('0')
+
+    for entry in all_entries:
+        local_dt = timezone.localtime(entry.created_at)
+        in_month = (local_dt.year == today.year and local_dt.month == today.month)
+        if entry.category == 'Income':
+            total_income += entry.amount
+            if in_month:
+                month_income += entry.amount
+        elif entry.category == 'Savings':
+            total_savings += entry.amount
+            if in_month:
+                month_savings += entry.amount
+        else:
+            total_expenses += entry.amount
             spending_by_category[entry.category] = spending_by_category.get(entry.category, Decimal('0')) + entry.amount
+            if in_month:
+                month_expenses += entry.amount
+
     sorted_spending = sorted(spending_by_category.items(), key=lambda item: item[1], reverse=True)
-    monthly_entries = entries.filter(created_at__year=today.year, created_at__month=today.month)
-    month_income = sum((entry.amount for entry in monthly_entries if entry.category == 'Income'), Decimal('0'))
-    month_savings = sum((entry.amount for entry in monthly_entries if entry.category == 'Savings'), Decimal('0'))
-    month_expenses = sum(
-        (entry.amount for entry in monthly_entries if entry.category not in {'Income', 'Savings'}),
-        Decimal('0'),
-    )
     net_balance = total_income - total_expenses - total_savings
     savings_rate = month_savings / month_income * 100 if month_income else Decimal('0')
 
     return render(request, 'wellness/financial.html', {
         'active_nav': 'financial',
-        'entries': entries[:30],
+        'entries': all_entries[:30],
         'total_income': total_income,
         'total_expense': total_expenses,
         'total_savings': total_savings,
@@ -926,9 +981,13 @@ def motivations_view(request):
     user = request.user
     today_motivation = _get_or_create_today_motivation(user)
 
-    history = DailyMotivation.objects.filter(user=user).order_by('-created_at')[:30]
-    total_shown = DailyMotivation.objects.filter(user=user).count()
-    completed_count = DailyMotivation.objects.filter(user=user, is_completed=True).count()
+    history = list(DailyMotivation.objects.filter(user=user).order_by('-created_at')[:30])
+    mot_stats = DailyMotivation.objects.filter(user=user).aggregate(
+        total=Count('id'),
+        completed=Count('id', filter=Q(is_completed=True)),
+    )
+    total_shown = mot_stats['total'] or 0
+    completed_count = mot_stats['completed'] or 0
     streak, _, _ = _sync_mood_streak(user)
 
     # Integrated Inspirational Quotes library
@@ -945,8 +1004,16 @@ def motivations_view(request):
     if fav_only:
         quotes_qs = quotes_qs.filter(id__in=user_fav_ids)
 
-    categories = Quote.objects.filter(is_active=True).values_list('category', flat=True).distinct().order_by('category')
-    featured_quote = Quote.objects.filter(is_active=True, is_featured=True).first() or Quote.objects.filter(is_active=True).first()
+    quotes_meta = cache.get('quotes_library_meta_v1')
+    if quotes_meta is None:
+        categories_list = list(
+            Quote.objects.filter(is_active=True).values_list('category', flat=True).distinct().order_by('category')
+        )
+        featured_q = Quote.objects.filter(is_active=True, is_featured=True).first() or Quote.objects.filter(is_active=True).first()
+        total_q_count = Quote.objects.filter(is_active=True).count()
+        quotes_meta = (categories_list, featured_q, total_q_count)
+        cache.set('quotes_library_meta_v1', quotes_meta, 300)
+    categories, featured_quote, total_quotes_count = quotes_meta
 
     paginator = Paginator(quotes_qs, 18)
     page_obj = paginator.get_page(request.GET.get('page', 1))
@@ -964,7 +1031,7 @@ def motivations_view(request):
         'is_favorite_filter': fav_only,
         'user_fav_ids': user_fav_ids,
         'featured_quote': featured_quote,
-        'total_quotes_count': Quote.objects.filter(is_active=True).count(),
+        'total_quotes_count': total_quotes_count,
         'favorite_quotes_count': len(user_fav_ids),
     })
 

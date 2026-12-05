@@ -110,6 +110,8 @@ if DATABASE_URL:
             conn_health_checks=True,
         )
     }
+    if DATABASES['default'].get('ENGINE') == 'django.db.backends.postgresql':
+        DATABASES['default'].setdefault('DISABLE_SERVER_SIDE_CURSORS', True)
 elif SUPABASE_DB_PASSWORD:
     SUPABASE_DB_HOST = os.environ.get('SUPABASE_DB_HOST')
     SUPABASE_DB_USER = os.environ.get('SUPABASE_DB_USER')
@@ -187,10 +189,23 @@ LOGIN_URL = '/auth/login/'
 LOGIN_REDIRECT_URL = '/dashboard/'
 LOGOUT_REDIRECT_URL = '/'
 
+# Fast in-memory per-worker cache to avoid repeated context/lookup queries on Vercel
+CACHES = {
+    'default': (
+        {'BACKEND': 'django.core.cache.backends.dummy.DummyCache'}
+        if 'test' in sys.argv
+        else {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'zenalyze-default',
+        }
+    )
+}
+
 # Store authenticated sessions in the configured database, which is Supabase PostgreSQL on Vercel.
 SESSION_ENGINE = 'django.contrib.sessions.backends.db'
 SESSION_COOKIE_AGE = 1800      # 30-minute session timeout (matches legacy PHP)
-SESSION_SAVE_EVERY_REQUEST = True
+# Avoid writing django_session on every single GET request; ActiveUserMiddleware slides expiry every 5 mins.
+SESSION_SAVE_EVERY_REQUEST = False
 SESSION_COOKIE_HTTPONLY = True
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
