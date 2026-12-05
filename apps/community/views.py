@@ -129,7 +129,8 @@ def community_view(request):
     active_tab = request.GET.get('tab', 'discussions')
     posts = (
         CommunityPost.objects
-        .filter(status='active', moderation_status='visible')
+        .filter(status='active')
+        .filter(Q(moderation_status='visible') | Q(user=request.user, moderation_status='pending'))
         .select_related('user')
         .prefetch_related('media_items__media_asset', 'comments__user')
     )
@@ -223,7 +224,7 @@ def create_post_view(request):
             content=content,
             category=category,
             is_anonymous=is_anonymous,
-            moderation_status='pending' if uploads else 'visible',
+            moderation_status='visible',
         )
         if uploads:
             assets_to_create = []
@@ -258,11 +259,7 @@ def create_post_view(request):
     from django.core.cache import cache
     cache.delete('ctx_community_stats')
 
-    success_msg = (
-        'Your post was submitted and will appear after media review.'
-        if uploads
-        else 'Your post has been published.'
-    )
+    success_msg = 'Your story has been published.'
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         return JsonResponse({
             'status': 'ok',

@@ -37,7 +37,7 @@ class MediaPostTests(TestCase):
     def image_upload(self, name='image.jpg'):
         return SimpleUploadedFile(name, b'image-content', content_type='image/jpeg')
 
-    def test_media_post_is_pending_until_moderator_approves(self):
+    def test_media_post_is_immediately_visible_in_community_stories(self):
         response = self.client.post(reverse('community:create_post'), {
             'content': 'A visual reflection',
             'media_files': [self.image_upload()],
@@ -45,25 +45,14 @@ class MediaPostTests(TestCase):
 
         post = CommunityPost.objects.get()
         asset = MediaAsset.objects.get()
-        moderation = ContentModeration.objects.get(content_id=post.id)
         self.assertRedirects(response, reverse('community:community'))
-        self.assertEqual(post.moderation_status, 'pending')
+        self.assertEqual(post.moderation_status, 'visible')
         self.assertEqual(asset.asset_type, 'image')
         self.assertEqual(PostMedia.objects.get(post=post).position, 0)
-        self.assertEqual(moderation.status, 'pending')
 
         feed_response = self.client.get(reverse('community:community'))
-        self.assertFalse(feed_response.context['posts'].filter(pk=post.pk).exists())
-
-        moderator = User.objects.create_superuser(
-            username='moderator',
-            email='moderator@example.test',
-            password='safe-test-pass-123',
-        )
-        self.client.force_login(moderator)
-        self.client.post(reverse('administration:review_moderation', args=[moderation.id, 'approve']))
-        post.refresh_from_db()
-        self.assertEqual(post.moderation_status, 'visible')
+        self.assertTrue(feed_response.context['posts'].filter(pk=post.pk).exists())
+        self.assertContains(feed_response, 'A visual reflection')
 
     def test_text_only_post_is_visible_without_moderation(self):
         self.client.post(reverse('community:create_post'), {
