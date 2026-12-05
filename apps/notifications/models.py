@@ -80,6 +80,26 @@ class UserReminder(models.Model):
     def __str__(self):
         return f"{self.user.username} Reminder: {self.title}"
 
+    @property
+    def google_calendar_url(self):
+        from datetime import datetime, time as dt_time, timedelta
+        from urllib.parse import urlencode
+        from django.utils import timezone
+
+        target_date = self.reminder_date or timezone.localdate()
+        target_time = self.reminder_time or dt_time(9, 0)
+        start_dt = datetime.combine(target_date, target_time)
+        end_dt = start_dt + timedelta(minutes=30)
+        params = {
+            'action': 'TEMPLATE',
+            'text': f'Zenalyze Reminder: {self.title}',
+            'dates': f"{start_dt.strftime('%Y%m%dT%H%M%S')}/{end_dt.strftime('%Y%m%dT%H%M%S')}",
+            'details': self.message or f'Zenalyze {self.get_reminder_type_display()} wellness reminder.',
+        }
+        if self.is_recurring:
+            params['recur'] = 'RRULE:FREQ=DAILY'
+        return f"https://calendar.google.com/calendar/render?{urlencode(params)}"
+
 
 class Announcement(models.Model):
     title = models.CharField(max_length=255)

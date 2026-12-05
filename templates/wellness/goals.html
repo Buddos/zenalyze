@@ -1,0 +1,430 @@
+{% extends 'base_dashboard.html' %}
+
+{% block title %}My Goals | Zenalyze{% endblock %}
+{% block page_title %}Goals & Milestones{% endblock %}
+
+{% block extra_css %}
+<style>
+    .goals-hero {
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(14, 165, 233, 0.12) 55%, rgba(99, 102, 241, 0.14) 100%);
+        border: 1px solid var(--border-color);
+        border-radius: 22px;
+        padding: 1.75rem;
+        position: relative;
+        overflow: hidden;
+    }
+    .goals-stat-card {
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 18px;
+        padding: 1.15rem 1.25rem;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .goals-stat-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+    }
+    .goal-card {
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 20px;
+        padding: 1.35rem;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+        position: relative;
+    }
+    .goal-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 14px 32px rgba(15, 23, 42, 0.1);
+        border-color: rgba(16, 185, 129, 0.45);
+    }
+    .goal-card.is-completed {
+        border-color: rgba(16, 185, 129, 0.4);
+        background: linear-gradient(180deg, rgba(16, 185, 129, 0.05) 0%, var(--card-bg) 100%);
+    }
+    .goal-cat-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.3rem 0.7rem;
+        border-radius: 999px;
+        font-size: 0.74rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+    }
+    .cat-mental_wellness { background: rgba(99, 102, 241, 0.14); color: #6366f1; }
+    .cat-mindfulness { background: rgba(20, 184, 166, 0.14); color: #0d9488; }
+    .cat-fitness { background: rgba(16, 185, 129, 0.14); color: #059669; }
+    .cat-financial { background: rgba(245, 158, 11, 0.15); color: #d97706; }
+    .cat-career { background: rgba(14, 165, 233, 0.14); color: #0284c7; }
+    .cat-relationships { background: rgba(236, 72, 153, 0.14); color: #db2777; }
+    .cat-personal_growth { background: rgba(139, 92, 246, 0.14); color: #7c3aed; }
+
+    .goal-progress-track {
+        height: 10px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.22);
+        overflow: hidden;
+    }
+    .goal-progress-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #10b981 0%, #0ea5e9 100%);
+        transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .goal-card.is-completed .goal-progress-fill {
+        background: linear-gradient(90deg, #059669 0%, #10b981 100%);
+    }
+    .filter-pill {
+        border-radius: 999px;
+        padding: 0.42rem 0.95rem;
+        font-size: 0.84rem;
+        font-weight: 600;
+        border: 1px solid var(--border-color);
+        color: var(--text-muted);
+        background: var(--card-bg);
+        text-decoration: none;
+        transition: all 0.18s ease;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+    }
+    .filter-pill:hover, .filter-pill.active {
+        background: var(--primary-color, #10b981);
+        border-color: var(--primary-color, #10b981);
+        color: #ffffff;
+    }
+    .goal-action-btn {
+        border-radius: 10px;
+        font-weight: 600;
+        font-size: 0.8rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3 px-md-4">
+    <!-- Hero Banner -->
+    <div class="goals-hero mb-4">
+        <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+            <div>
+                <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill bg-success bg-opacity-10 text-success fw-semibold small mb-2">
+                    <i class="bi bi-bullseye"></i> Personal Goal Tracker
+                </div>
+                <h2 class="fw-bold mb-1">Turn Intentions Into Daily Milestones</h2>
+                <p class="text-muted mb-0">Set wellness, mindfulness, fitness, financial, or personal growth goals and track every step forward.</p>
+            </div>
+            <div class="d-flex gap-2 flex-shrink-0">
+                <button type="button" class="btn btn-success btn-lg rounded-pill px-4 fw-semibold shadow-sm" data-bs-toggle="modal" data-bs-target="#newGoalModal">
+                    <i class="bi bi-plus-circle me-1"></i> New Goal
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary Stats -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="goals-stat-card">
+                <div class="text-muted small fw-semibold mb-1">Total Goals</div>
+                <div class="d-flex align-items-center justify-content-between">
+                    <span class="fs-3 fw-bold" id="statTotalGoals">{{ total_goals }}</span>
+                    <span class="rounded-circle bg-primary bg-opacity-10 text-primary p-2"><i class="bi bi-list-check fs-5"></i></span>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="goals-stat-card">
+                <div class="text-muted small fw-semibold mb-1">Active</div>
+                <div class="d-flex align-items-center justify-content-between">
+                    <span class="fs-3 fw-bold text-info" id="statActiveGoals">{{ active_goals }}</span>
+                    <span class="rounded-circle bg-info bg-opacity-10 text-info p-2"><i class="bi bi-lightning-charge fs-5"></i></span>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="goals-stat-card">
+                <div class="text-muted small fw-semibold mb-1">Completed</div>
+                <div class="d-flex align-items-center justify-content-between">
+                    <span class="fs-3 fw-bold text-success" id="statCompletedGoals">{{ completed_goals }}</span>
+                    <span class="rounded-circle bg-success bg-opacity-10 text-success p-2"><i class="bi bi-trophy fs-5"></i></span>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="goals-stat-card">
+                <div class="text-muted small fw-semibold mb-1">Overall Progress</div>
+                <div class="d-flex align-items-center justify-content-between">
+                    <span class="fs-3 fw-bold text-primary" id="statAvgProgress">{{ avg_progress }}%</span>
+                    <span class="rounded-circle bg-warning bg-opacity-10 text-warning p-2"><i class="bi bi-graph-up-arrow fs-5"></i></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filters -->
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'wellness:goals' %}?status=all{% if category_filter %}&category={{ category_filter }}{% endif %}" class="filter-pill {% if status_filter == 'all' %}active{% endif %}">All</a>
+            <a href="{% url 'wellness:goals' %}?status=active{% if category_filter %}&category={{ category_filter }}{% endif %}" class="filter-pill {% if status_filter == 'active' %}active{% endif %}">
+                <i class="bi bi-hourglass-split"></i> Active
+            </a>
+            <a href="{% url 'wellness:goals' %}?status=completed{% if category_filter %}&category={{ category_filter }}{% endif %}" class="filter-pill {% if status_filter == 'completed' %}active{% endif %}">
+                <i class="bi bi-check2-circle"></i> Completed
+            </a>
+        </div>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <a href="{% url 'wellness:goals' %}?status={{ status_filter }}" class="filter-pill {% if not category_filter %}active{% endif %}">All Categories</a>
+            {% for cat_key, cat_label in categories %}
+            <a href="{% url 'wellness:goals' %}?status={{ status_filter }}&category={{ cat_key }}" class="filter-pill {% if category_filter == cat_key %}active{% endif %}">{{ cat_label }}</a>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Goals Grid -->
+    {% if goals %}
+    <div class="row g-4" id="goalsGrid">
+        {% for goal in goals %}
+        <div class="col-12 col-md-6 col-xl-4" id="goal-col-{{ goal.id }}">
+            <div class="goal-card {% if goal.is_completed %}is-completed{% endif %}" id="goal-card-{{ goal.id }}">
+                <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+                    <span class="goal-cat-pill cat-{{ goal.category }}">
+                        {% if goal.category == 'mental_wellness' %}<i class="bi bi-heart-pulse"></i>
+                        {% elif goal.category == 'mindfulness' %}<i class="bi bi-wind"></i>
+                        {% elif goal.category == 'fitness' %}<i class="bi bi-activity"></i>
+                        {% elif goal.category == 'financial' %}<i class="bi bi-piggy-bank"></i>
+                        {% elif goal.category == 'career' %}<i class="bi bi-briefcase"></i>
+                        {% elif goal.category == 'relationships' %}<i class="bi bi-people"></i>
+                        {% else %}<i class="bi bi-stars"></i>{% endif %}
+                        {{ goal.get_category_display }}
+                    </span>
+                    <div class="d-flex align-items-center gap-1">
+                        {% if goal.is_completed %}
+                        <span class="badge rounded-pill bg-success-subtle text-success fw-semibold px-2 py-1" id="goal-badge-{{ goal.id }}">
+                            <i class="bi bi-check-circle-fill me-1"></i>Done
+                        </span>
+                        {% else %}
+                        <span class="badge rounded-pill bg-secondary-subtle text-secondary fw-semibold px-2 py-1" id="goal-badge-{{ goal.id }}">
+                            In Progress
+                        </span>
+                        {% endif %}
+                        <form method="post" action="{% url 'wellness:delete_goal' goal.id %}" class="d-inline" onsubmit="return confirm('Delete this goal?');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm btn-link text-danger p-1" title="Delete goal" aria-label="Delete goal">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <h5 class="fw-bold mb-1">{{ goal.display_title }}</h5>
+                {% if goal.description %}
+                <p class="text-muted small mb-3">{{ goal.description|truncatechars:140 }}</p>
+                {% else %}
+                <p class="text-muted small mb-3 fst-italic">Stay consistent — small steps build lasting habits.</p>
+                {% endif %}
+
+                <div class="mt-auto">
+                    <div class="d-flex justify-content-between align-items-baseline small mb-1">
+                        <span class="fw-semibold" id="goal-count-{{ goal.id }}">
+                            {{ goal.current_value }} / {{ goal.target_value }} {{ goal.unit }}
+                        </span>
+                        <span class="fw-bold text-success" id="goal-pct-{{ goal.id }}">{{ goal.progress_percent }}%</span>
+                    </div>
+                    <div class="goal-progress-track mb-3">
+                        <div class="goal-progress-fill" id="goal-bar-{{ goal.id }}" style="width: {{ goal.progress_percent }}%;"></div>
+                    </div>
+
+                    {% if goal.target_date %}
+                    <div class="small text-muted mb-3">
+                        <i class="bi bi-calendar-event me-1"></i> Target: <strong>{{ goal.target_date|date:"M d, Y" }}</strong>
+                        {% if not goal.is_completed and goal.target_date < today %}
+                        <span class="badge bg-danger-subtle text-danger ms-1">Overdue</span>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    <div class="d-flex align-items-center justify-content-between gap-2 pt-2 border-top border-secondary border-opacity-10">
+                        <div class="btn-group btn-group-sm" role="group">
+                            <button type="button" class="btn btn-outline-secondary goal-action-btn" onclick="updateGoalDelta({{ goal.id }}, -1)" title="Decrease by 1">
+                                <i class="bi bi-dash-lg"></i>
+                            </button>
+                            <button type="button" class="btn btn-outline-success goal-action-btn px-3" onclick="updateGoalDelta({{ goal.id }}, 1)">
+                                <i class="bi bi-plus-lg me-1"></i> +1 {{ goal.unit }}
+                            </button>
+                        </div>
+
+                        <button type="button" class="btn btn-sm {% if goal.is_completed %}btn-outline-secondary{% else %}btn-success{% endif %} goal-action-btn" id="goal-toggle-btn-{{ goal.id }}" onclick="toggleGoalComplete({{ goal.id }})">
+                            {% if goal.is_completed %}
+                            <i class="bi bi-arrow-counterclockwise me-1"></i> Reopen
+                            {% else %}
+                            <i class="bi bi-check2-all me-1"></i> Complete
+                            {% endif %}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="text-center py-5 px-3 rounded-4 border border-dashed" style="background: var(--card-bg);">
+        <div class="display-5 text-success mb-2"><i class="bi bi-bullseye"></i></div>
+        <h4 class="fw-bold mb-1">No goals here yet</h4>
+        <p class="text-muted mb-3">Set your first goal to start tracking habits, milestones, and personal wins.</p>
+        <button type="button" class="btn btn-success rounded-pill px-4 fw-semibold" data-bs-toggle="modal" data-bs-target="#newGoalModal">
+            <i class="bi bi-plus-circle me-1"></i> Create Your First Goal
+        </button>
+    </div>
+    {% endif %}
+</div>
+
+<!-- New Goal Modal -->
+<div class="modal fade" id="newGoalModal" tabindex="-1" aria-labelledby="newGoalModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow-lg">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold" id="newGoalModalLabel">
+                    <i class="bi bi-bullseye text-success me-2"></i>Set a New Goal
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="post" action="{% url 'wellness:goals' %}">
+                {% csrf_token %}
+                <div class="modal-body pt-3">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small">Goal Title <span class="text-danger">*</span></label>
+                        <input type="text" name="title" class="form-control rounded-3" placeholder="e.g., Meditate 20 sessions this month" required maxlength="150">
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Category</label>
+                            <select name="category" class="form-select rounded-3">
+                                {% for cat_key, cat_label in categories %}
+                                <option value="{{ cat_key }}">{{ cat_label }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Target Date (optional)</label>
+                            <input type="date" name="target_date" class="form-control rounded-3">
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-4">
+                            <label class="form-label fw-semibold small">Starting At</label>
+                            <input type="number" name="current_value" class="form-control rounded-3" value="0" min="0">
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label fw-semibold small">Target <span class="text-danger">*</span></label>
+                            <input type="number" name="target_value" class="form-control rounded-3" value="10" min="1" required>
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label fw-semibold small">Unit</label>
+                            <input type="text" name="unit" class="form-control rounded-3" value="sessions" placeholder="days, km, KES" maxlength="30">
+                        </div>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold small">Why this matters / Notes</label>
+                        <textarea name="description" rows="2" class="form-control rounded-3" placeholder="Optional motivation or milestone breakdown..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light rounded-pill px-3" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success rounded-pill px-4 fw-semibold">
+                        <i class="bi bi-check-lg me-1"></i> Save Goal
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function getGoalCsrfToken() {
+    const input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    return input ? input.value : '';
+}
+
+function applyGoalUpdateUI(goalId, data, unitText) {
+    const card = document.getElementById('goal-card-' + goalId);
+    const bar = document.getElementById('goal-bar-' + goalId);
+    const pct = document.getElementById('goal-pct-' + goalId);
+    const count = document.getElementById('goal-count-' + goalId);
+    const badge = document.getElementById('goal-badge-' + goalId);
+    const toggleBtn = document.getElementById('goal-toggle-btn-' + goalId);
+
+    if (bar) bar.style.width = data.progress_percent + '%';
+    if (pct) pct.textContent = data.progress_percent + '%';
+    if (count && typeof data.target_value !== 'undefined') {
+        count.textContent = data.current_value + ' / ' + data.target_value + ' ' + unitText;
+    } else if (count) {
+        const parts = count.textContent.trim().split(' ');
+        const rest = parts.slice(1).join(' ');
+        count.textContent = data.current_value + ' ' + rest;
+    }
+
+    if (card) {
+        card.classList.toggle('is-completed', !!data.is_completed);
+    }
+    if (badge) {
+        if (data.is_completed) {
+            badge.className = 'badge rounded-pill bg-success-subtle text-success fw-semibold px-2 py-1';
+            badge.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>Done';
+        } else {
+            badge.className = 'badge rounded-pill bg-secondary-subtle text-secondary fw-semibold px-2 py-1';
+            badge.textContent = 'In Progress';
+        }
+    }
+    if (toggleBtn) {
+        if (data.is_completed) {
+            toggleBtn.className = 'btn btn-sm btn-outline-secondary goal-action-btn';
+            toggleBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise me-1"></i> Reopen';
+        } else {
+            toggleBtn.className = 'btn btn-sm btn-success goal-action-btn';
+            toggleBtn.innerHTML = '<i class="bi bi-check2-all me-1"></i> Complete';
+        }
+    }
+}
+
+async function updateGoalDelta(goalId, delta) {
+    const formData = new FormData();
+    formData.append('delta', String(delta));
+    formData.append('csrfmiddlewaretoken', getGoalCsrfToken());
+
+    const res = await fetch('/wellness/goals/' + goalId + '/progress/', {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+        body: formData
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const countEl = document.getElementById('goal-count-' + goalId);
+    const unitParts = countEl ? countEl.textContent.trim().split('/').slice(1).join('/').trim().split(' ').slice(1).join(' ') : '';
+    applyGoalUpdateUI(goalId, data, unitParts);
+}
+
+async function toggleGoalComplete(goalId) {
+    const formData = new FormData();
+    formData.append('csrfmiddlewaretoken', getGoalCsrfToken());
+
+    const res = await fetch('/wellness/goals/' + goalId + '/toggle/', {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+        body: formData
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const countEl = document.getElementById('goal-count-' + goalId);
+    const unitParts = countEl ? countEl.textContent.trim().split('/').slice(1).join('/').trim().split(' ').slice(1).join(' ') : '';
+    applyGoalUpdateUI(goalId, data, unitParts);
+}
+</script>
+{% endblock %}

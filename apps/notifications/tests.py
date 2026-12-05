@@ -84,11 +84,15 @@ class LiveNotificationsAndCommunityToastTests(TestCase):
         rem = UserReminder.objects.get(user=self.alice, title='Evening Meditation')
         self.assertEqual(rem.reminder_date, today)
         self.assertFalse(rem.is_recurring)
+        self.assertIn('https://calendar.google.com/calendar/render', rem.google_calendar_url)
+        self.assertIn('Evening+Meditation', rem.google_calendar_url)
 
-        # Calling live_pulse dispatches due calendar reminder into real-time Notification bell
+        # Calling live_pulse dispatches due calendar reminder into real-time Notification bell + ringtone payload
         pulse = self.client.get(reverse('notifications:live_pulse'))
         self.assertEqual(pulse.status_code, 200)
         self.assertEqual(pulse.json()['unread_count'], 1)
+        self.assertEqual(len(pulse.json()['due_reminders']), 1)
+        self.assertEqual(pulse.json()['due_reminders'][0]['title'], 'Evening Meditation')
         self.assertIn('Evening Meditation', pulse.json()['notifications'][0]['title'])
 
         # Delete reminder

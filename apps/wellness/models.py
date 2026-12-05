@@ -231,11 +231,44 @@ class RelationshipEntry(models.Model):
 
 
 class WellnessGoal(models.Model):
+    CATEGORY_CHOICES = [
+        ('mental_wellness', 'Mental Wellness'),
+        ('mindfulness', 'Mindfulness & Meditation'),
+        ('fitness', 'Health & Fitness'),
+        ('financial', 'Financial'),
+        ('career', 'Career & Study'),
+        ('relationships', 'Relationships'),
+        ('personal_growth', 'Personal Growth'),
+    ]
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='goals')
-    goal_type = models.CharField(max_length=50)  # mood_tracking, exercise_minutes, journal_entries, etc.
-    target_value = models.IntegerField()
+    title = models.CharField(max_length=150, blank=True, default='')
+    description = models.TextField(blank=True, default='')
+    category = models.CharField(max_length=40, choices=CATEGORY_CHOICES, default='personal_growth')
+    goal_type = models.CharField(max_length=50, blank=True, default='custom')  # mood_tracking, exercise_minutes, journal_entries, etc.
+    target_value = models.IntegerField(default=10)
     current_value = models.IntegerField(default=0)
+    unit = models.CharField(max_length=30, blank=True, default='steps')
+    target_date = models.DateField(null=True, blank=True)
+    is_completed = models.BooleanField(default=False)
+    completed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['is_completed', '-updated_at', '-created_at']
+
+    @property
+    def display_title(self):
+        return self.title or self.goal_type.replace('_', ' ').title()
+
+    @property
+    def progress_percent(self):
+        if self.is_completed:
+            return 100
+        if self.target_value and self.target_value > 0:
+            return min(100, max(0, int(round((self.current_value / self.target_value) * 100))))
+        return 0
 
     def __str__(self):
-        return f"{self.user.username} Goal: {self.goal_type} ({self.current_value}/{self.target_value})"
+        return f"{self.user.username} Goal: {self.display_title} ({self.current_value}/{self.target_value})"

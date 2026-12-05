@@ -225,20 +225,28 @@ def create_post_view(request):
             is_anonymous=is_anonymous,
             moderation_status='pending' if uploads else 'visible',
         )
-        for position, (upload, asset_type) in enumerate(zip(uploads, media_types)):
-            raw_bytes = upload.read()
-            guessed_type = getattr(upload, 'content_type', '') or mimetypes.guess_type(upload.name)[0] or 'application/octet-stream'
-            asset = MediaAsset.objects.create(
-                asset_type=asset_type,
-                file_data=raw_bytes,
-                content_type=guessed_type[:100],
-                original_filename=upload.name[:255],
-                uploaded_by=request.user,
-                processing_status='ready',
-            )
-            PostMedia.objects.create(post=post, media_asset=asset, position=position)
-
         if uploads:
+            assets_to_create = []
+            for upload, asset_type in zip(uploads, media_types):
+                raw_bytes = upload.read()
+                guessed_type = (
+                    getattr(upload, 'content_type', '')
+                    or mimetypes.guess_type(upload.name)[0]
+                    or 'application/octet-stream'
+                )
+                assets_to_create.append(MediaAsset(
+                    asset_type=asset_type,
+                    file_data=raw_bytes,
+                    content_type=guessed_type[:100],
+                    original_filename=upload.name[:255],
+                    uploaded_by=request.user,
+                    processing_status='ready',
+                ))
+            created_assets = MediaAsset.objects.bulk_create(assets_to_create)
+            PostMedia.objects.bulk_create([
+                PostMedia(post=post, media_asset=asset, position=position)
+                for position, asset in enumerate(created_assets)
+            ])
             ContentModeration.objects.create(
                 content_type='post',
                 content_id=post.id,
@@ -247,10 +255,22 @@ def create_post_view(request):
                 description=f'{len(uploads)} media attachment(s) are awaiting moderator review.',
             )
 
-    if uploads:
-        messages.success(request, 'Your post was submitted and will appear after media review.')
-    else:
-        messages.success(request, 'Your post has been published.')
+    from django.core.cache import cache
+    cache.delete('ctx_community_stats')
+
+    success_msg = (
+        'Your post was submitted and will appear after media review.'
+        if uploads
+        else 'Your post has been published.'
+    )
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return JsonResponse({
+            'status': 'ok',
+            'post_id': post.id,
+            'moderation_status': post.moderation_status,
+            'message': success_msg,
+        })
+    messages.success(request, success_msg)
     return redirect('community:community')
 
 

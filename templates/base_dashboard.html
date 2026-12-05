@@ -687,6 +687,66 @@
                 return div.innerHTML;
             }
 
+            window.playReminderRingtone = function () {
+                try {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (!AudioCtx) return;
+                    const ctx = new AudioCtx();
+                    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+                    const notes = [523.25, 659.25, 783.99, 1046.50, 523.25, 659.25, 783.99, 1046.50];
+                    notes.forEach((freq, idx) => {
+                        const start = ctx.currentTime + idx * 0.17;
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(freq, start);
+                        gain.gain.setValueAtTime(0.001, start);
+                        gain.gain.exponentialRampToValueAtTime(0.14, start + 0.03);
+                        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start(start);
+                        osc.stop(start + 0.165);
+                    });
+                } catch (_) {}
+            };
+
+            function showDueReminderToast(rem) {
+                const container = document.getElementById('whatsappChatToastContainer');
+                if (!container || !rem) return;
+                const toast = document.createElement('div');
+                toast.className = 'wa-chat-toast';
+                toast.style.borderLeftColor = '#f59e0b';
+                toast.innerHTML = `
+                    <div class="wa-toast-avatar" style="background: linear-gradient(135deg, #f59e0b, #d97706);">
+                        <i class="bi bi-alarm-fill"></i>
+                    </div>
+                    <div class="wa-toast-body">
+                        <div class="wa-toast-title">
+                            <span>Reminder Due: ${escapeHtml(rem.title)}</span>
+                            <span style="font-size: 0.68rem; color: #f59e0b; font-weight: 700;">Now</span>
+                        </div>
+                        <div class="wa-toast-msg">${escapeHtml(rem.message || 'Tap to view in Notifications')}</div>
+                    </div>
+                    <button type="button" class="wa-toast-close" aria-label="Dismiss">&times;</button>
+                `;
+                toast.addEventListener('click', (e) => {
+                    if (e.target.closest('.wa-toast-close')) {
+                        toast.classList.add('hide');
+                        setTimeout(() => toast.remove(), 260);
+                        return;
+                    }
+                    window.location.href = '/notifications/';
+                });
+                container.appendChild(toast);
+                requestAnimationFrame(() => toast.classList.add('show'));
+                setTimeout(() => {
+                    toast.classList.remove('show');
+                    toast.classList.add('hide');
+                    setTimeout(() => toast.remove(), 280);
+                }, 7000);
+            }
+
             window.markAllNotifsReadLive = function (event) {
                 if (event) event.preventDefault();
                 fetch(MARK_ALL_URL, {
@@ -792,7 +852,8 @@
 
             function pollLivePulse() {
                 if (document.visibilityState !== 'visible') return;
-                fetch(`${LIVE_PULSE_URL}?since_chat_id=${lastSeenChatId}`, {
+                const includeAll = document.getElementById('notifFeedList') ? '&include_all=1' : '';
+                fetch(`${LIVE_PULSE_URL}?since_chat_id=${lastSeenChatId}${includeAll}`, {
                     credentials: 'same-origin',
                     cache: 'no-store',
                 })
@@ -800,6 +861,12 @@
                     .then(data => {
                         if (!data || data.status !== 'ok') return;
                         renderNotificationsDropdown(data.unread_count || 0, data.notifications || []);
+                        document.dispatchEvent(new CustomEvent('zenalyze:live-pulse', { detail: data }));
+
+                        if (Array.isArray(data.due_reminders) && data.due_reminders.length > 0) {
+                            window.playReminderRingtone();
+                            data.due_reminders.forEach(showDueReminderToast);
+                        }
 
                         const chatMsg = data.latest_community_message;
                         if (chatMsg && chatMsg.id && chatMsg.id > lastSeenChatId) {
@@ -810,6 +877,7 @@
                     })
                     .catch(() => {});
             }
+            window.zenalyzePollLivePulse = pollLivePulse;
 
             livePollTimer = setInterval(pollLivePulse, 5000);
             document.addEventListener('visibilitychange', () => {

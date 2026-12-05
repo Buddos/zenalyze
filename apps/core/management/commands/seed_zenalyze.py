@@ -565,17 +565,10 @@ class Command(BaseCommand):
                 'icon': 'heart',
             }
         )
-        Notification.objects.get_or_create(
-            user=None,
+        Notification.objects.filter(
             is_global=True,
             title='Weekly Wellness Meditation Live',
-            defaults={
-                'message': 'Join our community meditation practice every Sunday at 8:00 AM.',
-                'type': 'community',
-                'link': '/exercises/',
-                'icon': 'peace',
-            }
-        )
+        ).delete()
         Announcement.objects.get_or_create(
             title='Platform Update: Seamless Dark & Light Mode Now Active',
             defaults={

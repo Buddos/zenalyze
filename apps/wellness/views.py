@@ -7,7 +7,7 @@ from django.db.models import Count, Q
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from datetime import timedelta
+from datetime import datetime, timedelta
 import json
 import random
 from decimal import Decimal, InvalidOperation
@@ -835,6 +835,81 @@ def financial_insights_view(request):
             'tone': 'success',
         })
 
+    # 50/30/20 Realistic Budgeting Breakdown (Needs vs Wants vs Savings)
+    needs_categories = {'Housing', 'Food', 'Transportation', 'Health'}
+    wants_categories = {'Entertainment', 'Other'}
+    needs_total = sum((amt for cat, amt in category_totals.items() if cat in needs_categories), Decimal('0'))
+    wants_total = sum((amt for cat, amt in category_totals.items() if cat in wants_categories), Decimal('0'))
+    days_elapsed = max(1, today.day)
+    days_in_month = (month_start.replace(month=month_start.month % 12 + 1, day=1) - timedelta(days=1)).day if month_start.month < 12 else 31
+    daily_burn_rate = (month_expenses / Decimal(days_elapsed)).quantize(Decimal('0.01')) if month_expenses else Decimal('0.00')
+    projected_month_expenses = (daily_burn_rate * Decimal(days_in_month)).quantize(Decimal('0.01'))
+
+    needs_pct = (needs_total / month_income * 100) if month_income else Decimal('0')
+    wants_pct = (wants_total / month_income * 100) if month_income else Decimal('0')
+
+    if month_income > 0:
+        if needs_pct > 55:
+            recommendations.append({
+                'title': 'Essentials exceed the 50% benchmark',
+                'detail': (
+                    f'Needs (Housing, Food, Transport, Health) take {needs_pct:.0f}% of your income '
+                    f'({display_symbol} {needs_total:,.2f}). Review fixed bills or groceries for small savings.'
+                ),
+                'icon': 'bi-house-exclamation',
+                'tone': 'warning',
+            })
+        if wants_pct > 30:
+            target_wants = (month_income * Decimal('0.30')).quantize(Decimal('0.01'))
+            excess_wants = wants_total - target_wants
+            recommendations.append({
+                'title': 'Discretionary spending above 30%',
+                'detail': (
+                    f'Wants (Entertainment & Other) are at {wants_pct:.0f}% of income. '
+                    f'Trimming {display_symbol} {excess_wants:,.2f} brings you back within the 30% target.'
+                ),
+                'icon': 'bi-bag-dash',
+                'tone': 'warning',
+            })
+        if projected_month_expenses > month_income:
+            safe_daily = (month_income / Decimal(days_in_month)).quantize(Decimal('0.01'))
+            recommendations.append({
+                'title': 'Pace alert: projected overspend',
+                'detail': (
+                    f'At {display_symbol} {daily_burn_rate:,.2f}/day, month-end expenses could reach '
+                    f'{display_symbol} {projected_month_expenses:,.2f}. Aim for under {display_symbol} {safe_daily:,.2f}/day.'
+                ),
+                'icon': 'bi-speedometer2',
+                'tone': 'danger',
+            })
+
+    budget_rules = [
+        {
+            'label': 'Needs (50% target)',
+            'amount': needs_total,
+            'actual_pct': min(float(needs_pct), 100.0),
+            'raw_pct': needs_pct,
+            'target_pct': 50,
+            'bar_color': '#0ea5e9',
+        },
+        {
+            'label': 'Wants (30% target)',
+            'amount': wants_total,
+            'actual_pct': min(float(wants_pct), 100.0),
+            'raw_pct': wants_pct,
+            'target_pct': 30,
+            'bar_color': '#f59e0b',
+        },
+        {
+            'label': 'Savings (20% target)',
+            'amount': month_savings,
+            'actual_pct': min(float(savings_rate), 100.0),
+            'raw_pct': savings_rate,
+            'target_pct': 20,
+            'bar_color': '#10b981',
+        },
+    ]
+
     trend = []
     for offset in range(5, -1, -1):
         first_of_month = month_start
@@ -871,6 +946,9 @@ def financial_insights_view(request):
         'category_breakdown': category_share,
         'category_labels': [item['name'] for item in category_share],
         'category_values': [float(item['amount']) for item in category_share],
+        'budget_rules': budget_rules,
+        'daily_burn_rate': daily_burn_rate,
+        'projected_month_expenses': projected_month_expenses,
         'trend': trend,
         'trend_labels': [item['label'] for item in trend],
         'trend_income': [item['income'] for item in trend],
@@ -1121,3 +1199,162 @@ def generate_report_view(request):
         'date_range': date_range,
         'report_text': report_text,
     })
+
+
+@login_required
+def goals_view(request):
+    user = request.user
+    if request.method == 'POST':
+        title = request.POST.get('title', '').strip()
+        description = request.POST.get('description', '').strip()
+        category = request.POST.get('category', 'personal_growth').strip()
+        unit = request.POST.get('unit', 'steps').strip() or 'steps'
+        target_date_str = request.POST.get('target_date', '').strip()
+        valid_categories = {c[0] for c in WellnessGoal.CATEGORY_CHOICES}
+        if category not in valid_categories:
+            category = 'personal_growth'
+
+        try:
+            target_value = max(1, int(request.POST.get('target_value', 10) or 10))
+        except (TypeError, ValueError):
+            target_value = 10
+
+        try:
+            current_value = max(0, int(request.POST.get('current_value', 0) or 0))
+        except (TypeError, ValueError):
+            current_value = 0
+
+        target_date = None
+        if target_date_str:
+            try:
+                target_date = datetime.strptime(target_date_str, '%Y-%m-%d').date()
+            except ValueError:
+                target_date = None
+
+        if title:
+            is_completed = current_value >= target_value
+            WellnessGoal.objects.create(
+                user=user,
+                title=title[:150],
+                description=description,
+                category=category,
+                goal_type=category,
+                target_value=target_value,
+                current_value=current_value,
+                unit=unit[:30],
+                target_date=target_date,
+                is_completed=is_completed,
+                completed_at=timezone.now() if is_completed else None,
+            )
+            messages.success(request, f'Goal "{title[:60]}" added!')
+        else:
+            messages.error(request, 'Please enter a goal title.')
+        return redirect('wellness:goals')
+
+    status_filter = request.GET.get('status', 'all').strip()
+    category_filter = request.GET.get('category', '').strip()
+
+    all_goals = list(WellnessGoal.objects.filter(user=user))
+    total_goals = len(all_goals)
+    completed_goals = sum(1 for g in all_goals if g.is_completed)
+    active_goals = total_goals - completed_goals
+    avg_progress = int(round(sum(g.progress_percent for g in all_goals) / total_goals)) if total_goals else 0
+
+    filtered_goals = all_goals
+    if status_filter == 'active':
+        filtered_goals = [g for g in filtered_goals if not g.is_completed]
+    elif status_filter == 'completed':
+        filtered_goals = [g for g in filtered_goals if g.is_completed]
+    if category_filter:
+        filtered_goals = [g for g in filtered_goals if g.category == category_filter]
+
+    return render(request, 'wellness/goals.html', {
+        'active_nav': 'goals',
+        'goals': filtered_goals,
+        'categories': WellnessGoal.CATEGORY_CHOICES,
+        'status_filter': status_filter,
+        'category_filter': category_filter,
+        'total_goals': total_goals,
+        'active_goals': active_goals,
+        'completed_goals': completed_goals,
+        'avg_progress': avg_progress,
+        'today': timezone.localdate(),
+    })
+
+
+@login_required
+def update_goal_progress_view(request, goal_id):
+    if request.method != 'POST':
+        return redirect('wellness:goals')
+    goal = get_object_or_404(WellnessGoal, id=goal_id, user=request.user)
+
+    if 'delta' in request.POST:
+        try:
+            delta = int(request.POST.get('delta', 0))
+        except (TypeError, ValueError):
+            delta = 0
+        goal.current_value = max(0, goal.current_value + delta)
+    elif 'current_value' in request.POST:
+        try:
+            goal.current_value = max(0, int(request.POST.get('current_value', 0)))
+        except (TypeError, ValueError):
+            pass
+
+    if goal.target_value > 0 and goal.current_value >= goal.target_value:
+        if not goal.is_completed:
+            goal.is_completed = True
+            goal.completed_at = timezone.now()
+    else:
+        goal.is_completed = False
+        goal.completed_at = None
+
+    goal.save(update_fields=['current_value', 'is_completed', 'completed_at', 'updated_at'])
+
+    if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('Accept', ''):
+        return JsonResponse({
+            'status': 'ok',
+            'goal_id': goal.id,
+            'current_value': goal.current_value,
+            'target_value': goal.target_value,
+            'progress_percent': goal.progress_percent,
+            'is_completed': goal.is_completed,
+        })
+    return redirect('wellness:goals')
+
+
+@login_required
+def toggle_goal_complete_view(request, goal_id):
+    if request.method != 'POST':
+        return redirect('wellness:goals')
+    goal = get_object_or_404(WellnessGoal, id=goal_id, user=request.user)
+    goal.is_completed = not goal.is_completed
+    if goal.is_completed:
+        goal.completed_at = timezone.now()
+        if goal.current_value < goal.target_value:
+            goal.current_value = goal.target_value
+    else:
+        goal.completed_at = None
+        if goal.current_value >= goal.target_value and goal.target_value > 0:
+            goal.current_value = max(0, goal.target_value - 1)
+    goal.save(update_fields=['is_completed', 'completed_at', 'current_value', 'updated_at'])
+
+    if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('Accept', ''):
+        return JsonResponse({
+            'status': 'ok',
+            'goal_id': goal.id,
+            'current_value': goal.current_value,
+            'progress_percent': goal.progress_percent,
+            'is_completed': goal.is_completed,
+        })
+    return redirect('wellness:goals')
+
+
+@login_required
+def delete_goal_view(request, goal_id):
+    if request.method == 'POST':
+        goal = get_object_or_404(WellnessGoal, id=goal_id, user=request.user)
+        goal.delete()
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('Accept', ''):
+            return JsonResponse({'status': 'ok', 'deleted': True})
+        messages.success(request, 'Goal deleted.')
+    return redirect('wellness:goals')

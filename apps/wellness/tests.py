@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import DailyMotivation, Exercise, FinancialEntry, MoodEntry, RelationshipEntry
+from .models import DailyMotivation, Exercise, FinancialEntry, MoodEntry, RelationshipEntry, WellnessGoal
 from apps.accounts.models import UserActivityLog
 from apps.community.models import MediaAsset
 from apps.quotes.models import Quote
@@ -474,4 +474,64 @@ class MotivationsAndDashboardGreetingTests(TestCase):
         self.assertContains(response, ', Sarah!')
         self.assertNotContains(response, ', Sarah Jenkins!')
         self.assertContains(response, 'syncSystemClockGreeting')
+
+
+class GoalsViewTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='goals-user',
+            email='goals@example.test',
+            password='safe-test-pass-123',
+        )
+        self.client.force_login(self.user)
+
+    def test_create_update_complete_and_delete_goal(self):
+        # Sidebar link & page render
+        page = self.client.get(reverse('wellness:goals'))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, 'Personal Goal Tracker')
+        self.assertContains(page, reverse('wellness:goals'))
+
+        # Create goal
+        create_res = self.client.post(reverse('wellness:goals'), {
+            'title': 'Meditate 5 times this week',
+            'category': 'mindfulness',
+            'target_value': '5',
+            'current_value': '3',
+            'unit': 'sessions',
+            'description': 'Morning calm sessions',
+        })
+        self.assertRedirects(create_res, reverse('wellness:goals'))
+        goal = WellnessGoal.objects.get(user=self.user)
+        self.assertEqual(goal.display_title, 'Meditate 5 times this week')
+        self.assertEqual(goal.progress_percent, 60)
+        self.assertFalse(goal.is_completed)
+
+        # Increment progress twice to reach target -> auto-completes
+        self.client.post(reverse('wellness:update_goal_progress', args=[goal.id]), {'delta': '1'})
+        prog_res = self.client.post(
+            reverse('wellness:update_goal_progress', args=[goal.id]),
+            {'delta': '1'},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(prog_res.status_code, 200)
+        goal.refresh_from_db()
+        self.assertEqual(goal.current_value, 5)
+        self.assertTrue(goal.is_completed)
+        self.assertEqual(goal.progress_percent, 100)
+
+        # Toggle complete -> reopens
+        toggle_res = self.client.post(
+            reverse('wellness:toggle_goal_complete', args=[goal.id]),
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(toggle_res.status_code, 200)
+        goal.refresh_from_db()
+        self.assertFalse(goal.is_completed)
+
+        # Delete goal
+        del_res = self.client.post(reverse('wellness:delete_goal', args=[goal.id]))
+        self.assertRedirects(del_res, reverse('wellness:goals'))
+        self.assertFalse(WellnessGoal.objects.filter(id=goal.id).exists())
+
 

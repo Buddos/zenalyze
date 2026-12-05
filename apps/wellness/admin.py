@@ -109,6 +109,6 @@ class RelationshipEntryAdmin(admin.ModelAdmin):
 
 @admin.register(WellnessGoal)
 class WellnessGoalAdmin(admin.ModelAdmin):
-    list_display = ('user', 'goal_type', 'target_value', 'current_value', 'created_at')
-    list_filter = ('goal_type', 'created_at')
-    search_fields = ('user__username', 'goal_type')
+    list_display = ('user', 'display_title', 'category', 'current_value', 'target_value', 'unit', 'is_completed', 'target_date', 'created_at')
+    list_filter = ('category', 'is_completed', 'created_at')
+    search_fields = ('user__username', 'title', 'goal_type', 'description')

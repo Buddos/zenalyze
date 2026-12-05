@@ -1,46 +1,123 @@
 {% extends "base_dashboard.html" %}
 
 {% block title %}Notifications &amp; Reminders - Zenalyze{% endblock %}
-{% block topbar_title %}Notifications &amp; Calendar Reminders{% endblock %}
-{% block topbar_subtitle %}Schedule wellness reminders on your calendar and stay on top of alerts{% endblock %}
+{% block topbar_title %}Notifications &amp; Reminders{% endblock %}
+{% block topbar_subtitle %}Real-time platform alerts, therapy bookings, and your wellness calendar{% endblock %}
 
 {% block extra_css %}
 <style>
+    .notif-hero {
+        background: linear-gradient(135deg, rgba(102, 126, 234, 0.12), rgba(56, 189, 248, 0.08));
+        border: 1px solid var(--border-color);
+        border-radius: 22px;
+        padding: 1.5rem 1.75rem;
+        margin-bottom: 1.5rem;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+    }
+    .live-status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        color: #10b981;
+        background: rgba(16, 185, 129, 0.12);
+        padding: 5px 12px;
+        border-radius: 999px;
+    }
+    .live-status-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #10b981;
+        box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25);
+        animation: livePulseDot 1.8s infinite;
+    }
+    @keyframes livePulseDot {
+        0%, 100% { transform: scale(1); opacity: 1; }
+        50% { transform: scale(1.25); opacity: 0.65; }
+    }
+
     .notif-card {
         background: var(--card-bg);
         border: 1px solid var(--border-color);
-        border-radius: 20px;
-        padding: 1.65rem;
+        border-radius: 22px;
+        padding: 1.5rem;
         box-shadow: var(--shadow-sm);
         margin-bottom: 1.5rem;
     }
-    .notif-item {
+
+    .notif-filter-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .notif-tab-btn {
+        border: 1px solid var(--border-color);
+        background: var(--hover-bg);
+        color: var(--text-secondary);
+        border-radius: 999px;
+        padding: 6px 14px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s ease;
+    }
+    .notif-tab-btn.active {
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        color: #ffffff;
+        border-color: transparent;
+    }
+
+    .notif-feed-item {
         display: flex;
         align-items: flex-start;
-        gap: 1.15rem;
-        padding: 1.15rem;
+        gap: 1rem;
+        padding: 1rem 1.15rem;
         border-radius: 16px;
-        margin-bottom: 0.75rem;
+        margin-bottom: 0.7rem;
         border: 1px solid var(--border-color);
         background: var(--card-bg);
-        transition: background 0.2s;
+        transition: transform 0.18s ease, border-color 0.2s ease, background 0.2s ease;
     }
-    .notif-item.unread {
+    .notif-feed-item:hover {
+        transform: translateY(-1px);
+        border-color: rgba(102, 126, 234, 0.45);
+    }
+    .notif-feed-item.unread {
         background: rgba(102, 126, 234, 0.06);
         border-color: rgba(102, 126, 234, 0.35);
     }
-    .notif-icon-circle {
+    .notif-type-badge {
         width: 44px;
         height: 44px;
-        border-radius: 12px;
-        background: linear-gradient(135deg, #667eea, #764ba2);
-        color: white;
+        border-radius: 14px;
         display: flex;
         align-items: center;
         justify-content: center;
         font-size: 1.2rem;
         flex-shrink: 0;
+        background: rgba(102, 126, 234, 0.14);
+        color: #667eea;
     }
+    .notif-type-badge.reminder { background: rgba(245, 158, 11, 0.14); color: #f59e0b; }
+    .notif-type-badge.wellness { background: rgba(16, 185, 129, 0.14); color: #10b981; }
+    .notif-type-badge.community { background: rgba(59, 130, 246, 0.14); color: #3b82f6; }
+    .notif-type-badge.achievement { background: rgba(168, 85, 247, 0.14); color: #a855f7; }
+    .notif-type-badge.crisis { background: rgba(239, 68, 68, 0.14); color: #ef4444; }
+    .notif-unread-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: #667eea;
+        flex-shrink: 0;
+        margin-top: 6px;
+    }
+
     .reminder-pill-card {
         background: var(--hover-bg);
         border: 1px solid var(--border-color);
@@ -48,153 +125,102 @@
         padding: 1rem 1.15rem;
         margin-bottom: 0.85rem;
     }
-
-    /* Interactive Reminder Calendar */
-    .cal-weekdays, .cal-days-grid {
-        display: grid;
-        grid-template-columns: repeat(7, 1fr);
-        gap: 6px;
-        text-align: center;
-    }
-    .cal-weekday {
-        font-size: 0.7rem;
-        font-weight: 700;
-        color: var(--text-muted);
-        text-transform: uppercase;
-        padding-bottom: 4px;
-    }
-    .cal-day-btn {
-        border: 1px solid transparent;
-        background: var(--hover-bg);
-        color: var(--text-primary);
-        border-radius: 12px;
-        height: 40px;
-        font-size: 0.82rem;
-        font-weight: 600;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        position: relative;
-        cursor: pointer;
-        transition: all 0.18s ease;
-    }
-    .cal-day-btn:hover {
-        border-color: #667eea;
-        background: rgba(102, 126, 234, 0.1);
-    }
-    .cal-day-btn.is-today {
-        border-color: #667eea;
-        color: #667eea;
-        font-weight: 800;
-    }
-    .cal-day-btn.is-selected {
-        background: linear-gradient(135deg, #667eea, #764ba2);
-        color: #ffffff;
-        border-color: transparent;
-    }
-    .cal-day-dot {
-        width: 5px;
-        height: 5px;
-        border-radius: 50%;
-        background: #10b981;
-        margin-top: 2px;
-    }
-    .cal-day-btn.is-selected .cal-day-dot {
-        background: #ffffff;
-    }
 </style>
 {% endblock %}
 
 {% block content %}
+<div class="notif-hero">
+    <div>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <span class="live-status-pill">
+                <span class="live-status-dot"></span> Real-time Delivery Active
+            </span>
+            <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3 py-1 fw-bold" id="notifPageUnreadBadge">
+                {{ unread_notifications_count|default:0 }} Unread
+            </span>
+        </div>
+        <h3 class="fw-bold mb-1" style="color: var(--text-primary);">Notification Center</h3>
+        <p class="text-secondary small mb-0">Instant updates for therapy bookings, reminders, and community activity.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold" onclick="markAllNotifsReadFromPage()">
+            <i class="bi bi-check2-all me-1"></i> Mark All Read
+        </button>
+        <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold" onclick="openReminderModalForDate('')">
+            <i class="bi bi-calendar-plus me-1"></i> New Reminder
+        </button>
+    </div>
+</div>
+
 <div class="row g-4">
+    <!-- Left Column: Live Notification Feed -->
     <div class="col-lg-7">
         <div class="notif-card">
-            <div class="d-flex justify-content-between align-items-center mb-4">
-                <h5 class="fw-bold mb-0"><i class="bi bi-bell me-2 text-primary"></i> Activity &amp; Alerts</h5>
-                <form method="POST" action="{% url 'notifications:mark_all_read' %}">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-sm btn-outline-primary rounded-pill px-3">
-                        <i class="bi bi-check2-all me-1"></i> Mark All as Read
-                    </button>
-                </form>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                <div class="notif-filter-tabs" role="tablist">
+                    <button type="button" class="notif-tab-btn active" data-filter="all" onclick="setNotifFilter('all', this)">All</button>
+                    <button type="button" class="notif-tab-btn" data-filter="unread" onclick="setNotifFilter('unread', this)">Unread</button>
+                    <button type="button" class="notif-tab-btn" data-filter="reminder" onclick="setNotifFilter('reminder', this)">Reminders</button>
+                </div>
+                <span class="small text-muted" id="notifLastSyncLabel">Synced live</span>
             </div>
 
-            {% for notif in notifications %}
-            <div class="notif-item {% if not notif.is_read %}unread{% endif %}">
-                <div class="notif-icon-circle">
-                    <i class="bi {{ notif.icon_class }}"></i>
-                </div>
-                <div class="flex-grow-1">
-                    <div class="d-flex justify-content-between align-items-baseline mb-1">
-                        <h6 class="fw-bold mb-0 text-primary">{{ notif.title }}</h6>
-                        <span class="text-secondary small">{{ notif.created_at|timesince }} ago</span>
+            <div id="notifFeedList">
+                {% for notif in notifications %}
+                <div class="notif-feed-item {% if not notif.is_read %}unread{% endif %}"
+                     data-notif-id="{{ notif.id }}"
+                     data-notif-type="{{ notif.type }}"
+                     data-notif-read="{{ notif.is_read|yesno:'true,false' }}">
+                    <div class="notif-type-badge {{ notif.type }}">
+                        <i class="bi {{ notif.icon_class }}"></i>
                     </div>
-                    <p class="text-secondary small mb-2">{{ notif.message }}</p>
-                    <div class="d-flex gap-2">
-                        {% if notif.link %}
-                        <a href="{{ notif.link }}" class="btn btn-sm btn-outline-primary py-0 px-2 rounded-pill" style="font-size: 0.75rem;">View</a>
-                        {% endif %}
-                        {% if not notif.is_read %}
-                        <form method="POST" action="{% url 'notifications:mark_read' notif.id %}">
-                            {% csrf_token %}
-                            <button type="submit" class="btn btn-sm btn-link text-secondary p-0 text-decoration-none" style="font-size: 0.75rem;">
-                                Mark as Read
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                            <div class="fw-bold" style="color: var(--text-primary); font-size: 0.93rem;">{{ notif.title }}</div>
+                            <span class="text-muted small flex-shrink-0" style="font-size: 0.74rem;">{{ notif.created_at|timesince }} ago</span>
+                        </div>
+                        <p class="text-secondary small mb-2" style="line-height: 1.45;">{{ notif.message }}</p>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            {% if notif.link %}
+                            <a href="{{ notif.link }}" class="btn btn-sm btn-outline-primary py-0 px-3 rounded-pill" style="font-size: 0.75rem;">Open</a>
+                            {% endif %}
+                            {% if not notif.is_read %}
+                            <button type="button" class="btn btn-sm btn-link text-secondary p-0 text-decoration-none" style="font-size: 0.75rem;" onclick="markSingleNotifRead({{ notif.id }}, this)">
+                                Mark read
                             </button>
-                        </form>
-                        {% endif %}
+                            {% endif %}
+                        </div>
                     </div>
+                    {% if not notif.is_read %}
+                    <span class="notif-unread-dot" title="Unread"></span>
+                    {% endif %}
                 </div>
+                {% empty %}
+                <div class="text-center py-5 text-secondary">
+                    <i class="bi bi-bell-slash fs-1 mb-2 d-block text-muted"></i>
+                    <h6 class="fw-bold" style="color: var(--text-primary);">All caught up</h6>
+                    <p class="small mb-0">New notifications will appear here automatically in real time.</p>
+                </div>
+                {% endfor %}
             </div>
-            {% empty %}
-            <div class="text-center py-5 text-secondary">
-                <i class="bi bi-bell-slash fs-1 mb-2 d-block text-muted"></i>
-                <p>You're completely caught up! No notifications right now.</p>
-            </div>
-            {% endfor %}
         </div>
     </div>
 
-    <!-- Right Column: Calendar & Reminders -->
+    <!-- Right Column: Scheduled Reminders + Google Calendar Sync -->
     <div class="col-lg-5">
-        <!-- Interactive Calendar Card -->
         <div class="notif-card">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h5 class="fw-bold mb-0"><i class="bi bi-calendar3 me-2 text-primary"></i> Reminder Calendar</h5>
-                <div class="d-flex align-items-center gap-1">
-                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-circle" onclick="shiftCalendarMonth(-1)" aria-label="Previous month">
-                        <i class="bi bi-chevron-left"></i>
-                    </button>
-                    <span class="small fw-bold px-2" id="calendarMonthLabel">Month</span>
-                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-circle" onclick="shiftCalendarMonth(1)" aria-label="Next month">
-                        <i class="bi bi-chevron-right"></i>
-                    </button>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div>
+                    <h5 class="fw-bold mb-0"><i class="bi bi-alarm me-2 text-primary"></i> Scheduled Reminders</h5>
+                    <div class="small text-secondary mt-1">Plays a chime ringtone &amp; alerts your bell when due. Link any reminder to Google Calendar.</div>
                 </div>
             </div>
-            <div class="cal-weekdays mb-1">
-                <div class="cal-weekday">Sun</div>
-                <div class="cal-weekday">Mon</div>
-                <div class="cal-weekday">Tue</div>
-                <div class="cal-weekday">Wed</div>
-                <div class="cal-weekday">Thu</div>
-                <div class="cal-weekday">Fri</div>
-                <div class="cal-weekday">Sat</div>
-            </div>
-            <div class="cal-days-grid mb-3" id="calendarDaysGrid"></div>
-            <div class="d-flex justify-content-between align-items-center pt-2 border-top" style="border-color: var(--border-color) !important;">
-                <span class="small text-secondary" id="selectedDateLabel">Tap any date to schedule</span>
-                <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold" onclick="openReminderModalForSelectedDate()">
-                    <i class="bi bi-calendar-plus me-1"></i> Add for Date
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 fw-bold" onclick="openReminderModalForDate('')">
+                    <i class="bi bi-plus-lg me-1"></i> New Reminder
                 </button>
-            </div>
-        </div>
-
-        <!-- Scheduled & Routine Reminders -->
-        <div class="notif-card">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h5 class="fw-bold mb-0"><i class="bi bi-alarm me-2 text-primary"></i> Scheduled Reminders</h5>
-                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="openReminderModalForDate('')">
-                    <i class="bi bi-plus-lg me-1"></i> New
+                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="if (window.playReminderRingtone) window.playReminderRingtone();">
+                    <i class="bi bi-volume-up me-1"></i> Test Ringtone
                 </button>
             </div>
 
@@ -230,9 +256,18 @@
                     <span class="badge bg-info bg-opacity-10 text-info rounded-pill">Repeats Daily</span>
                     {% endif %}
                 </div>
+                <div class="mt-3 pt-2 border-top" style="border-color: var(--border-color) !important;">
+                    <a href="{{ reminder.google_calendar_url }}"
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       data-no-soft-navigation
+                       class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold">
+                        <i class="bi bi-calendar-plus me-1"></i> Add to Google Calendar
+                    </a>
+                </div>
             </div>
             {% empty %}
-            <p class="text-secondary small mb-0">No reminders scheduled yet. Click any day on the calendar above to add one!</p>
+            <p class="text-secondary small mb-0">No reminders scheduled yet. Click <strong>New Reminder</strong> above to create one and add it to Google Calendar!</p>
             {% endfor %}
         </div>
     </div>
@@ -302,87 +337,105 @@
     const TODAY_ISO = "{{ today_iso }}";
     let selectedIsoDate = TODAY_ISO;
     let calYear, calMonth;
+    let activeNotifFilter = 'all';
 
-    (function initCal() {
-        const parts = TODAY_ISO.split('-').map(Number);
-        calYear = parts[0];
-        calMonth = parts[1] - 1;
-        renderReminderCalendar();
-    })();
-
-    function pad2(n) {
-        return String(n).padStart(2, '0');
+    function escapeNotifHtml(str) {
+        const d = document.createElement('div');
+        d.textContent = str || '';
+        return d.innerHTML;
     }
 
-    function shiftCalendarMonth(delta) {
-        calMonth += delta;
-        if (calMonth < 0) {
-            calMonth = 11;
-            calYear -= 1;
-        } else if (calMonth > 11) {
-            calMonth = 0;
-            calYear += 1;
-        }
-        renderReminderCalendar();
+    function applyNotifFilter() {
+        const items = document.querySelectorAll('#notifFeedList .notif-feed-item');
+        items.forEach(item => {
+            const isRead = item.dataset.notifRead === 'true';
+            const nType = item.dataset.notifType || '';
+            let show = true;
+            if (activeNotifFilter === 'unread') show = !isRead;
+            else if (activeNotifFilter === 'reminder') show = (nType === 'reminder');
+            item.classList.toggle('d-none', !show);
+        });
     }
 
-    function renderReminderCalendar() {
-        const grid = document.getElementById('calendarDaysGrid');
-        const label = document.getElementById('calendarMonthLabel');
-        if (!grid || !label) return;
+    function setNotifFilter(filter, btn) {
+        activeNotifFilter = filter;
+        document.querySelectorAll('.notif-tab-btn').forEach(b => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+        applyNotifFilter();
+    }
 
-        const firstDay = new Date(calYear, calMonth, 1);
-        const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
-        const startWeekday = firstDay.getDay();
-        const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-        label.textContent = `${monthNames[calMonth]} ${calYear}`;
+    function renderLiveNotifFeed(items, unreadCount) {
+        const badge = document.getElementById('notifPageUnreadBadge');
+        if (badge) badge.textContent = `${unreadCount} Unread`;
 
-        const datesWithReminders = new Set(REMINDERS_DATA.filter(r => r.date).map(r => r.date));
-        grid.innerHTML = '';
+        const feed = document.getElementById('notifFeedList');
+        if (!feed || !Array.isArray(items)) return;
 
-        for (let i = 0; i < startWeekday; i++) {
-            const spacer = document.createElement('div');
-            grid.appendChild(spacer);
+        if (!items.length) {
+            feed.innerHTML = `
+                <div class="text-center py-5 text-secondary">
+                    <i class="bi bi-bell-slash fs-1 mb-2 d-block text-muted"></i>
+                    <h6 class="fw-bold" style="color: var(--text-primary);">All caught up</h6>
+                    <p class="small mb-0">New notifications will appear here automatically in real time.</p>
+                </div>`;
+            return;
         }
 
-        for (let day = 1; day <= daysInMonth; day++) {
-            const iso = `${calYear}-${pad2(calMonth + 1)}-${pad2(day)}`;
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'cal-day-btn';
-            if (iso === TODAY_ISO) btn.classList.add('is-today');
-            if (iso === selectedIsoDate) btn.classList.add('is-selected');
+        feed.innerHTML = items.map(n => `
+            <div class="notif-feed-item ${n.is_read ? '' : 'unread'}"
+                 data-notif-id="${n.id}"
+                 data-notif-type="${escapeNotifHtml(n.type)}"
+                 data-notif-read="${n.is_read ? 'true' : 'false'}">
+                <div class="notif-type-badge ${escapeNotifHtml(n.type)}">
+                    <i class="bi ${escapeNotifHtml(n.icon_class || 'bi-bell')}"></i>
+                </div>
+                <div class="flex-grow-1 min-w-0">
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                        <div class="fw-bold" style="color: var(--text-primary); font-size: 0.93rem;">${escapeNotifHtml(n.title)}</div>
+                        <span class="text-muted small flex-shrink-0" style="font-size: 0.74rem;">${escapeNotifHtml(n.time_ago)}</span>
+                    </div>
+                    <p class="text-secondary small mb-2" style="line-height: 1.45;">${escapeNotifHtml(n.message)}</p>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        ${n.link ? `<a href="${escapeNotifHtml(n.link)}" class="btn btn-sm btn-outline-primary py-0 px-3 rounded-pill" style="font-size: 0.75rem;">Open</a>` : ''}
+                        ${n.is_read ? '' : `<button type="button" class="btn btn-sm btn-link text-secondary p-0 text-decoration-none" style="font-size: 0.75rem;" onclick="markSingleNotifRead(${n.id}, this)">Mark read</button>`}
+                    </div>
+                </div>
+                ${n.is_read ? '' : '<span class="notif-unread-dot" title="Unread"></span>'}
+            </div>
+        `).join('');
+        applyNotifFilter();
+    }
 
-            const numSpan = document.createElement('span');
-            numSpan.textContent = day;
-            btn.appendChild(numSpan);
+    function markSingleNotifRead(notifId) {
+        fetch(`/notifications/${notifId}/read/`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'X-CSRFToken': getCookie('csrftoken'),
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+        }).then(() => {
+            if (typeof window.zenalyzePollLivePulse === 'function') window.zenalyzePollLivePulse();
+        }).catch(() => {});
+    }
 
-            if (datesWithReminders.has(iso)) {
-                const dot = document.createElement('span');
-                dot.className = 'cal-day-dot';
-                btn.appendChild(dot);
-            }
-
-            btn.addEventListener('click', () => {
-                selectedIsoDate = iso;
-                const selLabel = document.getElementById('selectedDateLabel');
-                if (selLabel) selLabel.textContent = `Selected: ${iso}`;
-                renderReminderCalendar();
-                openReminderModalForDate(iso);
-            });
-
-            grid.appendChild(btn);
+    function markAllNotifsReadFromPage() {
+        if (typeof window.markAllNotifsReadLive === 'function') {
+            window.markAllNotifsReadLive();
         }
     }
+
+    document.addEventListener('zenalyze:live-pulse', (event) => {
+        const data = event.detail;
+        if (data && data.all_notifications) {
+            renderLiveNotifFeed(data.all_notifications, data.unread_count || 0);
+        }
+    });
 
     function openReminderModalForDate(isoDate) {
         const dateInput = document.getElementById('reminderDateInput');
         if (dateInput) dateInput.value = isoDate || TODAY_ISO;
         bootstrap.Modal.getOrCreateInstance(document.getElementById('newReminderModal')).show();
-    }
-
-    function openReminderModalForSelectedDate() {
-        openReminderModalForDate(selectedIsoDate || TODAY_ISO);
     }
 </script>
 {% endblock %}

@@ -126,7 +126,7 @@ def delete_reminder_view(request, reminder_id):
 
 
 def _dispatch_due_reminders(user):
-    """Trigger in-app notifications for due calendar or daily reminders."""
+    """Trigger in-app notifications for due calendar or daily reminders and return triggered list."""
     now_local = timezone.localtime()
     today = now_local.date()
     now_time = now_local.time()
@@ -136,25 +136,31 @@ def _dispatch_due_reminders(user):
     ).filter(
         Q(reminder_date=today) | Q(is_recurring=True)
     )
-    created_any = False
+    due_triggered = []
     for rem in due_candidates:
         if rem.last_sent and timezone.localtime(rem.last_sent).date() == today:
             continue
         if rem.reminder_time and rem.reminder_time > now_time:
             continue
-        Notification.objects.create(
+        note_msg = rem.message or f'Time for your {rem.get_reminder_type_display().lower()} routine.'
+        notif = Notification.objects.create(
             user=user,
             type='reminder',
             title=f'Reminder: {rem.title}',
-            message=rem.message or f'Time for your {rem.get_reminder_type_display().lower()} routine.',
+            message=note_msg,
             link='/notifications/',
             icon='alarm',
         )
         rem.last_sent = timezone.now()
         rem.save(update_fields=['last_sent'])
-        created_any = True
-    if created_any:
+        due_triggered.append({
+            'id': notif.id,
+            'title': rem.title,
+            'message': note_msg,
+        })
+    if due_triggered:
         cache.delete(f'ctx_notifs_{user.pk}')
+    return due_triggered
 
 
 @login_required
@@ -162,7 +168,7 @@ def _dispatch_due_reminders(user):
 def live_pulse_api(request):
     """Realtime polling endpoint for platform notifications and WhatsApp-style community chat alerts."""
     user = request.user
-    _dispatch_due_reminders(user)
+    due_triggered = _dispatch_due_reminders(user)
     unread_qs = Notification.objects.filter(
         Q(user=user) | Q(is_global=True),
         is_read=False,
@@ -182,6 +188,26 @@ def live_pulse_api(request):
         }
         for n in rows[:5]
     ]
+
+    all_notifications_payload = None
+    if request.GET.get('include_all') == '1':
+        all_rows = (
+            Notification.objects.filter(Q(user=user) | Q(is_global=True))
+            .order_by('-created_at')[:40]
+        )
+        all_notifications_payload = [
+            {
+                'id': n.id,
+                'type': n.type,
+                'icon_class': n.icon_class,
+                'title': n.title,
+                'message': n.message,
+                'link': n.link or '',
+                'is_read': n.is_read,
+                'time_ago': f'{timesince(n.created_at)} ago',
+            }
+            for n in all_rows
+        ]
 
     latest_chat_payload = None
     latest_chat_id = 0
@@ -223,6 +249,8 @@ def live_pulse_api(request):
         'status': 'ok',
         'unread_count': unread_count,
         'notifications': notifications_payload,
+        'all_notifications': all_notifications_payload,
+        'due_reminders': due_triggered,
         'latest_community_message': latest_chat_payload,
         'latest_chat_id': latest_chat_id,
     })

@@ -129,7 +129,24 @@
     <section class="insight-panels">
         <article class="insight-panel">
             <h3>Where your expenses go</h3>
-            <p class="insight-panel-subtitle">This month’s recorded spending by category.</p>
+            <p class="insight-panel-subtitle">This month’s recorded spending by category &amp; 50/30/20 budget benchmark.</p>
+            {% if budget_rules %}
+            <div class="mb-3 pb-3 border-bottom" style="border-color: var(--border-color) !important;">
+                <div class="d-flex justify-content-between small text-secondary mb-2">
+                    <span>Daily burn rate: <strong style="color: var(--text-primary);">{{ display_symbol }} {{ daily_burn_rate|floatformat:2 }}/day</strong></span>
+                    <span>Projected month-end: <strong style="color: var(--text-primary);">{{ display_symbol }} {{ projected_month_expenses|floatformat:2 }}</strong></span>
+                </div>
+                <div class="category-list">
+                    {% for rule in budget_rules %}
+                    <div class="category-row">
+                        <span class="category-name">{{ rule.label }}</span>
+                        <span class="category-meter"><span style="width:{{ rule.actual_pct|floatformat:0 }}%; background:{{ rule.bar_color }};"></span></span>
+                        <span class="category-amount">{{ display_symbol }} {{ rule.amount|floatformat:2 }} · {{ rule.raw_pct|floatformat:0 }}%</span>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
             {% if category_breakdown %}
             <div class="category-list">
                 {% for item in category_breakdown %}
