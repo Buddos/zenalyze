@@ -7,8 +7,10 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Exercise, FinancialEntry
+from .models import DailyMotivation, Exercise, FinancialEntry, MoodEntry, RelationshipEntry
+from apps.accounts.models import UserActivityLog
 from apps.community.models import MediaAsset
+from apps.quotes.models import Quote
 from apps.core.management.commands.seed_zenalyze import Command as SeedZenalyzeCommand
 
 
@@ -291,3 +293,185 @@ class FinancialPlannerTests(TestCase):
             for message in response.wsgi_request._messages
         ))
         self.assertTrue(FinancialEntry.objects.filter(id=other_entry.id).exists())
+
+
+class MoodStreakAndEditingTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='streak-user',
+            email='streak@example.test',
+            password='safe-test-pass-123',
+        )
+        self.client.force_login(self.user)
+
+    def test_daily_streak_counts_consecutive_days_and_saves_to_activity_and_mood_pages(self):
+        now = timezone.now()
+        yesterday = MoodEntry.objects.create(user=self.user, mood_score=6, primary_emotion='Calm')
+        MoodEntry.objects.filter(pk=yesterday.pk).update(created_at=now - timedelta(days=1))
+
+        # Log two moods today -> streak should be 2 consecutive days (not 3!)
+        self.client.post(reverse('wellness:mood_log'), {
+            'mood_score': '8',
+            'primary_emotion': 'Happy',
+            'stress_level': '3',
+            'energy_level': '8',
+            'sleep_quality': '4',
+            'journal_entry': 'Morning check-in',
+        })
+        self.client.post(reverse('wellness:mood_log'), {
+            'mood_score': '9',
+            'primary_emotion': 'Grateful',
+            'stress_level': '2',
+            'energy_level': '9',
+            'sleep_quality': '5',
+            'journal_entry': 'Evening check-in',
+        })
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.streak_days, 2)
+        self.assertTrue(UserActivityLog.objects.filter(user=self.user, action='mood_log').exists())
+
+        mood_page = self.client.get(reverse('wellness:mood_log'))
+        self.assertContains(mood_page, '2 Day Mood Streak')
+        self.assertContains(mood_page, 'Evening check-in')
+
+        history_page = self.client.get(reverse('wellness:history'))
+        self.assertContains(history_page, '2 Day Mood Streak')
+        self.assertContains(history_page, 'Mood Check-in: 9/10')
+
+        dashboard_page = self.client.get(reverse('wellness:dashboard'))
+        self.assertEqual(dashboard_page.context['streak'], 2)
+        self.assertTrue(len(dashboard_page.context['recent_activities']) >= 2)
+
+    def test_user_can_edit_saved_mood_entry(self):
+        entry = MoodEntry.objects.create(
+            user=self.user,
+            mood_score=4,
+            primary_emotion='Anxious',
+            stress_level=8,
+            energy_level=3,
+            journal_entry='Original note',
+        )
+
+        response = self.client.post(reverse('wellness:edit_mood', args=[entry.id]), {
+            'mood_score': '8',
+            'primary_emotion': 'Calm',
+            'secondary_emotion': 'Relieved',
+            'stress_level': '3',
+            'energy_level': '7',
+            'sleep_quality': '4',
+            'triggers_factors': 'Sleep, Exercise',
+            'gratitude': 'Good walk',
+            'journal_entry': 'Updated note after reflection',
+            'next': reverse('wellness:mood_log'),
+        })
+
+        self.assertRedirects(response, reverse('wellness:mood_log'))
+        entry.refresh_from_db()
+        self.assertEqual(entry.mood_score, 8)
+        self.assertEqual(entry.primary_emotion, 'Calm')
+        self.assertEqual(entry.secondary_emotion, 'Relieved')
+        self.assertEqual(entry.stress_level, 3)
+        self.assertEqual(entry.energy_level, 7)
+        self.assertEqual(entry.journal_entry, 'Updated note after reflection')
+
+    def test_user_cannot_edit_another_users_mood_entry(self):
+        other = User.objects.create_user(
+            username='other-mood-user',
+            email='other-mood@example.test',
+            password='safe-test-pass-123',
+        )
+        other_entry = MoodEntry.objects.create(user=other, mood_score=5, primary_emotion='Okay')
+
+        response = self.client.post(reverse('wellness:edit_mood', args=[other_entry.id]), {'mood_score': '9'})
+        self.assertEqual(response.status_code, 404)
+
+
+class RelationshipEditingTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='rel-user',
+            email='rel@example.test',
+            password='safe-test-pass-123',
+        )
+        self.client.force_login(self.user)
+
+    def test_user_can_edit_saved_relationship_details(self):
+        rel = RelationshipEntry.objects.create(
+            user=self.user,
+            person_name='Alex',
+            relationship_type='friend',
+            interaction_quality=5,
+            emotional_energy='neutral',
+            notes='Initial coffee chat',
+        )
+
+        page = self.client.get(reverse('wellness:relationships'))
+        self.assertContains(page, 'openEditRelModal(this)')
+
+        response = self.client.post(reverse('wellness:edit_relationship', args=[rel.id]), {
+            'person_name': 'Alex M.',
+            'relationship_type': 'partner',
+            'interaction_quality': '9',
+            'emotional_energy': 'energizing',
+            'notes': 'Deep supportive talk',
+        })
+
+        self.assertRedirects(response, reverse('wellness:relationships'))
+        rel.refresh_from_db()
+        self.assertEqual(rel.person_name, 'Alex M.')
+        self.assertEqual(rel.relationship_type, 'partner')
+        self.assertEqual(rel.interaction_quality, 9)
+        self.assertEqual(rel.emotional_energy, 'energizing')
+        self.assertEqual(rel.notes, 'Deep supportive talk')
+
+
+class MotivationsAndDashboardGreetingTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='sarah_j',
+            email='sarah@example.test',
+            password='safe-test-pass-123',
+            full_name='Sarah Jenkins',
+        )
+        self.client.force_login(self.user)
+        self.pool_mot = DailyMotivation.objects.create(
+            user=None,
+            text='Every small breath brings calm.',
+            motivation_type='affirmation',
+        )
+        self.quote = Quote.objects.create(
+            quote_text='Peace begins with a smile.',
+            author='Mother Teresa',
+            category='Mindfulness',
+            is_active=True,
+            is_featured=True,
+        )
+
+    def test_motivations_combines_quotes_and_removes_365_days(self):
+        response = self.client.get(reverse('wellness:motivations'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Every small breath brings calm.')
+        self.assertContains(response, 'Peace begins with a smile.')
+        self.assertContains(response, 'Inspirational Quotes Library')
+        self.assertNotContains(response, '365')
+        self.assertNotContains(response, 'Daily Quotes')
+
+        legacy_redirect = self.client.get(reverse('quotes:index'), {'category': 'Mindfulness'})
+        self.assertRedirects(
+            legacy_redirect,
+            f"{reverse('wellness:motivations')}?category=Mindfulness",
+        )
+
+    def test_dashboard_displays_daily_motivation_first_name_and_clock_sync(self):
+        response = self.client.get(reverse('wellness:dashboard'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Today's Motivation")
+        self.assertContains(response, 'Every small breath brings calm.')
+        self.assertEqual(response.context['greeting_name'], 'Sarah')
+        self.assertContains(response, ', Sarah!')
+        self.assertNotContains(response, ', Sarah Jenkins!')
+        self.assertContains(response, 'syncSystemClockGreeting')
+

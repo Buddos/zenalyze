@@ -8,6 +8,7 @@ from .models import (
     AnonymousChatSession,
     AnonymousMessage,
     AIChatMessage,
+    ChatBlacklist,
 )
 
 
@@ -70,3 +71,10 @@ class AIChatMessageAdmin(admin.ModelAdmin):
     list_display = ('user', 'role', 'created_at')
     list_filter = ('role', 'created_at')
     search_fields = ('user__username', 'message')
+
+
+@admin.register(ChatBlacklist)
+class ChatBlacklistAdmin(admin.ModelAdmin):
+    list_display = ('user', 'category', 'reason', 'is_active', 'blacklisted_at')
+    list_filter = ('is_active', 'category', 'blacklisted_at')
+    search_fields = ('user__username', 'reason', 'triggered_message')

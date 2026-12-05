@@ -4,15 +4,22 @@ from django.contrib import messages
 from django.http import JsonResponse
 from django.db import transaction
 from django.views.decorators.http import require_POST
+from django.views.decorators.cache import never_cache
 from django.utils.crypto import get_random_string
 from django.utils import timezone
 import json
 
+from django.contrib.auth import get_user_model
+from django.db.models import Q
 from .models import (
     CommunityPost, MediaAsset, PostMedia, PostComment, PostLike,
-    CommunityMessage, AnonymousChatSession, AnonymousMessage, AIChatMessage
+    CommunityMessage, AnonymousChatSession, AnonymousMessage, AIChatMessage, ChatBlacklist
 )
+from .moderation import analyze_chat_message, calculate_suspension_terms
+from apps.accounts.models import UserActivityLog
 from apps.administration.models import ContentModeration
+
+User = get_user_model()
 
 
 def _user_avatar(user):
@@ -25,6 +32,92 @@ def _user_avatar(user):
     except AttributeError:
         initial = user.username[0].upper()
     return avatar_url, initial
+
+
+def _get_active_blacklist(user):
+    entry = ChatBlacklist.objects.filter(user=user, is_active=True).first()
+    if entry and entry.is_currently_suspended():
+        return entry
+    return None
+
+
+def _blacklist_and_kick_user(request, category, reason, triggered_message='', severity_score=50):
+    existing = ChatBlacklist.objects.filter(user=request.user).first()
+    previous_offenses = existing.offense_count if existing else 0
+    terms = calculate_suspension_terms(severity_score, category, previous_offenses)
+
+    entry, _created = ChatBlacklist.objects.update_or_create(
+        user=request.user,
+        defaults={
+            'category': category or 'hate_speech',
+            'reason': reason[:255],
+            'triggered_message': (triggered_message or '')[:500],
+            'offense_count': terms['offense_count'],
+            'severity_score': severity_score,
+            'suspended_until': terms['suspended_until'],
+            'is_permanent': terms['is_permanent'],
+            'is_active': True,
+        },
+    )
+    User.objects.filter(pk=request.user.pk).update(
+        last_active=timezone.now() - timezone.timedelta(hours=1)
+    )
+    UserActivityLog.objects.create(
+        user=request.user,
+        action='chat_blacklisted',
+        details=(
+            f"Suspended ({terms['duration_label']}) in Community Chat "
+            f"[offense #{terms['offense_count']}, {entry.category}]: {entry.reason}"
+        ),
+        ip_address=request.META.get('REMOTE_ADDR'),
+        user_agent=request.META.get('HTTP_USER_AGENT', '')[:500],
+    )
+    ContentModeration.objects.create(
+        content_type='comment',
+        content_id=request.user.id,
+        reported_by=request.user,
+        reason=f"Auto-suspended in Community Chat ({entry.category} • {terms['duration_label']})",
+        description=f'{entry.reason}\nMessage: {(triggered_message or "")[:400]}',
+        status='escalated',
+    )
+    return entry, terms
+
+
+def _get_online_users(current_user):
+    """Return all currently online users across Zenalyze with their set usernames."""
+    now = timezone.now()
+    if not _get_active_blacklist(current_user):
+        User.objects.filter(pk=current_user.pk).update(last_active=now)
+    cutoff = now - timezone.timedelta(minutes=10)
+    blacklisted_ids = ChatBlacklist.objects.filter(is_active=True).values_list('user_id', flat=True)
+    online_qs = (
+        User.objects
+        .filter(is_active=True)
+        .exclude(pk__in=blacklisted_ids)
+        .filter(Q(last_active__gte=cutoff) | Q(pk=current_user.pk))
+        .order_by('-last_active', 'username')[:100]
+    )
+    users = []
+    self_entry = None
+    for u in online_qs:
+        avatar_url, avatar_initial = _user_avatar(u)
+        preferred = (u.display_name or '').strip()
+        entry = {
+            'id': u.id,
+            'username': u.username,
+            'display_name': preferred or u.username,
+            'preferred_label': f"{preferred} (@{u.username})" if preferred and preferred.lower() != u.username.lower() else f"@{u.username}",
+            'avatar_url': avatar_url,
+            'avatar_initial': avatar_initial,
+            'is_self': u.pk == current_user.pk,
+        }
+        if entry['is_self']:
+            self_entry = entry
+        else:
+            users.append(entry)
+    if self_entry:
+        users.insert(0, self_entry)
+    return users
 
 
 # ============ COMMUNITY FORUM & CHAT HUB ============
@@ -55,12 +148,8 @@ def community_view(request):
     )
     chat_messages.reverse()
 
-    recent_active_qs = list(
-        CommunityMessage.objects
-        .filter(created_at__gte=timezone.now() - timezone.timedelta(minutes=30))
-        .values_list('user__username', 'user__id')
-        .distinct()[:20]
-    )
+    blacklist_entry = _get_active_blacklist(request.user)
+    online_users = _get_online_users(request.user) if not blacklist_entry else []
 
     return render(request, 'community/community.html', {
         'posts': posts,
@@ -68,9 +157,11 @@ def community_view(request):
         'user_liked_post_ids': user_liked_post_ids,
         'active_nav': 'community',
         'active_tab': active_tab,
-        'chat_messages': chat_messages,
-        'recent_active_users': recent_active_qs,
-        'active_user_count': max(1, len(recent_active_qs)),
+        'chat_messages': [] if blacklist_entry else chat_messages,
+        'online_users': online_users,
+        'active_user_count': len(online_users),
+        'is_chat_blacklisted': bool(blacklist_entry),
+        'blacklist_entry': blacklist_entry,
     })
 
 
@@ -224,32 +315,49 @@ def like_post_api(request, post_id):
 @login_required
 def live_chat_view(request):
     """Dedicated full-page Community Chat room"""
+    blacklist_entry = _get_active_blacklist(request.user)
+    if blacklist_entry:
+        return render(request, 'community/live_chat.html', {
+            'active_nav': 'community_chat',
+            'messages': [],
+            'online_users': [],
+            'active_user_count': 0,
+            'is_chat_blacklisted': True,
+            'blacklist_entry': blacklist_entry,
+        })
+
     cutoff = timezone.now() - timezone.timedelta(hours=48)
-    messages = list(
+    chat_messages = list(
         CommunityMessage.objects
         .filter(created_at__gte=cutoff)
         .select_related('user')
         .order_by('-created_at')[:60]
     )
-    messages.reverse()
+    chat_messages.reverse()
 
-    recent_active_qs = list(
-        CommunityMessage.objects
-        .filter(created_at__gte=timezone.now() - timezone.timedelta(minutes=30))
-        .values_list('user__username', 'user__id')
-        .distinct()[:20]
-    )
+    online_users = _get_online_users(request.user)
 
     return render(request, 'community/live_chat.html', {
         'active_nav': 'community_chat',
-        'messages': messages,
-        'recent_active_users': recent_active_qs,
-        'active_user_count': len(recent_active_qs),
+        'messages': chat_messages,
+        'online_users': online_users,
+        'active_user_count': len(online_users),
+        'is_chat_blacklisted': False,
+        'blacklist_entry': None,
     })
 
 
 @login_required
 def chat_messages_api(request):
+    blacklist_entry = _get_active_blacklist(request.user)
+    if blacklist_entry:
+        return JsonResponse({
+            'status': 'blacklisted',
+            'kicked': True,
+            'reason': blacklist_entry.reason,
+            'message': 'You have been removed and blacklisted from Community Chat for violating safety guidelines.',
+        }, status=403)
+
     since_id = request.GET.get('since', 0)
     try:
         since_id = int(since_id)
@@ -295,6 +403,15 @@ def chat_messages_api(request):
 @login_required
 @require_POST
 def send_chat_message_api(request):
+    blacklist_entry = _get_active_blacklist(request.user)
+    if blacklist_entry:
+        return JsonResponse({
+            'status': 'blacklisted',
+            'kicked': True,
+            'reason': blacklist_entry.reason,
+            'message': 'You have been removed and blacklisted from Community Chat for violating safety guidelines.',
+        }, status=403)
+
     try:
         data = json.loads(request.body)
         msg_text = data.get('message', '').strip()
@@ -305,6 +422,32 @@ def send_chat_message_api(request):
         return JsonResponse({'status': 'error', 'message': 'Empty message'}, status=400)
     if len(msg_text) > 1000:
         return JsonResponse({'status': 'error', 'message': 'Message too long (max 1000 chars)'}, status=400)
+
+    # Intelligent hate speech, harassment & threat moderation check
+    moderation = analyze_chat_message(msg_text)
+    if moderation.is_violation:
+        entry, terms = _blacklist_and_kick_user(
+            request,
+            category=moderation.category,
+            reason=moderation.reason,
+            triggered_message=msg_text,
+            severity_score=moderation.score,
+        )
+        return JsonResponse({
+            'status': 'blacklisted',
+            'kicked': True,
+            'is_permanent': entry.is_permanent,
+            'offense_count': entry.offense_count,
+            'duration_label': terms['duration_label'],
+            'suspended_until': entry.suspended_until.isoformat() if entry.suspended_until else None,
+            'category': entry.category,
+            'reason': entry.reason,
+            'message': (
+                'You have been permanently blocked from Zenalyze pending admin review due to repeated violations.'
+                if entry.is_permanent
+                else f"You have been suspended from Zenalyze for {terms['duration_label']}."
+            ),
+        }, status=403)
 
     msg = CommunityMessage.objects.create(user=request.user, message=msg_text, message_type='text')
     avatar_url, avatar_initial = _user_avatar(request.user)
@@ -326,14 +469,16 @@ def send_chat_message_api(request):
 
 
 @login_required
+@never_cache
 def online_users_api(request):
-    recent = (
-        CommunityMessage.objects
-        .filter(created_at__gte=timezone.now() - timezone.timedelta(minutes=5))
-        .values('user__id', 'user__username')
-        .distinct()[:30]
-    )
-    users = [{'id': u['user__id'], 'username': u['user__username']} for u in recent]
+    blacklist_entry = _get_active_blacklist(request.user)
+    if blacklist_entry:
+        return JsonResponse({
+            'status': 'blacklisted',
+            'kicked': True,
+            'reason': blacklist_entry.reason,
+        }, status=403)
+    users = _get_online_users(request.user)
     return JsonResponse({'status': 'ok', 'online_users': users, 'count': len(users)})
 
 
@@ -409,6 +554,7 @@ ANON_TOPICS = [
 
 
 @login_required
+@never_cache
 def anonymous_chat_view(request):
     """100% Private, End-to-End Anonymous 1-on-1 Peer Session with Topic Matching"""
     active_session = (
@@ -417,7 +563,7 @@ def anonymous_chat_view(request):
         .filter(_q_participant(request.user))
         .first()
     )
-    messages = list(active_session.messages.order_by('created_at')) if active_session else []
+    chat_messages = list(active_session.messages.order_by('created_at')) if active_session else []
 
     is_creator = False
     if active_session:
@@ -425,11 +571,27 @@ def anonymous_chat_view(request):
 
     return render(request, 'community/anonymous_chat.html', {
         'active_session': active_session,
-        'messages': messages,
+        'messages': chat_messages,
         'is_creator': is_creator,
         'active_nav': 'anonymous_chat',
         'anon_topics': ANON_TOPICS,
     })
+
+
+def _wipe_and_end_user_anon_sessions(user):
+    """End any active/waiting anonymous sessions for user and wipe their messages."""
+    existing_sessions = list(
+        AnonymousChatSession.objects
+        .filter(status__in=['waiting', 'active'])
+        .filter(_q_participant(user))
+    )
+    if existing_sessions:
+        session_ids = [s.id for s in existing_sessions]
+        AnonymousMessage.objects.filter(session_id__in=session_ids).delete()
+        AnonymousChatSession.objects.filter(id__in=session_ids).update(
+            status='ended',
+            ended_at=timezone.now(),
+        )
 
 
 @login_required
@@ -438,45 +600,46 @@ def match_anon_chat(request):
     """Instant Topic/Issue-Based Matchmaking: pairs peers facing the exact same struggles."""
     topic = request.POST.get('topic', 'General Support').strip() or 'General Support'
 
-    # End any stale sessions for this user first
-    AnonymousChatSession.objects.filter(
-        status__in=['waiting', 'active']
-    ).filter(_q_participant(request.user)).update(status='ended', ended_at=timezone.now())
+    with transaction.atomic():
+        _wipe_and_end_user_anon_sessions(request.user)
 
-    cutoff = timezone.now() - timezone.timedelta(minutes=30)
-    
-    # 1. Look for a waiting peer with the EXACT SAME issue
-    waiting_session = (
-        AnonymousChatSession.objects
-        .filter(status='waiting', created_at__gte=cutoff, participant2__isnull=True, topic__iexact=topic)
-        .exclude(participant1=request.user)
-        .order_by('created_at')
-        .first()
-    )
+        cutoff = timezone.now() - timezone.timedelta(minutes=30)
 
-    # 2. Fallback if user selected General Support: match with any waiting peer
-    if not waiting_session and topic == 'General Support':
+        # 1. Look for a waiting peer with the EXACT SAME issue
         waiting_session = (
             AnonymousChatSession.objects
-            .filter(status='waiting', created_at__gte=cutoff, participant2__isnull=True)
+            .select_for_update()
+            .filter(status='waiting', created_at__gte=cutoff, participant2__isnull=True, topic__iexact=topic)
             .exclude(participant1=request.user)
             .order_by('created_at')
             .first()
         )
 
-    if waiting_session:
-        waiting_session.participant2 = request.user
-        waiting_session.status = 'active'
-        waiting_session.save()
-    else:
-        # Create a new private room waiting for a peer with this exact issue
-        code = get_random_string(6).upper()
-        AnonymousChatSession.objects.create(
-            session_code=code,
-            participant1=request.user,
-            status='waiting',
-            topic=topic
-        )
+        # 2. Fallback if user selected General Support: match with any waiting peer
+        if not waiting_session and topic == 'General Support':
+            waiting_session = (
+                AnonymousChatSession.objects
+                .select_for_update()
+                .filter(status='waiting', created_at__gte=cutoff, participant2__isnull=True)
+                .exclude(participant1=request.user)
+                .order_by('created_at')
+                .first()
+            )
+
+        if waiting_session:
+            waiting_session.participant2 = request.user
+            waiting_session.status = 'active'
+            waiting_session.ended_at = None
+            waiting_session.save(update_fields=['participant2', 'status', 'ended_at'])
+        else:
+            # Create a new private room waiting for a peer with this exact issue
+            code = get_random_string(6).upper()
+            AnonymousChatSession.objects.create(
+                session_code=code,
+                participant1=request.user,
+                status='waiting',
+                topic=topic
+            )
 
     return redirect('community:anonymous_chat')
 
@@ -486,16 +649,15 @@ def match_anon_chat(request):
 def start_anon_chat(request):
     """Create a private room with a shared 6-character room code and specified topic."""
     topic = request.POST.get('topic', 'General Support').strip() or 'General Support'
-    AnonymousChatSession.objects.filter(
-        status__in=['waiting', 'active']
-    ).filter(_q_participant(request.user)).update(status='ended', ended_at=timezone.now())
-    code = get_random_string(6).upper()
-    AnonymousChatSession.objects.create(
-        session_code=code,
-        participant1=request.user,
-        status='waiting',
-        topic=topic
-    )
+    with transaction.atomic():
+        _wipe_and_end_user_anon_sessions(request.user)
+        code = get_random_string(6).upper()
+        AnonymousChatSession.objects.create(
+            session_code=code,
+            participant1=request.user,
+            status='waiting',
+            topic=topic
+        )
     return redirect('community:anonymous_chat')
 
 
@@ -504,32 +666,33 @@ def start_anon_chat(request):
 def join_anon_chat(request):
     """Join a private room by code."""
     code = request.POST.get('session_code', '').strip().upper()
-    session = AnonymousChatSession.objects.filter(session_code=code, status='waiting').first()
-    if session and session.participant1 != request.user:
-        session.participant2 = request.user
-        session.status = 'active'
-        session.save()
+    with transaction.atomic():
+        session = AnonymousChatSession.objects.select_for_update().filter(session_code=code, status='waiting', participant2__isnull=True).first()
+        if session and session.participant1 != request.user:
+            _wipe_and_end_user_anon_sessions(request.user)
+            session.participant2 = request.user
+            session.status = 'active'
+            session.ended_at = None
+            session.save(update_fields=['participant2', 'status', 'ended_at'])
     return redirect('community:anonymous_chat')
 
 
 @login_required
 @require_POST
 def end_anon_chat(request, session_code):
-    """End private session. Securely wipes messages if requested for total privacy."""
+    """End private session and always wipe all messages for zero-trace privacy."""
     session = AnonymousChatSession.objects.filter(session_code=session_code).first()
     if session and (request.user == session.participant1 or request.user == session.participant2):
-        # Optional purge for zero trace privacy
-        purge = request.POST.get('purge') == '1' or request.GET.get('purge') == '1'
-        if purge:
-            session.messages.all().delete()
+        session.messages.all().delete()
         session.status = 'ended'
         session.ended_at = timezone.now()
-        session.save()
+        session.save(update_fields=['status', 'ended_at'])
     return redirect('community:anonymous_chat')
 
 
 @login_required
 @require_POST
+@never_cache
 def send_anon_message_api(request, session_code):
     """Send message in private anonymous room with participant validation."""
     session = get_object_or_404(AnonymousChatSession, session_code=session_code)
@@ -566,6 +729,7 @@ def send_anon_message_api(request, session_code):
 
 
 @login_required
+@never_cache
 def poll_anon_messages_api(request, session_code):
     """Private message polling: guarantees no user identity leaks & returns issue topic."""
     try:
@@ -576,6 +740,16 @@ def poll_anon_messages_api(request, session_code):
     # Privacy verification: only participants are permitted to poll
     if request.user != session.participant1 and request.user != session.participant2:
         return JsonResponse({'status': 'error', 'message': 'Access denied'}, status=403)
+
+    if session.status == 'ended':
+        return JsonResponse({
+            'status': 'ok',
+            'messages': [],
+            'session_status': 'ended',
+            'has_peer': False,
+            'topic': '',
+            'last_id': 0,
+        })
 
     since_id = request.GET.get('since', 0)
     try:

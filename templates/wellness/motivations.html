@@ -1,8 +1,8 @@
 {% extends "base_dashboard.html" %}
 
-{% block title %}365 Daily Motivations - Zenalyze{% endblock %}
-{% block page_title %}Daily Motivations{% endblock %}
-{% block page_subtitle %}A unique inspiration for every day of the year{% endblock %}
+{% block title %}Motivations - Zenalyze{% endblock %}
+{% block topbar_title %}Motivations{% endblock %}
+{% block topbar_subtitle %}Daily motivations, affirmations, and inspirational quotes for your journey{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -10,8 +10,8 @@
         background: linear-gradient(135deg, rgba(102, 126, 234, 0.12), rgba(118, 75, 162, 0.12));
         border: 1px solid var(--border-color);
         border-radius: 20px;
-        padding: 2rem 2.5rem;
-        margin-bottom: 2rem;
+        padding: 2rem 2.25rem;
+        margin-bottom: 1.75rem;
         position: relative;
         overflow: hidden;
     }
@@ -19,39 +19,26 @@
         content: '✨';
         position: absolute;
         right: 2rem;
-        bottom: 1rem;
-        font-size: 5rem;
+        bottom: 0.75rem;
+        font-size: 4.5rem;
         opacity: 0.15;
         pointer-events: none;
     }
     .hero-banner h1 {
-        font-size: 1.8rem;
+        font-size: 1.75rem;
         font-weight: 700;
-        margin-bottom: 0.5rem;
+        margin-bottom: 0.45rem;
         color: var(--text-primary);
         display: flex;
         align-items: center;
-        gap: 0.75rem;
-    }
-    .counter-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5rem;
-        background: var(--card-bg);
-        border: 1px solid var(--border-color);
-        padding: 0.4rem 0.9rem;
-        border-radius: 50px;
-        font-size: 0.85rem;
-        font-weight: 600;
-        color: #667eea;
-        margin-top: 1rem;
+        gap: 0.65rem;
     }
     .daily-card {
         background: var(--card-bg);
         border: 1px solid var(--border-color);
         border-radius: 20px;
-        padding: 2.5rem 2rem;
-        margin-bottom: 2rem;
+        padding: 2.25rem 2rem;
+        margin-bottom: 1.75rem;
         text-align: center;
         box-shadow: 0 10px 30px rgba(0,0,0,0.03);
         position: relative;
@@ -60,9 +47,9 @@
         position: absolute;
         top: 1.25rem;
         right: 1.25rem;
-        background: rgba(239, 68, 68, 0.1);
-        color: #ef4444;
-        border: 1px solid rgba(239, 68, 68, 0.2);
+        background: rgba(245, 158, 11, 0.12);
+        color: #d97706;
+        border: 1px solid rgba(245, 158, 11, 0.25);
         padding: 0.35rem 0.85rem;
         border-radius: 50px;
         font-size: 0.75rem;
@@ -81,16 +68,16 @@
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.05em;
-        margin-bottom: 1.5rem;
+        margin-bottom: 1.25rem;
     }
     .quote-text {
         font-family: 'Playfair Display', Georgia, serif;
-        font-size: 1.6rem;
+        font-size: 1.55rem;
         line-height: 1.6;
         font-style: italic;
         color: var(--text-primary);
         max-width: 800px;
-        margin: 0 auto 2rem auto;
+        margin: 0 auto 1.75rem auto;
     }
     .btn-complete {
         background: linear-gradient(135deg, #10b981, #059669);
@@ -138,7 +125,7 @@
         text-align: center;
     }
     .stat-item-value {
-        font-size: 1.75rem;
+        font-size: 1.65rem;
         font-weight: 700;
         color: #667eea;
         margin-bottom: 0.25rem;
@@ -150,16 +137,125 @@
         font-weight: 600;
         letter-spacing: 0.05em;
     }
+
+    /* Integrated Quotes Library */
+    .section-heading {
+        font-size: 1.2rem;
+        font-weight: 700;
+        color: var(--text-primary);
+        margin-bottom: 1rem;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .daily-quote-feature {
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 20px;
+        padding: 2rem;
+        text-align: center;
+        margin-bottom: 1.5rem;
+        position: relative;
+    }
+    .quote-display-text {
+        font-family: 'Playfair Display', Georgia, serif;
+        font-size: 1.35rem;
+        line-height: 1.6;
+        font-style: italic;
+        color: var(--text-primary);
+        max-width: 780px;
+        margin: 0 auto 0.9rem auto;
+    }
+    .quote-author {
+        font-size: 0.98rem;
+        font-weight: 600;
+        color: #667eea;
+    }
+    .category-filter-bar {
+        display: flex;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+        margin-bottom: 1.5rem;
+    }
+    .filter-btn {
+        padding: 0.4rem 0.95rem;
+        border-radius: 50px;
+        border: 1px solid var(--border-color);
+        background: var(--card-bg);
+        color: var(--text-secondary);
+        font-size: 0.84rem;
+        font-weight: 500;
+        text-decoration: none;
+        transition: all 0.2s ease;
+    }
+    .filter-btn:hover, .filter-btn.active {
+        background: #667eea;
+        color: white;
+        border-color: #667eea;
+    }
+    .quotes-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: 1.25rem;
+        margin-bottom: 2rem;
+    }
+    .quote-card {
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 18px;
+        padding: 1.5rem;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        box-shadow: 0 5px 20px rgba(0,0,0,0.02);
+        transition: transform 0.25s, box-shadow 0.25s;
+    }
+    .quote-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 12px 26px rgba(0,0,0,0.06);
+    }
+    .quote-card-text {
+        font-family: 'Playfair Display', Georgia, serif;
+        font-size: 1.05rem;
+        line-height: 1.6;
+        color: var(--text-primary);
+        margin-bottom: 1rem;
+        font-style: italic;
+    }
+    .quote-card-author {
+        font-size: 0.86rem;
+        font-weight: 600;
+        color: var(--text-secondary);
+    }
+    .quote-action-icon {
+        background: transparent;
+        border: none;
+        color: var(--text-secondary);
+        font-size: 1.05rem;
+        padding: 0.35rem;
+        border-radius: 8px;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+    .quote-action-icon:hover {
+        color: #667eea;
+        background: var(--hover-bg);
+    }
+    .quote-action-icon.favorited {
+        color: #ef4444;
+    }
+
     .history-card {
         background: var(--card-bg);
         border: 1px solid var(--border-color);
         border-radius: 20px;
         padding: 1.75rem;
+        margin-top: 2rem;
     }
     .history-card .card-title {
-        font-size: 1.1rem;
+        font-size: 1.05rem;
         font-weight: 700;
-        margin-bottom: 1.25rem;
+        margin-bottom: 1.15rem;
         display: flex;
         align-items: center;
         gap: 0.5rem;
@@ -169,7 +265,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 0.85rem 0;
+        padding: 0.8rem 0;
         border-bottom: 1px solid var(--border-color);
         gap: 1rem;
     }
@@ -205,18 +301,15 @@
 
 {% block content %}
 <div class="hero-banner">
-    <h1><i class="bi bi-stars text-warning"></i> 365 Days of Motivation</h1>
-    <p class="text-secondary mb-0">A hand-picked affirmation, mindful reflection, or wellness tip for each day of your journey.</p>
-    <div class="counter-badge">
-        <i class="bi bi-calendar-check"></i> Day {{ shown_count|default:1 }} of 365
-    </div>
+    <h1><i class="bi bi-stars text-warning"></i> Motivations &amp; Quotes</h1>
+    <p class="text-secondary mb-0">Your daily motivation, mindful affirmations, and inspiring quotes in one calm space.</p>
 </div>
 
 {% if request.GET.done %}
 <div class="alert alert-success d-flex align-items-center mb-4" style="border-radius: 16px;">
     <i class="bi bi-check-circle-fill fs-4 me-3"></i>
     <div>
-        <strong>Awesome job!</strong> You've reflected on today's motivation and earned your streak points.
+        <strong>Well done!</strong> You've reflected on today's motivation.
     </div>
 </div>
 {% endif %}
@@ -231,7 +324,7 @@
 
     <div class="type-badge" style="background: rgba(102, 126, 234, 0.1); color: #667eea;">
         <i class="bi bi-lightning-charge-fill"></i>
-        {{ today_motivation.motivation_type|default:"Affirmation" }} of the Day
+        Today's {{ today_motivation.motivation_type|default:"Motivation"|title }}
     </div>
 
     <div class="quote-text">
@@ -240,8 +333,8 @@
 
     {% if today_motivation.is_completed %}
     <div>
-        <button class="btn-done"><i class="bi bi-check-circle-fill"></i> Completed for Today</button>
-        <div class="text-secondary small mt-3">Come back tomorrow for your next daily affirmation!</div>
+        <button class="btn-done"><i class="bi bi-check-circle-fill"></i> Reflected Today</button>
+        <div class="text-secondary small mt-3">Check back tomorrow for a fresh daily motivation!</div>
     </div>
     {% else %}
     <form method="POST" action="{% url 'wellness:complete_motivation' today_motivation.id %}">
@@ -257,21 +350,110 @@
 <div class="stats-row">
     <div class="stat-item">
         <div class="stat-item-value">{{ total_shown|default:0 }}</div>
-        <div class="stat-item-label">Days Viewed</div>
+        <div class="stat-item-label">Motivations Viewed</div>
     </div>
     <div class="stat-item">
         <div class="stat-item-value">{{ completed_count|default:0 }}</div>
-        <div class="stat-item-label">Completed</div>
+        <div class="stat-item-label">Reflected</div>
     </div>
     <div class="stat-item">
         <div class="stat-item-value">{{ streak|default:0 }} 🔥</div>
-        <div class="stat-item-label">Current Streak</div>
+        <div class="stat-item-label">Mood Streak</div>
     </div>
     <div class="stat-item">
-        <div class="stat-item-value">{{ remaining_count|default:365 }}</div>
-        <div class="stat-item-label">Days Left</div>
+        <div class="stat-item-value">{{ favorite_quotes_count|default:0 }}</div>
+        <div class="stat-item-label">Favorite Quotes</div>
     </div>
 </div>
+
+<!-- Combined Inspirational Quotes Section -->
+<div class="section-heading">
+    <i class="bi bi-quote text-primary fs-4"></i>
+    <span>Inspirational Quotes Library</span>
+</div>
+
+{% if featured_quote %}
+<div class="daily-quote-feature">
+    <span class="badge bg-primary bg-opacity-10 text-primary px-3 py-2 mb-3" style="border-radius: 50px;">
+        <i class="bi bi-star-fill me-1"></i> Featured Quote
+    </span>
+    <div class="quote-display-text">"{{ featured_quote.quote_text }}"</div>
+    <div class="quote-author">— {{ featured_quote.author }}</div>
+</div>
+{% endif %}
+
+<div class="category-filter-bar">
+    <a href="{% url 'wellness:motivations' %}" class="filter-btn {% if not current_category or current_category == 'all' %}{% if not is_favorite_filter %}active{% endif %}{% endif %}">
+        All Quotes ({{ total_quotes_count|default:0 }})
+    </a>
+    <a href="{% url 'wellness:motivations' %}?favorite=true" class="filter-btn {% if is_favorite_filter %}active{% endif %}">
+        <i class="bi bi-heart-fill text-danger me-1"></i> My Favorites ({{ favorite_quotes_count|default:0 }})
+    </a>
+    {% for cat in categories %}
+    <a href="{% url 'wellness:motivations' %}?category={{ cat|urlencode }}" class="filter-btn {% if current_category == cat %}active{% endif %}">
+        {{ cat }}
+    </a>
+    {% endfor %}
+</div>
+
+<div class="quotes-grid">
+    {% for quote in page_obj %}
+    <div class="quote-card">
+        <div>
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <span class="badge bg-secondary bg-opacity-10 text-secondary" style="border-radius: 6px; font-size: 0.72rem;">
+                    {{ quote.category }}
+                </span>
+                <div class="d-flex gap-1">
+                    <button type="button" class="quote-action-icon" onclick="copyQuoteText('{{ quote.quote_text|escapejs }} - {{ quote.author|escapejs }}', this)" title="Copy quote">
+                        <i class="bi bi-clipboard"></i>
+                    </button>
+                    <button type="button" class="quote-action-icon {% if quote.id in user_fav_ids %}favorited{% endif %}" onclick="toggleFavoriteQuote({{ quote.id }}, this)" title="Add to favorites">
+                        <i class="bi bi-heart-fill"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="quote-card-text">"{{ quote.quote_text }}"</div>
+        </div>
+        <div class="quote-card-author pt-3 border-top" style="border-color: var(--border-color) !important;">
+            — {{ quote.author }}
+        </div>
+    </div>
+    {% empty %}
+    <div class="col-12 text-center py-5 text-secondary">
+        <i class="bi bi-quote fs-1 mb-2 d-block text-muted"></i>
+        <h5>No quotes found in this filter</h5>
+    </div>
+    {% endfor %}
+</div>
+
+{% if page_obj.has_other_pages %}
+<div class="d-flex justify-content-center mb-4">
+    <nav>
+        <ul class="pagination">
+            {% if page_obj.has_previous %}
+            <li class="page-item">
+                <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if current_category %}&category={{ current_category|urlencode }}{% endif %}{% if is_favorite_filter %}&favorite=true{% endif %}">
+                    &laquo; Previous
+                </a>
+            </li>
+            {% endif %}
+
+            <li class="page-item active">
+                <span class="page-link">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            </li>
+
+            {% if page_obj.has_next %}
+            <li class="page-item">
+                <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if current_category %}&category={{ current_category|urlencode }}{% endif %}{% if is_favorite_filter %}&favorite=true{% endif %}">
+                    Next &raquo;
+                </a>
+            </li>
+            {% endif %}
+        </ul>
+    </nav>
+</div>
+{% endif %}
 
 <div class="history-card">
     <div class="card-title">
@@ -279,12 +461,12 @@
     </div>
     {% for item in history %}
     <div class="history-item">
-        <span class="text-secondary small" style="min-width: 75px;">{{ item.created_at|date:"M d, Y" }}</span>
+        <span class="text-secondary small" style="min-width: 85px;">{{ item.created_at|date:"M d, Y" }}</span>
         <span class="flex-grow-1 text-truncate pe-3">"{{ item.text }}"</span>
         {% if item.is_completed %}
-        <span class="badge-done"><i class="bi bi-check"></i> Completed</span>
+        <span class="badge-done"><i class="bi bi-check"></i> Reflected</span>
         {% else %}
-        <span class="badge-pending">Read</span>
+        <span class="badge-pending">Viewed</span>
         {% endif %}
     </div>
     {% empty %}
@@ -293,4 +475,36 @@
     </div>
     {% endfor %}
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    function copyQuoteText(text, btn) {
+        navigator.clipboard.writeText(text).then(() => {
+            const icon = btn.querySelector('i');
+            icon.className = 'bi bi-check-lg text-success';
+            setTimeout(() => { icon.className = 'bi bi-clipboard'; }, 1800);
+        });
+    }
+
+    function toggleFavoriteQuote(quoteId, btn) {
+        fetch(`/quotes/favorite/${quoteId}/`, {
+            method: 'POST',
+            headers: {
+                'X-CSRFToken': '{{ csrf_token }}',
+                'Content-Type': 'application/json'
+            }
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.status === 'ok') {
+                if (data.is_favorite) {
+                    btn.classList.add('favorited');
+                } else {
+                    btn.classList.remove('favorited');
+                }
+            }
+        });
+    }
+</script>
 {% endblock %}

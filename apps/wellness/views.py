@@ -13,47 +13,181 @@ from .models import (
     MoodEntry, JournalEntry, Exercise, UserExerciseSession,
     DailyMotivation, FinancialEntry, RelationshipEntry, WellnessGoal
 )
-from apps.quotes.models import Quote
+from django.core.paginator import Paginator
+from apps.quotes.models import Quote, QuoteUserInteraction
 from apps.community.models import CommunityPost
+from apps.accounts.models import User, UserActivityLog
+
+
+def _get_or_create_today_motivation(user):
+    """Return today's DailyMotivation for the user, creating one if needed."""
+    today = timezone.localdate()
+    latest = DailyMotivation.objects.filter(user=user).order_by('-created_at').first()
+    if latest and timezone.localtime(latest.created_at).date() == today:
+        return latest
+
+    pool_mot = DailyMotivation.objects.filter(user=None).order_by('?').first()
+    if pool_mot:
+        return DailyMotivation.objects.create(
+            user=user,
+            text=pool_mot.text,
+            motivation_type=pool_mot.motivation_type,
+        )
+
+    fallback_quote = Quote.objects.filter(is_active=True).order_by('?').first()
+    if fallback_quote:
+        return DailyMotivation.objects.create(
+            user=user,
+            text=f"{fallback_quote.quote_text} — {fallback_quote.author}",
+            motivation_type='affirmation',
+        )
+
+    return DailyMotivation.objects.create(
+        user=user,
+        text="Take one gentle breath at a time. Small steady steps create lasting calm.",
+        motivation_type='affirmation',
+    )
+
+
+def _clamp_int(raw_value, default, min_val, max_val):
+    try:
+        val = int(raw_value)
+    except (TypeError, ValueError):
+        return default
+    return max(min_val, min(max_val, val))
+
+
+def _sync_mood_streak(user):
+    """Compute consecutive daily mood check-in streak and persist it on User."""
+    timestamps = MoodEntry.objects.filter(user=user).values_list('created_at', flat=True)
+    logged_dates = {timezone.localtime(dt).date() for dt in timestamps}
+    today = timezone.localdate()
+
+    streak = 0
+    if today in logged_dates:
+        cursor = today
+    elif (today - timedelta(days=1)) in logged_dates:
+        cursor = today - timedelta(days=1)
+    else:
+        cursor = None
+
+    while cursor is not None and cursor in logged_dates:
+        streak += 1
+        cursor -= timedelta(days=1)
+
+    if user.streak_days != streak:
+        user.streak_days = streak
+        user.save(update_fields=['streak_days'])
+
+    week_days = []
+    for offset in range(6, -1, -1):
+        d = today - timedelta(days=offset)
+        week_days.append({
+            'label': d.strftime('%a'),
+            'day_num': d.strftime('%d'),
+            'logged': d in logged_dates,
+            'is_today': d == today,
+        })
+
+    return streak, (today in logged_dates), week_days
+
+
+def _build_user_activities(user, limit=40):
+    """Build unified activity stream across moods, journals, practices, and relationships."""
+    items = []
+    for m in MoodEntry.objects.filter(user=user)[:limit]:
+        items.append({
+            'type': 'mood',
+            'title': f"Mood Check-in: {m.mood_score}/10 • {m.primary_emotion or 'Check-in'}",
+            'description': (
+                f"Stress {m.stress_level}/10 • Energy {m.energy_level}/10"
+                + (f" — {m.journal_entry[:120]}" if m.journal_entry else "")
+            ),
+            'created_at': m.created_at,
+            'mood_entry': m,
+        })
+    for j in JournalEntry.objects.filter(user=user)[:limit]:
+        items.append({
+            'type': 'journal',
+            'title': f"Journal: {j.title or 'Reflection'}",
+            'description': (j.content[:140] + '...') if len(j.content) > 140 else j.content,
+            'created_at': j.created_at,
+        })
+    for s in UserExerciseSession.objects.filter(user=user).select_related('exercise')[:limit]:
+        items.append({
+            'type': 'exercise',
+            'title': f"Practice: {s.exercise.title}",
+            'description': f"{s.duration_minutes} min • {'Completed' if s.completed else 'In progress'}",
+            'created_at': s.created_at,
+        })
+    for r in RelationshipEntry.objects.filter(user=user)[:limit]:
+        items.append({
+            'type': 'relationship',
+            'title': f"Relationship: {r.person_name} ({r.get_relationship_type_display()})",
+            'description': f"Quality {r.interaction_quality}/10 • {r.get_emotional_energy_display()}",
+            'created_at': r.created_at,
+        })
+    items.sort(key=lambda item: item['created_at'], reverse=True)
+    return items[:limit]
+
 
 @login_required
 def dashboard_view(request):
     user = request.user
-    today = timezone.now().date()
-    
+    today = timezone.localdate()
+    now_local = timezone.localtime()
+    hour = now_local.hour
+    if hour < 12:
+        greeting, greeting_icon = 'Morning', '☀️'
+    elif hour < 17:
+        greeting, greeting_icon = 'Afternoon', '🌤️'
+    else:
+        greeting, greeting_icon = 'Evening', '🌙'
+
+    streak, logged_today, _ = _sync_mood_streak(user)
+
     # Mood trend for past 7 days
     seven_days_ago = today - timedelta(days=6)
     recent_moods = MoodEntry.objects.filter(
         user=user, created_at__date__gte=seven_days_ago
     ).order_by('created_at')
-    
-    # Build chart data
+
+    day_scores = {}
+    for m in recent_moods:
+        d = timezone.localtime(m.created_at).date()
+        day_scores.setdefault(d, []).append(m.mood_score)
+
+    weekly_mood = []
     date_map = {}
     for i in range(7):
         d = seven_days_ago + timedelta(days=i)
-        date_map[d.strftime('%a')] = None
-        
-    for m in recent_moods:
-        day_str = m.created_at.strftime('%a')
-        date_map[day_str] = m.mood_score
-        
+        scores_for_day = day_scores.get(d, [])
+        avg_day = round(sum(scores_for_day) / len(scores_for_day), 1) if scores_for_day else 5
+        date_map[d.strftime('%a')] = avg_day if scores_for_day else None
+        weekly_mood.append({
+            'day_name': d.strftime('%a'),
+            'avg_mood': avg_day,
+        })
+
     chart_labels = list(date_map.keys())
     chart_values = [v if v is not None else 5 for v in date_map.values()]
-    
+
     # Stats
     all_moods = MoodEntry.objects.filter(user=user)
     total_moods = all_moods.count()
-    
+    today_mood = next(
+        (m for m in all_moods[:10] if timezone.localtime(m.created_at).date() == today),
+        None,
+    )
+
     # Average mood
     avg_mood = 0.0
     if total_moods > 0:
         scores = [m.mood_score for m in all_moods[:30]]
         avg_mood = round(sum(scores) / len(scores), 1)
-        
-    # Journal entries count
+
+    # Journal & Exercise counts
     journal_count = JournalEntry.objects.filter(user=user).count()
-    
-    # Exercise sessions count
     exercise_count = UserExerciseSession.objects.filter(user=user).count()
     continue_session = UserExerciseSession.objects.filter(
         user=user,
@@ -62,56 +196,67 @@ def dashboard_view(request):
         exercise__status='published',
         exercise__is_active=True,
     ).select_related('exercise').order_by('-started_at').first()
-    
+
     # Recent activities
     recent_entries = all_moods[:5]
     latest_journals = JournalEntry.objects.filter(user=user)[:3]
-    
-    # Daily quote
+    recent_activities = _build_user_activities(user, limit=6)
+
+    # Active users on Zenalyze
+    active_users = max(
+        1,
+        User.objects.filter(
+            is_active=True,
+            last_active__gte=timezone.now() - timedelta(minutes=10),
+        ).count(),
+    )
+
+    # Daily quote & today's motivation
     daily_quote = Quote.objects.filter(is_active=True).order_by('?').first()
-    
-    # Today's motivation
-    daily_motivation = DailyMotivation.objects.filter(user=user, created_at__date=today).first()
-    if not daily_motivation:
-        pool_mot = DailyMotivation.objects.filter(user=None).order_by('?').first()
-        if pool_mot:
-            daily_motivation = DailyMotivation.objects.create(
-                user=user,
-                text=pool_mot.text,
-                motivation_type=pool_mot.motivation_type
-            )
-            
+    daily_motivation = _get_or_create_today_motivation(user)
+
     context = {
+        'active_nav': 'dashboard',
+        'greeting': greeting,
+        'greeting_icon': greeting_icon,
+        'greeting_name': user.registered_first_name,
         'chart_labels': json.dumps(chart_labels),
         'chart_values': json.dumps(chart_values),
+        'weekly_mood': weekly_mood,
+        'today_mood': today_mood,
+        'wellness_score': user.wellness_score,
+        'active_users': active_users,
         'total_moods': total_moods,
         'avg_mood': avg_mood,
         'journal_count': journal_count,
         'exercise_count': exercise_count,
         'continue_session': continue_session,
-        'streak': user.streak_days,
+        'streak': streak,
+        'logged_today': logged_today,
         'recent_entries': recent_entries,
+        'recent_activities': recent_activities,
         'latest_journals': latest_journals,
         'daily_quote': daily_quote,
         'daily_motivation': daily_motivation,
     }
     return render(request, 'wellness/dashboard.html', context)
 
+
 @login_required
 def mood_log_view(request):
     user = request.user
-    
+
     if request.method == 'POST':
-        mood_score = int(request.POST.get('mood_score', 5))
+        mood_score = _clamp_int(request.POST.get('mood_score'), 5, 1, 10)
         primary_emotion = request.POST.get('primary_emotion', '').strip()
         secondary_emotion = request.POST.get('secondary_emotion', '').strip()
-        stress_level = int(request.POST.get('stress_level', 5))
-        energy_level = int(request.POST.get('energy_level', 5))
-        sleep_quality = int(request.POST.get('sleep_quality', 3))
+        stress_level = _clamp_int(request.POST.get('stress_level'), 5, 1, 10)
+        energy_level = _clamp_int(request.POST.get('energy_level'), 5, 1, 10)
+        sleep_quality = _clamp_int(request.POST.get('sleep_quality'), 3, 1, 5)
         triggers_factors = request.POST.get('triggers_factors', '').strip()
         gratitude = request.POST.get('gratitude', '').strip()
         journal_entry = request.POST.get('journal_entry', '').strip()
-        
+
         MoodEntry.objects.create(
             user=user,
             mood_score=mood_score,
@@ -124,16 +269,63 @@ def mood_log_view(request):
             gratitude=gratitude,
             journal_entry=journal_entry,
         )
-        
-        # Increment streak
-        user.streak_days += 1
-        user.save(update_fields=['streak_days'])
-        
-        messages.success(request, "Mood entry saved! Your wellness journey continues.")
-        return redirect('wellness:dashboard')
-        
-    recent_moods = MoodEntry.objects.filter(user=user)[:5]
-    return render(request, 'wellness/mood_log.html', {'recent_moods': recent_moods})
+
+        streak, _logged_today, _week = _sync_mood_streak(user)
+        UserActivityLog.objects.create(
+            user=user,
+            action='mood_log',
+            details=f"Logged mood {mood_score}/10 ({primary_emotion or 'Check-in'}) • {streak}-day streak",
+            ip_address=request.META.get('REMOTE_ADDR'),
+            user_agent=request.META.get('HTTP_USER_AGENT', '')[:500],
+        )
+
+        messages.success(
+            request,
+            f"Mood entry saved! Current daily streak: {streak} day{'s' if streak != 1 else ''}.",
+        )
+        return redirect('wellness:mood_log')
+
+    streak, logged_today, week_days = _sync_mood_streak(user)
+    recent_moods = MoodEntry.objects.filter(user=user)[:10]
+    return render(request, 'wellness/mood_log.html', {
+        'active_nav': 'mood_log',
+        'recent_moods': recent_moods,
+        'recent_entries': recent_moods,
+        'streak': streak,
+        'logged_today': logged_today,
+        'week_days': week_days,
+    })
+
+
+@login_required
+@require_POST
+def edit_mood_view(request, entry_id):
+    entry = get_object_or_404(MoodEntry, id=entry_id, user=request.user)
+    entry.mood_score = _clamp_int(request.POST.get('mood_score'), entry.mood_score, 1, 10)
+    entry.primary_emotion = request.POST.get('primary_emotion', '').strip()
+    entry.secondary_emotion = request.POST.get('secondary_emotion', '').strip()
+    entry.stress_level = _clamp_int(request.POST.get('stress_level'), entry.stress_level, 1, 10)
+    entry.energy_level = _clamp_int(request.POST.get('energy_level'), entry.energy_level, 1, 10)
+    entry.sleep_quality = _clamp_int(request.POST.get('sleep_quality'), entry.sleep_quality, 1, 5)
+    entry.triggers_factors = request.POST.get('triggers_factors', '').strip()
+    entry.gratitude = request.POST.get('gratitude', '').strip()
+    entry.journal_entry = request.POST.get('journal_entry', '').strip()
+    entry.save()
+
+    streak, _, _ = _sync_mood_streak(request.user)
+    UserActivityLog.objects.create(
+        user=request.user,
+        action='mood_edit',
+        details=f"Updated mood #{entry.id} to {entry.mood_score}/10 ({entry.primary_emotion or 'Check-in'}) • {streak}-day streak",
+        ip_address=request.META.get('REMOTE_ADDR'),
+        user_agent=request.META.get('HTTP_USER_AGENT', '')[:500],
+    )
+    messages.success(request, "Mood entry updated!")
+
+    next_url = request.POST.get('next', '').strip()
+    if next_url in {reverse('wellness:history'), reverse('wellness:mood_log'), reverse('wellness:dashboard')}:
+        return redirect(next_url)
+    return redirect('wellness:mood_log')
 
 @login_required
 def journal_view(request):
@@ -358,15 +550,23 @@ def analytics_view(request):
 def history_view(request):
     user = request.user
     mood_entries = MoodEntry.objects.filter(user=user)
-    
+
     # Filter by emotion or score
     emotion_filter = request.GET.get('emotion')
     if emotion_filter:
         mood_entries = mood_entries.filter(primary_emotion__icontains=emotion_filter)
-        
+
+    streak, logged_today, week_days = _sync_mood_streak(user)
+    activities = _build_user_activities(user, limit=50)
+
     return render(request, 'wellness/history.html', {
+        'active_nav': 'history',
         'entries': mood_entries[:50],
         'total_count': mood_entries.count(),
+        'activities': activities,
+        'streak': streak,
+        'logged_today': logged_today,
+        'week_days': week_days,
     })
 
 @login_required
@@ -651,18 +851,24 @@ def delete_financial_entry(request, entry_id):
 @login_required
 def relationships_view(request):
     user = request.user
-    
+    allowed_types = {'family', 'friend', 'partner', 'colleague', 'other'}
+    allowed_energies = {'energizing', 'neutral', 'draining'}
+
     if request.method == 'POST':
         person_name = request.POST.get('person_name', '').strip()
-        relationship_type = request.POST.get('relationship_type', 'friend')
-        interaction_quality = int(request.POST.get('interaction_quality', 5))
-        emotional_energy = request.POST.get('emotional_energy', 'neutral')
+        relationship_type = request.POST.get('relationship_type', 'friend').strip()
+        if relationship_type not in allowed_types:
+            relationship_type = 'other'
+        interaction_quality = _clamp_int(request.POST.get('interaction_quality'), 5, 1, 10)
+        emotional_energy = request.POST.get('emotional_energy', 'neutral').strip()
+        if emotional_energy not in allowed_energies:
+            emotional_energy = 'neutral'
         notes = request.POST.get('notes', '').strip()
-        
+
         if person_name:
             RelationshipEntry.objects.create(
                 user=user,
-                person_name=person_name,
+                person_name=person_name[:100],
                 relationship_type=relationship_type,
                 interaction_quality=interaction_quality,
                 emotional_energy=emotional_energy,
@@ -670,44 +876,96 @@ def relationships_view(request):
             )
             messages.success(request, "Relationship energy log saved.")
             return redirect('wellness:relationships')
-            
+        messages.error(request, "Please enter the person's name.")
+
     entries = RelationshipEntry.objects.filter(user=user)
     energizing_count = entries.filter(emotional_energy='energizing').count()
+    neutral_count = entries.filter(emotional_energy='neutral').count()
     draining_count = entries.filter(emotional_energy='draining').count()
-    
+
     return render(request, 'wellness/relationships.html', {
+        'active_nav': 'relationships',
         'entries': entries[:30],
         'energizing_count': energizing_count,
+        'neutral_count': neutral_count,
         'draining_count': draining_count,
     })
+
+
+@login_required
+@require_POST
+def edit_relationship_view(request, entry_id):
+    entry = get_object_or_404(RelationshipEntry, id=entry_id, user=request.user)
+    allowed_types = {'family', 'friend', 'partner', 'colleague', 'other'}
+    allowed_energies = {'energizing', 'neutral', 'draining'}
+
+    person_name = request.POST.get('person_name', '').strip()
+    if not person_name:
+        messages.error(request, "Person's name cannot be empty.")
+        return redirect('wellness:relationships')
+
+    relationship_type = request.POST.get('relationship_type', entry.relationship_type).strip()
+    if relationship_type not in allowed_types:
+        relationship_type = entry.relationship_type
+    emotional_energy = request.POST.get('emotional_energy', entry.emotional_energy).strip()
+    if emotional_energy not in allowed_energies:
+        emotional_energy = entry.emotional_energy
+
+    entry.person_name = person_name[:100]
+    entry.relationship_type = relationship_type
+    entry.interaction_quality = _clamp_int(request.POST.get('interaction_quality'), entry.interaction_quality, 1, 10)
+    entry.emotional_energy = emotional_energy
+    entry.notes = request.POST.get('notes', '').strip()
+    entry.save()
+
+    messages.success(request, "Relationship details updated.")
+    return redirect('wellness:relationships')
 
 @login_required
 def motivations_view(request):
     user = request.user
-    today = timezone.now().date()
-    
-    today_motivation = DailyMotivation.objects.filter(user=user, created_at__date=today).first()
-    if not today_motivation:
-        pool_item = DailyMotivation.objects.filter(user=None).order_by('?').first()
-        if pool_item:
-            today_motivation = DailyMotivation.objects.create(
-                user=user,
-                text=pool_item.text,
-                motivation_type=pool_item.motivation_type
-            )
-            
+    today_motivation = _get_or_create_today_motivation(user)
+
     history = DailyMotivation.objects.filter(user=user).order_by('-created_at')[:30]
     total_shown = DailyMotivation.objects.filter(user=user).count()
     completed_count = DailyMotivation.objects.filter(user=user, is_completed=True).count()
-    remaining_count = max(0, 365 - total_shown)
-    
+    streak, _, _ = _sync_mood_streak(user)
+
+    # Integrated Inspirational Quotes library
+    category = request.GET.get('category')
+    fav_only = request.GET.get('favorite') == 'true'
+
+    quotes_qs = Quote.objects.filter(is_active=True)
+    if category and category != 'all':
+        quotes_qs = quotes_qs.filter(category=category)
+
+    user_fav_ids = list(
+        QuoteUserInteraction.objects.filter(user=user, is_favorite=True).values_list('quote_id', flat=True)
+    )
+    if fav_only:
+        quotes_qs = quotes_qs.filter(id__in=user_fav_ids)
+
+    categories = Quote.objects.filter(is_active=True).values_list('category', flat=True).distinct().order_by('category')
+    featured_quote = Quote.objects.filter(is_active=True, is_featured=True).first() or Quote.objects.filter(is_active=True).first()
+
+    paginator = Paginator(quotes_qs, 18)
+    page_obj = paginator.get_page(request.GET.get('page', 1))
+
     return render(request, 'wellness/motivations.html', {
+        'active_nav': 'motivations',
         'today_motivation': today_motivation,
         'history': history,
-        'streak': user.streak_days,
+        'streak': streak,
         'total_shown': total_shown,
         'completed_count': completed_count,
-        'remaining_count': remaining_count,
+        'page_obj': page_obj,
+        'categories': categories,
+        'current_category': category,
+        'is_favorite_filter': fav_only,
+        'user_fav_ids': user_fav_ids,
+        'featured_quote': featured_quote,
+        'total_quotes_count': Quote.objects.filter(is_active=True).count(),
+        'favorite_quotes_count': len(user_fav_ids),
     })
 
 @login_required
@@ -716,11 +974,9 @@ def complete_motivation_view(request, motivation_id):
     mot.is_completed = True
     mot.completed_at = timezone.now()
     mot.save(update_fields=['is_completed', 'completed_at'])
-    
-    # Increment streak
-    request.user.streak_days += 1
-    request.user.save(update_fields=['streak_days'])
-    
+
+    _sync_mood_streak(request.user)
+
     return redirect('/motivations/?done=1')
 
 @login_required

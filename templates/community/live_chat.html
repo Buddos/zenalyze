@@ -20,8 +20,12 @@
             height: auto;
             min-height: auto;
         }
+        .chat-window {
+            height: 68vh;
+            min-height: 420px;
+        }
         .chat-sidebar {
-            display: none;
+            display: flex;
         }
     }
 
@@ -371,7 +375,26 @@
 {% endblock %}
 
 {% block content %}
-<div class="chat-layout">
+{% if is_chat_blacklisted %}
+<div class="card p-5 rounded-4 border border-danger border-opacity-25 text-center mx-auto my-4" style="max-width: 620px; background: var(--card-bg);">
+    <div class="rounded-circle d-inline-flex align-items-center justify-content-center bg-danger bg-opacity-10 text-danger mx-auto mb-3" style="width: 72px; height: 72px; font-size: 2rem;">
+        <i class="bi bi-shield-x"></i>
+    </div>
+    <h4 class="fw-bold text-danger mb-2">Removed from Community Chat</h4>
+    <p class="text-secondary mb-3">
+        Your access to Community Chat has been revoked and your account has been blacklisted by our safety engine.
+    </p>
+    {% if blacklist_entry.reason %}
+    <div class="alert alert-danger small text-start rounded-3 mb-4">
+        <strong>Reason:</strong> {{ blacklist_entry.reason }}
+    </div>
+    {% endif %}
+    <a href="{% url 'wellness:dashboard' %}" class="btn btn-outline-secondary rounded-pill px-4">
+        Return to Dashboard
+    </a>
+</div>
+{% else %}
+<div class="chat-layout" id="liveChatLayout">
     <!-- Main Chat Room Column -->
     <div class="chat-window">
         <!-- Room Header -->
@@ -494,28 +517,27 @@
                     {{ active_user_count|default:1 }} online
                 </span>
             </div>
-            <div class="d-flex flex-column gap-1" id="activeUsersList">
+            <div class="d-flex flex-column gap-1" id="activeUsersList" style="max-height: 320px; overflow-y: auto;">
+                {% for u in online_users %}
                 <div class="active-user-item">
-                    <div class="user-avatar-sm">
-                        {{ request.user.username|slice:":1"|upper }}
+                    <div class="user-avatar-sm" style="overflow: visible;">
+                        {% if u.avatar_url %}
+                        <img src="{{ u.avatar_url }}" alt="{{ u.username }}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">
+                        {% else %}
+                        {{ u.avatar_initial }}
+                        {% endif %}
                         <span class="online-dot"></span>
                     </div>
-                    <div class="small fw-semibold text-primary text-truncate">
-                        {{ request.user.username }} <span class="text-secondary fw-normal">(You)</span>
+                    <div class="small text-truncate">
+                        <span class="fw-semibold {% if u.is_self %}text-primary{% else %}text-secondary{% endif %}">
+                            @{{ u.username }}
+                        </span>
+                        {% if u.display_name and u.display_name|lower != u.username|lower %}
+                        <span class="text-muted" style="font-size: 0.72rem;">• {{ u.display_name }}</span>
+                        {% endif %}
+                        {% if u.is_self %}<span class="text-muted fw-normal">(You)</span>{% endif %}
                     </div>
                 </div>
-                {% for u in recent_active_users %}
-                {% if u.1 != request.user.id %}
-                <div class="active-user-item">
-                    <div class="user-avatar-sm">
-                        {{ u.0|slice:":1"|upper }}
-                        <span class="online-dot"></span>
-                    </div>
-                    <div class="small fw-semibold text-secondary text-truncate">
-                        {{ u.0 }}
-                    </div>
-                </div>
-                {% endif %}
                 {% endfor %}
             </div>
         </div>
@@ -545,9 +567,11 @@
         </div>
     </div>
 </div>
+{% endif %}
 {% endblock %}
 
 {% block extra_js %}
+{% if not is_chat_blacklisted %}
 <script>
     // State management
     const currentUsername = "{{ request.user.username }}";
@@ -724,8 +748,12 @@
             },
             body: JSON.stringify({ message: text })
         })
-        .then(r => r.json())
-        .then(data => {
+        .then(async r => {
+            const data = await r.json();
+            if (r.status === 403 && data && (data.status === 'blacklisted' || data.kicked)) {
+                handleKickedFromChat(data.reason || data.message, data.duration_label);
+                return;
+            }
             if (data.status === 'ok' && data.message) {
                 chatInput.value = '';
                 chatInput.style.height = 'auto';
@@ -745,12 +773,40 @@
         });
     }
 
+    function handleKickedFromChat(reason, durationLabel) {
+        isPolling = false;
+        if (pollInterval) clearInterval(pollInterval);
+        const layout = document.getElementById('liveChatLayout');
+        if (layout) {
+            const durationText = durationLabel ? `<div><strong>Duration:</strong> ${escapeHtml(durationLabel)}</div>` : '';
+            layout.outerHTML = `
+                <div class="card p-5 rounded-4 border border-danger border-opacity-25 text-center mx-auto my-4" style="max-width: 620px; background: var(--card-bg);">
+                    <div class="rounded-circle d-inline-flex align-items-center justify-content-center bg-danger bg-opacity-10 text-danger mx-auto mb-3" style="width: 72px; height: 72px; font-size: 2rem;">
+                        <i class="bi bi-shield-x"></i>
+                    </div>
+                    <h4 class="fw-bold text-danger mb-2">Platform Access Suspended</h4>
+                    <p class="text-secondary mb-3">Our safety engine detected hate speech, harassment, or abusive language. You have been suspended from Zenalyze.</p>
+                    <div class="alert alert-danger small text-start rounded-3 mb-4"><strong>Reason:</strong> ${escapeHtml(reason || 'Safety policy violation')}${durationText}</div>
+                    <a href="{% url 'accounts:suspended' %}" class="btn btn-danger rounded-pill px-4">View Suspension Status</a>
+                </div>
+            `;
+        }
+        setTimeout(() => { window.location.assign("{% url 'accounts:suspended' %}"); }, 1500);
+    }
+
     // Polling function for real-time messages
     function pollNewMessages() {
         if (!isPolling) return;
 
         fetch(`{% url 'community:chat_messages' %}?since=${lastMessageId}`)
-        .then(r => {
+        .then(async r => {
+            if (r.status === 403) {
+                const data = await r.json().catch(() => ({}));
+                if (data.status === 'blacklisted' || data.kicked) {
+                    handleKickedFromChat(data.reason || data.message);
+                    return null;
+                }
+            }
             if (!r.ok) throw new Error('Poll failed');
             return r.json();
         })
@@ -786,23 +842,56 @@
         });
     }
 
-    // Poll online users count
+    function escapeHtml(text) {
+        const d = document.createElement('div');
+        d.textContent = text == null ? '' : String(text);
+        return d.innerHTML;
+    }
+
+    // Poll online users count and list
     function pollOnlineUsers() {
-        fetch("{% url 'community:online_users' %}")
+        fetch("{% url 'community:online_users' %}", { cache: 'no-store' })
         .then(r => r.json())
         .then(data => {
             if (data.status === 'ok') {
-                const count = Math.max(1, data.count || 1);
+                const users = data.online_users || [];
+                const count = Math.max(1, data.count || users.length || 1);
                 const badge = document.getElementById('activeBadge');
                 if (badge) badge.textContent = `${count} online`;
+
+                const listEl = document.getElementById('activeUsersList');
+                if (listEl && users.length > 0) {
+                    listEl.innerHTML = users.map(u => {
+                        const avatarHtml = u.avatar_url
+                            ? `<img src="${escapeHtml(u.avatar_url)}" alt="${escapeHtml(u.username)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`
+                            : escapeHtml(u.avatar_initial || (u.username || '?').charAt(0).toUpperCase());
+                        const extraName = (u.display_name && u.display_name.toLowerCase() !== (u.username || '').toLowerCase())
+                            ? ` <span class="text-muted" style="font-size: 0.72rem;">• ${escapeHtml(u.display_name)}</span>`
+                            : '';
+                        const selfTag = u.is_self ? ' <span class="text-muted fw-normal">(You)</span>' : '';
+                        const nameCls = u.is_self ? 'text-primary' : 'text-secondary';
+                        return `
+                            <div class="active-user-item">
+                                <div class="user-avatar-sm" style="overflow: visible;">
+                                    ${avatarHtml}
+                                    <span class="online-dot"></span>
+                                </div>
+                                <div class="small text-truncate">
+                                    <span class="fw-semibold ${nameCls}">@${escapeHtml(u.username)}</span>${extraName}${selfTag}
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+                }
             }
         })
         .catch(() => {});
     }
 
     // Start intervals
+    pollOnlineUsers();
     pollInterval = setInterval(pollNewMessages, 2500);
-    setInterval(pollOnlineUsers, 15000);
+    setInterval(pollOnlineUsers, 10000);
 
     // Pause polling when tab is hidden to conserve resources, resume instantly on focus
     document.addEventListener('visibilitychange', () => {
@@ -815,4 +904,5 @@
         }
     });
 </script>
+{% endif %}
 {% endblock %}

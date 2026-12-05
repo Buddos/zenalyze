@@ -15,6 +15,9 @@ class User(AbstractUser):
     display_name = models.CharField(max_length=100, blank=True, null=True)
     avatar_url = models.CharField(max_length=500, blank=True, null=True)
     avatar = models.ImageField(upload_to='avatars/', blank=True, null=True)
+    avatar_data = models.BinaryField(blank=True, null=True)
+    avatar_content_type = models.CharField(max_length=50, blank=True, null=True)
+    avatar_updated_at = models.DateTimeField(blank=True, null=True)
     streak_days = models.IntegerField(default=0)
     wellness_score = models.IntegerField(default=50)
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='user')
@@ -32,17 +35,30 @@ class User(AbstractUser):
     @property
     def avatar_display_url(self):
         if self.avatar_url:
-            if self.avatar_url.startswith(('https://', 'http://')):
+            if self.avatar_url.startswith(('https://', 'http://', '/profile/avatar/')):
                 return self.avatar_url
             if not getattr(settings, 'IS_VERCEL', False):
                 if self.avatar_url.startswith('/'):
                     return self.avatar_url
                 return f'/{self.avatar_url}'
+        if self.avatar_data:
+            ts = int(self.avatar_updated_at.timestamp()) if self.avatar_updated_at else 0
+            return f'/profile/avatar/{self.pk}/?v={ts}'
         if getattr(settings, 'IS_VERCEL', False):
             return None
         if self.avatar and hasattr(self.avatar, 'url'):
             return self.avatar.url
         return None
+
+    @property
+    def registered_first_name(self):
+        if self.first_name and self.first_name.strip():
+            return self.first_name.strip()
+        if self.full_name and self.full_name.strip():
+            return self.full_name.strip().split()[0]
+        if self.display_name and self.display_name.strip():
+            return self.display_name.strip().split()[0]
+        return self.username
 
     @property
     def display_title(self):

@@ -92,6 +92,7 @@ class AccountRegistrationTests(TestCase):
                     response = self.client.get(reverse(route_name))
 
                 self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.get('Cross-Origin-Opener-Policy'), 'same-origin-allow-popups')
                 self.assertContains(response, auth_label)
                 self.assertNotContains(response, 'firebase')
                 self.assertContains(response, 'https://accounts.google.com/gsi/client')
@@ -276,3 +277,46 @@ class ProfileAvatarUploadTests(TestCase):
         self.user.avatar_url = 'https://supabase.example.test/storage/v1/object/public/avatars/user/photo.jpg'
 
         self.assertEqual(self.user.avatar_display_url, self.user.avatar_url)
+
+    @override_settings(IS_VERCEL=False)
+    def test_database_avatar_upload_and_replacement(self):
+        first_upload = self.make_png_upload()
+        response = self.client.post(reverse('accounts:profile'), self.profile_payload(first_upload))
+        self.assertRedirects(response, reverse('accounts:profile'))
+
+        self.user.refresh_from_db()
+        self.assertIsNotNone(self.user.avatar_data)
+        self.assertEqual(self.user.avatar_content_type, 'image/png')
+        self.assertIn(f'/profile/avatar/{self.user.pk}/', self.user.avatar_url)
+        first_data = bytes(self.user.avatar_data)
+
+        avatar_resp = self.client.get(reverse('accounts:profile_avatar', args=[self.user.pk]))
+        self.assertEqual(avatar_resp.status_code, 200)
+        self.assertEqual(avatar_resp['Content-Type'], 'image/png')
+        self.assertEqual(avatar_resp.content, first_data)
+
+        # Replace existing profile photo with a JPEG image
+        jpeg_bytes = BytesIO()
+        Image.new('RGB', (6, 6), color='purple').save(jpeg_bytes, format='JPEG')
+        second_upload = SimpleUploadedFile('new_photo.jpg', jpeg_bytes.getvalue(), content_type='image/jpeg')
+        self.client.post(reverse('accounts:profile'), self.profile_payload(second_upload))
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.avatar_content_type, 'image/jpeg')
+        self.assertNotEqual(bytes(self.user.avatar_data), first_data)
+
+        replaced_resp = self.client.get(reverse('accounts:profile_avatar', args=[self.user.pk]))
+        self.assertEqual(replaced_resp.status_code, 200)
+        self.assertEqual(replaced_resp['Content-Type'], 'image/jpeg')
+        self.assertEqual(replaced_resp.content, bytes(self.user.avatar_data))
+
+        # Remove profile photo
+        self.client.post(reverse('accounts:profile'), {
+            'full_name': 'Avatar Test User',
+            'display_name': 'Avatar Test',
+            'email': self.user.email,
+            'remove_avatar': '1',
+        })
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.avatar_data)
+        self.assertIsNone(self.user.avatar_display_url)

@@ -286,10 +286,16 @@
     @media (max-width: 992px) {
         .embedded-chat-container {
             grid-template-columns: 1fr;
-            height: 600px;
+            height: auto;
+        }
+        .embedded-chat-main {
+            height: 520px;
         }
         .embedded-chat-sidebar {
-            display: none;
+            display: block;
+            border-left: none;
+            border-top: 1px solid var(--border-color);
+            max-height: 220px;
         }
     }
 
@@ -622,7 +628,19 @@
 
 <!-- ================= SECTION 2: EMBEDDED COMMUNITY CHAT TAB ================= -->
 <div id="sectionChat" class="{% if active_tab != 'chat' %}d-none{% endif %}">
-    <div class="embedded-chat-container">
+    {% if is_chat_blacklisted %}
+    <div class="card p-5 rounded-4 border border-danger border-opacity-25 text-center mx-auto my-3" style="max-width: 620px; background: var(--card-bg);">
+        <div class="rounded-circle d-inline-flex align-items-center justify-content-center bg-danger bg-opacity-10 text-danger mx-auto mb-3" style="width: 68px; height: 68px; font-size: 1.85rem;">
+            <i class="bi bi-shield-x"></i>
+        </div>
+        <h5 class="fw-bold text-danger mb-2">Removed from Community Chat</h5>
+        <p class="text-secondary small mb-3">Your access to Community Chat has been revoked and your account is blacklisted for violating our safety policy.</p>
+        {% if blacklist_entry.reason %}
+        <div class="alert alert-danger small text-start rounded-3 mb-0"><strong>Reason:</strong> {{ blacklist_entry.reason }}</div>
+        {% endif %}
+    </div>
+    {% else %}
+    <div class="embedded-chat-container" id="embeddedChatContainer">
         <!-- Main Chat Area -->
         <div class="embedded-chat-main">
             <!-- Header -->
@@ -710,29 +728,33 @@
         <!-- Embedded Chat Sidebar (Online Peers) -->
         <div class="embedded-chat-sidebar">
             <div class="d-flex justify-content-between align-items-center mb-3">
-                <h6 class="fw-bold mb-0 text-primary small">Active Members</h6>
-                <span class="badge bg-success bg-opacity-10 text-success small">{{ active_user_count|default:1 }} online</span>
+                <h6 class="fw-bold mb-0 text-primary small">Online on Zenalyze</h6>
+                <span class="badge bg-success bg-opacity-10 text-success small" id="embeddedActiveBadge">{{ active_user_count|default:1 }} online</span>
             </div>
-            <div class="d-flex flex-column gap-2">
+            <div class="d-flex flex-column gap-2" id="embeddedActiveUsersList">
+                {% for u in online_users %}
                 <div class="d-flex align-items-center gap-2 small">
-                    <div class="hub-msg-avatar" style="width: 26px; height: 26px; font-size: 0.7rem;">
-                        {{ request.user.username|slice:":1"|upper }}
+                    <div class="hub-msg-avatar position-relative" style="width: 28px; height: 28px; font-size: 0.7rem; overflow: visible;">
+                        {% if u.avatar_url %}
+                        <img src="{{ u.avatar_url }}" alt="{{ u.username }}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">
+                        {% else %}
+                        {{ u.avatar_initial }}
+                        {% endif %}
+                        <span style="position:absolute;bottom:0;right:0;width:8px;height:8px;border-radius:50%;background:#10b981;border:1.5px solid var(--card-bg);"></span>
                     </div>
-                    <span class="fw-semibold text-primary text-truncate">{{ request.user.display_title|default:request.user.username }} (You)</span>
-                </div>
-                {% for u in recent_active_users %}
-                {% if u.1 != request.user.id %}
-                <div class="d-flex align-items-center gap-2 small text-secondary">
-                    <div class="hub-msg-avatar" style="width: 26px; height: 26px; font-size: 0.7rem; background: #64748b;">
-                        {{ u.0|slice:":1"|upper }}
+                    <div class="text-truncate">
+                        <span class="fw-semibold {% if u.is_self %}text-primary{% else %}text-secondary{% endif %}">@{{ u.username }}</span>
+                        {% if u.display_name and u.display_name|lower != u.username|lower %}
+                        <span class="text-muted" style="font-size: 0.72rem;">• {{ u.display_name }}</span>
+                        {% endif %}
+                        {% if u.is_self %}<span class="text-muted">(You)</span>{% endif %}
                     </div>
-                    <span class="text-truncate">{{ u.0 }}</span>
                 </div>
-                {% endif %}
                 {% endfor %}
             </div>
         </div>
     </div>
+    {% endif %}
 </div>
 
 <!-- New Post Modal -->
@@ -989,8 +1011,12 @@
             },
             body: JSON.stringify({ message: text })
         })
-        .then(r => r.json())
-        .then(data => {
+        .then(async r => {
+            const data = await r.json();
+            if (r.status === 403 && data && (data.status === 'blacklisted' || data.kicked)) {
+                handleEmbeddedKicked(data.reason || data.message, data.duration_label);
+                return;
+            }
             if (data.status === 'ok' && data.message) {
                 embeddedChatInput.value = '';
                 if (data.message.id > embeddedLastId) {
@@ -1007,10 +1033,33 @@
         });
     }
 
+    function handleEmbeddedKicked(reason, durationLabel) {
+        stopEmbeddedPolling();
+        const container = document.getElementById('embeddedChatContainer');
+        if (container) {
+            const durationText = durationLabel ? `<div><strong>Duration:</strong> ${escapeEmbeddedHtml(durationLabel)}</div>` : '';
+            container.outerHTML = `
+                <div class="card p-5 rounded-4 border border-danger border-opacity-25 text-center mx-auto my-3" style="max-width: 620px; background: var(--card-bg);">
+                    <div class="rounded-circle d-inline-flex align-items-center justify-content-center bg-danger bg-opacity-10 text-danger mx-auto mb-3" style="width: 68px; height: 68px; font-size: 1.85rem;">
+                        <i class="bi bi-shield-x"></i>
+                    </div>
+                    <h5 class="fw-bold text-danger mb-2">Platform Access Suspended</h5>
+                    <p class="text-secondary small mb-3">Our safety engine detected hate speech, harassment, or abusive language. You have been suspended from Zenalyze.</p>
+                    <div class="alert alert-danger small text-start rounded-3 mb-0"><strong>Reason:</strong> ${escapeEmbeddedHtml(reason || 'Safety policy violation')}${durationText}</div>
+                </div>
+            `;
+        }
+        setTimeout(() => { window.location.assign("{% url 'accounts:suspended' %}"); }, 1500);
+    }
+
     function pollEmbeddedMessages() {
         fetch(`{% url 'community:chat_messages' %}?since=${embeddedLastId}`)
-        .then(r => r.json())
-        .then(data => {
+        .then(async r => {
+            const data = await r.json();
+            if (r.status === 403 && data && (data.status === 'blacklisted' || data.kicked)) {
+                handleEmbeddedKicked(data.reason || data.message, data.duration_label);
+                return;
+            }
             if (data.status === 'ok' && data.messages && data.messages.length > 0) {
                 let hasOthers = false;
                 data.messages.forEach(m => {
@@ -1024,9 +1073,59 @@
         .catch(() => {});
     }
 
+    function escapeEmbeddedHtml(text) {
+        const d = document.createElement('div');
+        d.textContent = text == null ? '' : String(text);
+        return d.innerHTML;
+    }
+
+    function pollEmbeddedOnlineUsers() {
+        fetch("{% url 'community:online_users' %}", { cache: 'no-store' })
+        .then(r => r.json())
+        .then(data => {
+            if (data.status === 'ok') {
+                const users = data.online_users || [];
+                const count = Math.max(1, data.count || users.length || 1);
+                const badge = document.getElementById('embeddedActiveBadge');
+                if (badge) badge.textContent = `${count} online`;
+
+                const listEl = document.getElementById('embeddedActiveUsersList');
+                if (listEl && users.length > 0) {
+                    listEl.innerHTML = users.map(u => {
+                        const avatarHtml = u.avatar_url
+                            ? `<img src="${escapeEmbeddedHtml(u.avatar_url)}" alt="${escapeEmbeddedHtml(u.username)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`
+                            : escapeEmbeddedHtml(u.avatar_initial || (u.username || '?').charAt(0).toUpperCase());
+                        const extraName = (u.display_name && u.display_name.toLowerCase() !== (u.username || '').toLowerCase())
+                            ? ` <span class="text-muted" style="font-size: 0.72rem;">• ${escapeEmbeddedHtml(u.display_name)}</span>`
+                            : '';
+                        const selfTag = u.is_self ? ' <span class="text-muted">(You)</span>' : '';
+                        const nameCls = u.is_self ? 'text-primary' : 'text-secondary';
+                        return `
+                            <div class="d-flex align-items-center gap-2 small">
+                                <div class="hub-msg-avatar position-relative" style="width: 28px; height: 28px; font-size: 0.7rem; overflow: visible;">
+                                    ${avatarHtml}
+                                    <span style="position:absolute;bottom:0;right:0;width:8px;height:8px;border-radius:50%;background:#10b981;border:1.5px solid var(--card-bg);"></span>
+                                </div>
+                                <div class="text-truncate">
+                                    <span class="fw-semibold ${nameCls}">@${escapeEmbeddedHtml(u.username)}</span>${extraName}${selfTag}
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+                }
+            }
+        })
+        .catch(() => {});
+    }
+
+    let embeddedOnlineInterval = null;
     function startEmbeddedPolling() {
         if (!embeddedPollInterval) {
             embeddedPollInterval = setInterval(pollEmbeddedMessages, 2500);
+        }
+        if (!embeddedOnlineInterval) {
+            pollEmbeddedOnlineUsers();
+            embeddedOnlineInterval = setInterval(pollEmbeddedOnlineUsers, 10000);
         }
     }
 
@@ -1034,6 +1133,10 @@
         if (embeddedPollInterval) {
             clearInterval(embeddedPollInterval);
             embeddedPollInterval = null;
+        }
+        if (embeddedOnlineInterval) {
+            clearInterval(embeddedOnlineInterval);
+            embeddedOnlineInterval = null;
         }
     }
 

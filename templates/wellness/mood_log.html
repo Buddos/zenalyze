@@ -86,6 +86,37 @@
 
 {% block dashboard_content %}
 <div class="container-fluid">
+    <!-- Daily Streak Banner -->
+    <div class="card p-3 p-md-4 rounded-4 border shadow-sm mb-4" style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(102, 126, 234, 0.12));">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+            <div class="d-flex align-items-center gap-3">
+                <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 52px; height: 52px; background: linear-gradient(135deg, #f59e0b, #ef4444); color: white; font-size: 1.5rem;">
+                    <i class="bi bi-fire"></i>
+                </div>
+                <div>
+                    <div class="fw-bold fs-5" style="color: var(--text-primary);">
+                        {{ streak|default:0 }} Day Mood Streak
+                    </div>
+                    <div class="small text-secondary">
+                        {% if logged_today %}
+                        <span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Today's check-in completed!</span>
+                        {% else %}
+                        Log your mood today to keep your daily streak going!
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                {% for day in week_days %}
+                <div class="text-center px-2 py-1 rounded-3 border {% if day.logged %}bg-success bg-opacity-10 border-success text-success{% elif day.is_today %}border-primary{% else %}text-muted{% endif %}" style="min-width: 44px; font-size: 0.72rem;">
+                    <div class="fw-bold">{{ day.label }}</div>
+                    <div>{% if day.logged %}✓{% else %}{{ day.day_num }}{% endif %}</div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
     <div class="row g-4">
         <!-- Logger Form -->
         <div class="col-lg-7">
@@ -202,10 +233,34 @@
                                 {% if entry.secondary_emotion %}<span class="badge bg-secondary bg-opacity-10 text-secondary ms-1">{{ entry.secondary_emotion }}</span>{% endif %}
                             </div>
                         </div>
-                        <span class="small text-muted">{{ entry.created_at|date:"M d, g:i A" }}</span>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="small text-muted">{{ entry.created_at|date:"M d, g:i A" }}</span>
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-primary rounded-pill px-2 py-0"
+                                    onclick="openEditMoodModal(this)"
+                                    data-id="{{ entry.id }}"
+                                    data-score="{{ entry.mood_score }}"
+                                    data-primary="{{ entry.primary_emotion|default:'' }}"
+                                    data-secondary="{{ entry.secondary_emotion|default:'' }}"
+                                    data-stress="{{ entry.stress_level }}"
+                                    data-energy="{{ entry.energy_level }}"
+                                    data-sleep="{{ entry.sleep_quality }}"
+                                    data-factors="{{ entry.triggers_factors|default:'' }}"
+                                    data-gratitude="{{ entry.gratitude|default:'' }}"
+                                    data-note="{{ entry.journal_entry|default:'' }}"
+                                    title="Edit saved mood">
+                                <i class="bi bi-pencil-square me-1"></i>Edit
+                            </button>
+                        </div>
+                    </div>
+                    <div class="small text-muted mb-1">
+                        Stress: {{ entry.stress_level }}/10 • Energy: {{ entry.energy_level }}/10
                     </div>
                     {% if entry.triggers_factors %}
                     <div class="small text-muted mb-1"><i class="bi bi-tags me-1"></i> {{ entry.triggers_factors }}</div>
+                    {% endif %}
+                    {% if entry.gratitude %}
+                    <div class="small text-success mb-1"><i class="bi bi-heart me-1"></i> {{ entry.gratitude }}</div>
                     {% endif %}
                     {% if entry.journal_entry %}
                     <div class="small text-secondary fst-italic mt-2 p-2 rounded bg-light bg-opacity-50">"{{ entry.journal_entry|truncatewords:20 }}"</div>
@@ -219,6 +274,75 @@
                 </div>
                 {% endif %}
             </div>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Saved Mood Modal -->
+<div class="modal fade" id="editMoodModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 p-3" style="background: var(--card-bg);">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold" style="color: var(--text-primary);">
+                    <i class="bi bi-pencil-square text-primary me-2"></i>Edit Saved Mood
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" id="editMoodForm" action="">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{% url 'wellness:mood_log' %}">
+                <div class="modal-body py-3">
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small d-flex justify-content-between">
+                            <span>Mood Score</span>
+                            <span class="text-primary fw-bold" id="editMoodScoreVal">5/10</span>
+                        </label>
+                        <input type="range" class="form-range" min="1" max="10" name="mood_score" id="editMoodScore" oninput="document.getElementById('editMoodScoreVal').innerText = this.value + '/10'">
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label fw-bold small">Primary Emotion</label>
+                            <input type="text" class="form-control rounded-3" name="primary_emotion" id="editPrimaryEmotion" placeholder="e.g. Happy, Calm">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label fw-bold small">Secondary Nuance</label>
+                            <input type="text" class="form-control rounded-3" name="secondary_emotion" id="editSecondaryEmotion">
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label fw-bold small d-flex justify-content-between">
+                                <span>Stress</span>
+                                <span id="editStressVal">5/10</span>
+                            </label>
+                            <input type="range" class="form-range" min="1" max="10" name="stress_level" id="editStressLevel" oninput="document.getElementById('editStressVal').innerText = this.value + '/10'">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label fw-bold small d-flex justify-content-between">
+                                <span>Energy</span>
+                                <span id="editEnergyVal">5/10</span>
+                            </label>
+                            <input type="range" class="form-range" min="1" max="10" name="energy_level" id="editEnergyLevel" oninput="document.getElementById('editEnergyVal').innerText = this.value + '/10'">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">Factors & Influences</label>
+                        <input type="text" class="form-control rounded-3" name="triggers_factors" id="editTriggersFactors" placeholder="e.g. Work, Sleep">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">Gratitude</label>
+                        <input type="text" class="form-control rounded-3" name="gratitude" id="editGratitude">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-bold small">Personal Note</label>
+                        <textarea class="form-control rounded-3" name="journal_entry" id="editJournalEntry" rows="3"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-4 btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-4 btn-sm fw-bold">Save Changes</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
@@ -262,6 +386,31 @@
             selectedFactors.push(name);
         }
         document.getElementById('factorsInput').value = selectedFactors.join(', ');
+    }
+
+    function openEditMoodModal(btn) {
+        const id = btn.getAttribute('data-id');
+        const form = document.getElementById('editMoodForm');
+        form.action = `/mood-log/${id}/edit/`;
+
+        const score = btn.getAttribute('data-score') || '5';
+        const stress = btn.getAttribute('data-stress') || '5';
+        const energy = btn.getAttribute('data-energy') || '5';
+
+        document.getElementById('editMoodScore').value = score;
+        document.getElementById('editMoodScoreVal').innerText = `${score}/10`;
+        document.getElementById('editPrimaryEmotion').value = btn.getAttribute('data-primary') || '';
+        document.getElementById('editSecondaryEmotion').value = btn.getAttribute('data-secondary') || '';
+        document.getElementById('editStressLevel').value = stress;
+        document.getElementById('editStressVal').innerText = `${stress}/10`;
+        document.getElementById('editEnergyLevel').value = energy;
+        document.getElementById('editEnergyVal').innerText = `${energy}/10`;
+        document.getElementById('editTriggersFactors').value = btn.getAttribute('data-factors') || '';
+        document.getElementById('editGratitude').value = btn.getAttribute('data-gratitude') || '';
+        document.getElementById('editJournalEntry').value = btn.getAttribute('data-note') || '';
+
+        const modalEl = document.getElementById('editMoodModal');
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
     }
 </script>
 {% endblock %}

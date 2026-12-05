@@ -1,39 +1,63 @@
 {% if google_client_id %}
 <div class="google-signin">
-    <div id="googleSignInButton"></div>
+    <div id="googleSignInButton"
+         data-client-id="{{ google_client_id }}"
+         data-button-text="{{ button_text }}"></div>
+    <div id="googleSignInStatus" class="text-center text-muted small mt-2" role="status" hidden>Signing you in with Google...</div>
     <div id="googleSignInError" class="alert alert-danger py-2 small mt-2" role="alert" hidden></div>
 </div>
 <script>
     function showGoogleSignInError(message) {
+        const statusElement = document.getElementById('googleSignInStatus');
         const errorElement = document.getElementById('googleSignInError');
-        errorElement.textContent = message;
-        errorElement.hidden = false;
+        if (statusElement) statusElement.hidden = true;
+        if (errorElement) {
+            errorElement.textContent = message;
+            errorElement.hidden = false;
+        }
     }
 
-    function handleGoogleCredential(response) {
+    function getGoogleAuthCsrfToken() {
         const csrfCookie = document.cookie
             .split('; ')
             .find((cookie) => cookie.startsWith('csrftoken='));
-        const csrfToken = csrfCookie ? decodeURIComponent(csrfCookie.split('=')[1]) : '';
+        if (csrfCookie) {
+            return decodeURIComponent(csrfCookie.split('=')[1]);
+        }
+        const csrfInput = document.querySelector('input[name="csrfmiddlewaretoken"]');
+        return csrfInput ? csrfInput.value : '';
+    }
+
+    function handleGoogleCredential(response) {
+        const statusElement = document.getElementById('googleSignInStatus');
+        const errorElement = document.getElementById('googleSignInError');
+        if (errorElement) errorElement.hidden = true;
+        if (statusElement) statusElement.hidden = false;
+
+        if (!response || !response.credential) {
+            showGoogleSignInError('Google did not return a sign-in credential. Please try again.');
+            return;
+        }
 
         fetch("{% url 'accounts:google_auth' %}", {
             method: 'POST',
             credentials: 'same-origin',
             headers: {
                 'Content-Type': 'application/json',
-                'X-CSRFToken': csrfToken
+                'X-CSRFToken': getGoogleAuthCsrfToken()
             },
             body: JSON.stringify({ credential: response.credential })
         })
             .then(async (result) => {
-                const data = await result.json();
-                if (!result.ok || data.status !== 'ok') {
-                    throw new Error(data.message || 'Google sign-in failed. Please try again.');
+                const contentType = result.headers.get('content-type') || '';
+                const data = contentType.includes('application/json') ? await result.json() : null;
+                if (!result.ok || !data || data.status !== 'ok') {
+                    throw new Error((data && data.message) || 'Google sign-in failed. Please refresh and try again.');
                 }
                 window.location.assign(data.redirect || '/dashboard/');
             })
             .catch((error) => {
-                showGoogleSignInError(error.message);
+                showGoogleSignInError(error.message || 'Google sign-in failed. Please try again.');
             });
     }
 
@@ -43,19 +67,25 @@
             return;
         }
         const button = document.getElementById('googleSignInButton');
+        if (!button) return;
+        const clientId = button.dataset.clientId;
+        const buttonText = button.dataset.buttonText || 'signin_with';
+        if (!clientId) return;
+
         window.google.accounts.id.initialize({
-            client_id: '{{ google_client_id|escapejs }}',
+            client_id: clientId,
             callback: handleGoogleCredential,
+            ux_mode: 'popup',
             auto_select: false
         });
         window.google.accounts.id.renderButton(button, {
             type: 'standard',
             theme: 'outline',
             size: 'large',
-            text: '{{ button_text|escapejs }}',
+            text: buttonText,
             shape: 'rectangular',
             logo_alignment: 'left',
-            width: Math.min(button.clientWidth, 400)
+            width: Math.max(240, Math.min(button.clientWidth || 340, 400))
         });
     }
 </script>

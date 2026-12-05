@@ -109,6 +109,7 @@
             font-weight: 500;
             gap: 0.75rem;
             transition: all 0.25s;
+            touch-action: manipulation;
         }
         .nav-link i { font-size: 1.15rem; width: 22px; flex-shrink: 0; }
         .nav-link span { flex: 1; }
@@ -386,15 +387,25 @@
 
     <script>
         function toggleSidebar() {
-            document.getElementById('sidebar').classList.toggle('show');
-            document.getElementById('sidebarOverlay').classList.toggle('show');
-            document.body.style.overflow = document.getElementById('sidebar').classList.contains('show') ? 'hidden' : '';
+            const sidebar = document.getElementById('sidebar');
+            const overlay = document.getElementById('sidebarOverlay');
+            if (!sidebar || !overlay) return;
+            sidebar.classList.toggle('show');
+            overlay.classList.toggle('show');
+            document.body.style.overflow = sidebar.classList.contains('show') ? 'hidden' : '';
         }
         function closeSidebar() {
-            document.getElementById('sidebar').classList.remove('show');
-            document.getElementById('sidebarOverlay').classList.remove('show');
+            const sidebar = document.getElementById('sidebar');
+            const overlay = document.getElementById('sidebarOverlay');
+            if (sidebar) sidebar.classList.remove('show');
+            if (overlay) overlay.classList.remove('show');
             document.body.style.overflow = '';
         }
+        window.toggleSidebar = toggleSidebar;
+        window.closeSidebar = closeSidebar;
+        window.addEventListener('pageshow', () => {
+            closeSidebar();
+        });
         window.addEventListener('resize', () => {
             if (window.innerWidth > 992) closeSidebar();
         });

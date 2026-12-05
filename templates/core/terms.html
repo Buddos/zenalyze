@@ -3,29 +3,272 @@
 
 {% block title %}Terms of Service - Zenalyze{% endblock %}
 
+{% block extra_css %}
+<style>
+    .legal-hero {
+        background: linear-gradient(135deg, rgba(93, 138, 168, 0.14), rgba(127, 182, 133, 0.14));
+        border-bottom: 1px solid rgba(93, 138, 168, 0.15);
+        padding: 56px 0 44px;
+    }
+    .legal-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: white;
+        color: var(--primary-color);
+        border: 1px solid rgba(93, 138, 168, 0.25);
+        padding: 6px 14px;
+        border-radius: 50px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        margin-bottom: 14px;
+        box-shadow: var(--shadow-sm);
+    }
+    .legal-toc {
+        position: sticky;
+        top: 96px;
+        background: white;
+        border-radius: 20px;
+        padding: 22px;
+        border: 1px solid rgba(93, 138, 168, 0.14);
+        box-shadow: var(--shadow-sm);
+    }
+    .legal-toc-link {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 12px;
+        border-radius: 10px;
+        color: var(--text-color);
+        text-decoration: none;
+        font-size: 0.88rem;
+        font-weight: 500;
+        transition: all 0.2s ease;
+        margin-bottom: 4px;
+    }
+    .legal-toc-link:hover {
+        background: rgba(93, 138, 168, 0.08);
+        color: var(--primary-color);
+    }
+    .legal-section-card {
+        background: white;
+        border-radius: 20px;
+        padding: 28px 30px;
+        border: 1px solid rgba(93, 138, 168, 0.14);
+        box-shadow: var(--shadow-sm);
+        margin-bottom: 22px;
+        scroll-margin-top: 96px;
+    }
+    .legal-section-header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 18px;
+        padding-bottom: 14px;
+        border-bottom: 1px solid #eef2f6;
+    }
+    .legal-num-badge {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+        color: white;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 0.95rem;
+        flex-shrink: 0;
+    }
+    .legal-sub {
+        margin-bottom: 14px;
+        color: #475569;
+        font-size: 0.95rem;
+        line-height: 1.72;
+    }
+    .legal-sub:last-child {
+        margin-bottom: 0;
+    }
+    .legal-sub strong {
+        color: var(--dark-bg);
+    }
+    .legal-disclaimer-box {
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        border-left: 4px solid #f59e0b;
+        border-radius: 14px;
+        padding: 18px 20px;
+        margin-bottom: 18px;
+        color: #78350f;
+        font-size: 0.92rem;
+    }
+    .conduct-list {
+        list-style: none;
+        padding: 0;
+        margin: 12px 0 16px;
+    }
+    .conduct-list li {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 10px 14px;
+        border-radius: 12px;
+        background: #f8fafc;
+        border: 1px solid #eef2f6;
+        margin-bottom: 8px;
+        font-size: 0.92rem;
+        color: #475569;
+    }
+    .conduct-list li i {
+        color: #ef4444;
+        margin-top: 2px;
+        flex-shrink: 0;
+    }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="container py-5">
-    <div class="row justify-content-center">
-        <div class="col-lg-9 bg-white p-4 p-md-5 rounded-4 border shadow-sm">
-            <h1 class="fw-bold mb-4">Terms of Service</h1>
-            <p class="text-muted small mb-4">Last Updated: September 2026</p>
-
-            <div class="alert alert-warning small">
-                <strong><i class="bi bi-exclamation-triangle me-1"></i> Medical Disclaimer:</strong> Zenalyze is a mental wellness and mindfulness platform designed to assist with personal self-regulation. Zenalyze is not a healthcare provider and does not provide clinical diagnosis, psychiatric therapy, or emergency medical services.
+<section class="legal-hero">
+    <div class="container">
+        <div class="row align-items-center justify-content-between g-3">
+            <div class="col-lg-8">
+                <div class="legal-pill">
+                    <i class="bi bi-file-earmark-text"></i> Effective Date: September 2026
+                </div>
+                <h1 class="fw-bold display-6 mb-2">Zenalyze Terms of Service</h1>
+                <p class="text-muted mb-0" style="max-width: 640px;">
+                    Please read these Terms carefully before using the Zenalyze Platform. They outline your rights, community responsibilities, and important wellness disclaimers.
+                </p>
             </div>
-
-            <h4 class="fw-bold mt-4 mb-3">1. Acceptance of Terms</h4>
-            <p class="text-muted small">By accessing or using the Zenalyze website, mobile services, or associated software, you agree to be bound by these Terms of Service. If you do not agree, please do not use our platform.</p>
-
-            <h4 class="fw-bold mt-4 mb-3">2. Platform Usage</h4>
-            <p class="text-muted small">You agree to use Zenalyze solely for lawful and respectful purposes. In community spaces and peer chat, harassing behavior, hate speech, abusive language, or breach of peer confidentiality will result in immediate termination of access.</p>
-
-            <h4 class="fw-bold mt-4 mb-3">3. User Accounts & Security</h4>
-            <p class="text-muted small">You are responsible for maintaining the confidentiality of your account password and for all activities occurring under your account.</p>
-
-            <h4 class="fw-bold mt-4 mb-3">4. Limitation of Liability</h4>
-            <p class="text-muted small">Zenalyze and its team are not liable for any direct, indirect, or consequential damages resulting from the use or inability to use the platform.</p>
+            <div class="col-lg-auto">
+                <a href="{% url 'core:privacy' %}" class="btn-outline-custom">
+                    <i class="bi bi-shield-check"></i> Read Privacy Policy
+                </a>
+            </div>
         </div>
     </div>
-</div>
+</section>
+
+<section class="py-5">
+    <div class="container">
+        <div class="row g-4">
+            <div class="col-lg-4 d-none d-lg-block">
+                <div class="legal-toc">
+                    <div class="text-uppercase small fw-bold text-muted mb-3" style="letter-spacing: 0.08em;">Contents</div>
+                    <a href="#acceptance" class="legal-toc-link"><span class="badge bg-primary bg-opacity-10 text-primary">1</span> Acceptance of Terms</a>
+                    <a href="#disclaimer" class="legal-toc-link"><span class="badge bg-primary bg-opacity-10 text-primary">2</span> Health &amp; Wellness Disclaimer</a>
+                    <a href="#conduct" class="legal-toc-link"><span class="badge bg-primary bg-opacity-10 text-primary">3</span> Platform Usage &amp; Conduct</a>
+                    <a href="#security" class="legal-toc-link"><span class="badge bg-primary bg-opacity-10 text-primary">4</span> User Accounts &amp; Security</a>
+                    <a href="#liability" class="legal-toc-link"><span class="badge bg-primary bg-opacity-10 text-primary">5</span> Limitation of Liability</a>
+                    <div class="mt-3 pt-3 border-top">
+                        <a href="{% url 'core:crisis_help' %}" class="small fw-semibold text-danger text-decoration-none d-flex align-items-center gap-2">
+                            <i class="bi bi-heart-pulse-fill"></i> Need immediate crisis help?
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-8">
+                <!-- 1. Acceptance of Terms -->
+                <div class="legal-section-card" id="acceptance">
+                    <div class="legal-section-header">
+                        <div class="legal-num-badge">1</div>
+                        <h3 class="h5 fw-bold mb-0">Acceptance of Terms</h3>
+                    </div>
+                    <p class="legal-sub">
+                        <strong>1.1. Binding Agreement.</strong> By accessing or using the Zenalyze website, mobile applications, software, or any services provided therein (collectively, the "Platform"), you acknowledge that you have read, understood, and agree to be bound by these Terms of Service (the "Terms"). If you do not agree to these Terms, you must immediately cease all use of the Platform.
+                    </p>
+                    <p class="legal-sub">
+                        <strong>1.2. Eligibility.</strong> By using Zenalyze, you represent and warrant that you are 18 years of age or older, or have the legal capacity to enter into this binding agreement.
+                    </p>
+                    <p class="legal-sub">
+                        <strong>1.3. Modifications.</strong> Zenalyze reserves the right, at its sole discretion, to modify or replace these Terms at any time. We will provide reasonable notice of any material changes by posting the updated Terms on the Platform or sending a notification to the email address associated with your account. Your continued use of the Platform after the effective date of the revised Terms constitutes your acceptance of the terms.
+                    </p>
+                </div>
+
+                <!-- 2. Important Health & Wellness Disclaimer -->
+                <div class="legal-section-card" id="disclaimer">
+                    <div class="legal-section-header">
+                        <div class="legal-num-badge">2</div>
+                        <h3 class="h5 fw-bold mb-0">Important Health &amp; Wellness Disclaimer</h3>
+                    </div>
+                    <div class="legal-disclaimer-box">
+                        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                        <strong>Not a Medical or Clinical Service:</strong> Zenalyze provides self-help and mindfulness tools only and is never a substitute for licensed medical or emergency care.
+                    </div>
+                    <p class="legal-sub">
+                        <strong>2.1. Not Healthcare.</strong> Zenalyze is a mental wellness and mindfulness platform designed to assist with personal self-regulation, stress management, and emotional reflection. Zenalyze is NOT a healthcare provider, mental health professional, or medical institution.
+                    </p>
+                    <p class="legal-sub">
+                        <strong>2.2. No Clinical Services.</strong> The Platform does not provide clinical diagnoses, psychiatric therapy, psychological counseling, medical treatment, or emergency medical services. Information, exercises, and content provided on the Platform are for informational and self-help purposes only and should not be considered a substitute for professional medical or mental health advice, diagnosis, or treatment.
+                    </p>
+                    <p class="legal-sub">
+                        <strong>2.3. Seeking Professional Help.</strong> You should always seek the advice of your physician or other qualified mental health provider with any questions you may have regarding a medical or mental health condition. Never disregard professional medical advice or delay in seeking it because of something you have read or experienced on the Zenalyze Platform.
+                    </p>
+                    <p class="legal-sub">
+                        <strong>2.4. Emergency Contact.</strong> If you are in immediate danger, experiencing a mental health crisis, or considering self-harm, please contact emergency services (such as 1199 / 999 in Kenya, 911 in the US, or your local equivalent) or a <a href="{% url 'core:crisis_help' %}" class="fw-semibold">crisis hotline</a> immediately.
+                    </p>
+                </div>
+
+                <!-- 3. Platform Usage & Acceptable Conduct -->
+                <div class="legal-section-card" id="conduct">
+                    <div class="legal-section-header">
+                        <div class="legal-num-badge">3</div>
+                        <h3 class="h5 fw-bold mb-0">Platform Usage &amp; Acceptable Conduct</h3>
+                    </div>
+                    <p class="legal-sub">
+                        <strong>3.1. Lawful Purposes.</strong> You agree to use Zenalyze solely for lawful, respectful, and non-commercial purposes, and in accordance with these Terms and all applicable local, state, national, and international laws and regulations.
+                    </p>
+                    <p class="legal-sub mb-2">
+                        <strong>3.2. Prohibited Conduct.</strong> You agree NOT to engage in any of the following activities while using the Platform, particularly in community spaces, forums, or peer chat features:
+                    </p>
+                    <ul class="conduct-list">
+                        <li><i class="bi bi-x-circle-fill"></i><span>Harassing, stalking, threatening, or abusing other users.</span></li>
+                        <li><i class="bi bi-x-circle-fill"></i><span>Posting hate speech, discriminatory language, or content that promotes violence.</span></li>
+                        <li><i class="bi bi-x-circle-fill"></i><span>Using abusive, profane, or offensive language.</span></li>
+                        <li><i class="bi bi-x-circle-fill"></i><span>Impersonating any person or entity, or falsely stating or otherwise misrepresenting your affiliation with a person or entity.</span></li>
+                        <li><i class="bi bi-x-circle-fill"></i><span>Breaching peer confidentiality by publicly sharing, copying, or redistributing private messages, identities, or personal information shared by other users in trusted community spaces.</span></li>
+                    </ul>
+                    <p class="legal-sub">
+                        <strong>3.3. Consequences of Violation.</strong> Violation of this Acceptable Conduct policy may result in the immediate, temporary, or permanent termination of your access to the Platform, at the sole discretion of Zenalyze, without prior notice or liability.
+                    </p>
+                </div>
+
+                <!-- 4. User Accounts & Security -->
+                <div class="legal-section-card" id="security">
+                    <div class="legal-section-header">
+                        <div class="legal-num-badge">4</div>
+                        <h3 class="h5 fw-bold mb-0">User Accounts &amp; Security</h3>
+                    </div>
+                    <p class="legal-sub">
+                        <strong>4.1. Account Responsibility.</strong> You are solely responsible for maintaining the confidentiality of your account login credentials (username and password) and for all activities that occur under your account.
+                    </p>
+                    <p class="legal-sub">
+                        <strong>4.2. Notification of Unauthorized Use.</strong> You agree to immediately notify Zenalyze of any unauthorized use of your account or any other breach of security of which you become aware.
+                    </p>
+                    <p class="legal-sub">
+                        <strong>4.3. Accuracy of Information.</strong> You agree to provide accurate, current, and complete information during the registration process and to update such information to keep it accurate, current, and complete. Failure to do so may constitute a breach of these Terms, which may result in immediate termination of your account.
+                    </p>
+                </div>
+
+                <!-- 5. Limitation of Liability -->
+                <div class="legal-section-card" id="liability">
+                    <div class="legal-section-header">
+                        <div class="legal-num-badge">5</div>
+                        <h3 class="h5 fw-bold mb-0">Limitation of Liability</h3>
+                    </div>
+                    <p class="legal-sub">
+                        <strong>5.1. As-Is Basis.</strong> The Platform is provided on an "AS IS" and "AS AVAILABLE" basis. Your use of the Platform is at your sole risk. Zenalyze makes no warranties, expressed or implied, that the Platform will meet your requirements or expectations, or that it will be uninterrupted, timely, secure, or error-free.
+                    </p>
+                    <p class="legal-sub">
+                        <strong>5.2. Waiver of Damages.</strong> To the fullest extent permitted by applicable law, Zenalyze, its affiliates, officers, employees, agents, partners, and licensors shall NOT be liable for any direct, indirect, incidental, special, consequential, or exemplary damages, including but not limited to, damages for loss of profits, goodwill, use, data, or other intangible losses (even if Zenalyze has been advised of the possibility of such damages), resulting from: (a) the use or the inability to use the Platform; (b) unauthorized access to or alteration of your transmissions or data; (c) statements or conduct of any third party on the Platform; or (d) any other matter relating to the Platform.
+                    </p>
+                    <p class="legal-sub">
+                        <strong>5.3. Total Liability.</strong> Notwithstanding anything to the contrary contained herein, Zenalyze's total liability to you for any cause of action regardless of the form of the action will at all times be limited to the amount paid, if any, by you to Zenalyze for the Platform service during the 12 months prior to the claim.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
 {% endblock %}

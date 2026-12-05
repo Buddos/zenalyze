@@ -1,6 +1,7 @@
 from django.db import models
 from django.conf import settings
 from django.core.validators import FileExtensionValidator
+from django.utils import timezone
 
 
 class MediaAsset(models.Model):
@@ -192,3 +193,69 @@ class AIChatMessage(models.Model):
 
     def __str__(self):
         return f"{self.role}: {self.message[:30]}"
+
+
+class ChatBlacklist(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='chat_blacklist',
+    )
+    category = models.CharField(max_length=50, default='hate_speech')
+    reason = models.CharField(max_length=255)
+    triggered_message = models.TextField(blank=True)
+    offense_count = models.PositiveIntegerField(default=1)
+    severity_score = models.PositiveIntegerField(default=50)
+    suspended_until = models.DateTimeField(null=True, blank=True)
+    is_permanent = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='reviewed_chat_blacklists',
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    admin_notes = models.TextField(blank=True)
+    blacklisted_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-blacklisted_at']
+
+    def is_currently_suspended(self):
+        if not self.is_active:
+            return False
+        if self.is_permanent:
+            return True
+        if self.suspended_until:
+            if timezone.now() < self.suspended_until:
+                return True
+            self.is_active = False
+            self.save(update_fields=['is_active'])
+            return False
+        return True
+
+    def remaining_duration_label(self):
+        if self.is_permanent or not self.suspended_until:
+            return 'Permanent (Admin Review Required)'
+        seconds = max(0, int((self.suspended_until - timezone.now()).total_seconds()))
+        if seconds == 0:
+            return 'Expired'
+        total_minutes = (seconds + 59) // 60
+        hours, minutes = divmod(total_minutes, 60)
+        if hours and minutes:
+            return f'{hours} hour{"s" if hours != 1 else ""} {minutes} minute{"s" if minutes != 1 else ""}'
+        if hours:
+            return f'{hours} hour{"s" if hours != 1 else ""}'
+        return f'{minutes} minute{"s" if minutes != 1 else ""}'
+
+    def __str__(self):
+        if not self.is_active:
+            state = 'Lifted'
+        elif self.is_permanent:
+            state = 'Permanent Block'
+        else:
+            state = f'Suspended ({self.remaining_duration_label()})'
+        return f"{self.user.username} ({state}: {self.category})"

@@ -15,6 +15,7 @@ class MoodEntry(models.Model):
     gratitude = models.TextField(blank=True)
     journal_entry = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ['-created_at']

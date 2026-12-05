@@ -53,7 +53,7 @@
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
                             <label class="form-label fw-bold small">Full Name</label>
-                            <input type="text" class="form-control rounded-3" name="full_name" value="{{ user.full_name }}" required>
+                            <input type="text" class="form-control rounded-3" name="full_name" value="{{ user.full_name }}" placeholder="Your full name">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-bold small">Display Name (Visible in Community)</label>
@@ -61,8 +61,8 @@
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-bold small">Username</label>
-                            <input type="text" class="form-control rounded-3" value="{{ user.username }}" disabled>
-                            <div class="form-text small">Username cannot be changed.</div>
+                            <input type="text" class="form-control rounded-3" value="@{{ user.username }}" disabled>
+                            <div class="form-text small">Change your Community Chat username in <a href="{% url 'accounts:settings' %}">Settings</a>.</div>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-bold small">Email Address</label>
@@ -71,10 +71,18 @@
                     </div>
 
                     <div class="mb-4">
-                        <label class="form-label fw-bold small">Profile Avatar Image</label>
+                        <label class="form-label fw-bold small">Profile Photo (Saved to Database)</label>
                         <input type="file" class="form-control rounded-3" id="profileAvatarInput" name="avatar" accept="image/png,image/jpeg,image/webp">
-                        <div class="form-text small">Photo preview updates immediately. PNG, JPG, or WEBP up to 2 MB.</div>
+                        <div class="form-text small">Uploading a new photo replaces your existing profile photo. PNG, JPG, or WEBP up to 2 MB.</div>
                         <div class="form-text small text-danger d-none" id="profileAvatarError" role="alert">Choose a PNG, JPG, or WEBP image under 2 MB.</div>
+                        {% if user.avatar_display_url %}
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" name="remove_avatar" value="1" id="removeAvatarCheck">
+                            <label class="form-check-label small text-danger" for="removeAvatarCheck">
+                                Remove current profile photo
+                            </label>
+                        </div>
+                        {% endif %}
                     </div>
 
                     <h6 class="fw-bold border-top pt-4 mb-3" style="color: var(--text-primary);"><i class="bi bi-shield-exclamation text-danger me-2"></i> Safety & Emergency Contact</h6>

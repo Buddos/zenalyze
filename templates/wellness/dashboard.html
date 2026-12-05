@@ -3,7 +3,7 @@
 
 {% block title %}Dashboard - Zenalyze{% endblock %}
 {% block topbar_title %}Wellness Overview{% endblock %}
-{% block topbar_subtitle %}Good {{ greeting }} {{ greeting_icon }}, {{ user.display_title }}!{% endblock %}
+{% block topbar_subtitle %}<span id="dashboardTopbarGreeting">Good {{ greeting }} {{ greeting_icon }}, {{ greeting_name }}!</span>{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -197,7 +197,7 @@
 {% block dashboard_content %}
 <!-- Welcome Hero Card -->
 <div class="welcome-card">
-    <h2 class="welcome-title">Good {{ greeting }} {{ greeting_icon }}, {{ user.display_title }}!</h2>
+    <h2 class="welcome-title" id="dashboardHeroGreeting">Good {{ greeting }} {{ greeting_icon }}, {{ greeting_name }}!</h2>
     <p class="welcome-text">Take a gentle moment to check in with yourself. How are you feeling right now?</p>
     <a href="{% url 'wellness:mood_log' %}" class="welcome-badge">
         <i class="bi bi-plus-circle-fill"></i> Log Your Mood <i class="bi bi-arrow-right-short"></i>
@@ -278,8 +278,28 @@
 
     <!-- Side Mini Cards -->
     <div class="side-cards">
-        <!-- Daily Quote Card -->
-        {% if daily_quote %}
+        <!-- Daily Motivation Card -->
+        {% if daily_motivation %}
+        <div class="quote-card-mini">
+            <i class="bi bi-sun"></i>
+            <div class="d-flex justify-content-between align-items-center mb-2 position-relative" style="z-index: 1;">
+                <span class="badge bg-white bg-opacity-25 text-white rounded-pill px-2 py-1" style="font-size: 0.7rem;">
+                    Today's Motivation
+                </span>
+                <a href="{% url 'wellness:motivations' %}" class="text-white text-decoration-none small fw-semibold" style="font-size: 0.75rem;">
+                    Explore →
+                </a>
+            </div>
+            <div class="quote-text-mini">"{{ daily_motivation.text }}"</div>
+            <div class="quote-author-mini">
+                {% if daily_motivation.is_completed %}
+                    ✓ Reflected today
+                {% else %}
+                    {{ daily_motivation.motivation_type|default:"Affirmation"|title }}
+                {% endif %}
+            </div>
+        </div>
+        {% elif daily_quote %}
         <div class="quote-card-mini">
             <i class="bi bi-quote"></i>
             <div class="quote-text-mini">"{{ daily_quote.quote_text }}"</div>
@@ -333,6 +353,33 @@
 
 {% block extra_js %}
 <script>
+    (function () {
+        const firstName = "{{ greeting_name|escapejs }}";
+
+        function syncSystemClockGreeting() {
+            const hour = new Date().getHours();
+            let greeting = 'Evening';
+            let icon = '🌙';
+            if (hour < 12) {
+                greeting = 'Morning';
+                icon = '☀️';
+            } else if (hour < 17) {
+                greeting = 'Afternoon';
+                icon = '🌤️';
+            }
+            const text = `Good ${greeting} ${icon}, ${firstName}!`;
+            const topbarEl = document.getElementById('dashboardTopbarGreeting');
+            const heroEl = document.getElementById('dashboardHeroGreeting');
+            if (topbarEl) topbarEl.textContent = text;
+            if (heroEl) heroEl.textContent = text;
+        }
+
+        syncSystemClockGreeting();
+        document.addEventListener('DOMContentLoaded', syncSystemClockGreeting);
+        document.addEventListener('zenalyze:page:loaded', syncSystemClockGreeting);
+        setInterval(syncSystemClockGreeting, 60000);
+    })();
+
     document.addEventListener('DOMContentLoaded', function() {
         const ctx = document.getElementById('moodChart')?.getContext('2d');
         if (ctx) {

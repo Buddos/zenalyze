@@ -281,12 +281,12 @@ class Command(BaseCommand):
         # 5. Seed Crisis Resources
         crisis_data = [
             {
-                'resource_name': 'Kenya Red Cross Toll-Free Helpline',
+                'resource_name': 'Kenya Red Cross Counseling Hotline',
                 'phone_number': '1199',
                 'sms_number': '20120',
-                'description': '24/7 free national emergency psychological support and medical dispatch in Kenya.',
-                'category': 'Emergency Services',
-                'hours': '24/7 Free',
+                'description': 'Toll-free, 24/7 on-call counseling, psychological support, and referrals.',
+                'category': 'Counseling Hotline',
+                'hours': '24/7 Toll-Free',
                 'priority': 100,
             },
             {
@@ -326,34 +326,24 @@ class Command(BaseCommand):
         # 6. Seed Team Members
         team_data = [
             {
-                'full_name': 'Boniface Mwongera',
-                'role': 'Founder & Lead Architect',
-                'bio': 'Passionate mental wellness technologist dedicated to democratizing accessible psychological tools and mindful software design.',
+                'full_name': 'Bonface Mwongera',
+                'role': 'Founder',
+                'bio': 'Founder of Zenalyze, dedicated to building calm, private, and accessible mental wellness tools for everyday emotional clarity.',
                 'initials': 'BM',
-                'linkedin': 'https://linkedin.com',
-                'twitter': 'https://twitter.com',
-                'github': 'https://github.com',
+                'linkedin': '',
+                'twitter': '',
+                'github': '',
                 'display_order': 1,
             },
             {
-                'name': 'Sarah Wanjiku',
-                'role': 'Head of Clinical Psychology',
-                'bio': 'Psychologist focusing on cognitive-behavioral wellness and evidence-based positive mental interventions.',
-                'initials': 'SW',
-                'linkedin': 'https://linkedin.com',
+                'full_name': 'James',
+                'role': 'Co-Founder',
+                'bio': 'Co-Founder guiding Zenalyze’s strategy, partnerships, and community-driven mission to make mental health support approachable for everyone.',
+                'initials': 'J',
+                'linkedin': '',
                 'twitter': '',
                 'github': '',
                 'display_order': 2,
-            },
-            {
-                'name': 'Kevin Omondi',
-                'role': 'Community & Peer Support Lead',
-                'bio': 'Advocate for mental health destigmatization, peer listening groups, and empathetic community moderation.',
-                'initials': 'KO',
-                'linkedin': 'https://linkedin.com',
-                'twitter': '',
-                'github': '',
-                'display_order': 3,
             },
         ]
         for tm in team_data:

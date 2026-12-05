@@ -310,9 +310,27 @@ def theme_context(request):
         'text_light': '#7F8C8D',
     }
 
+    user_stats = {'mood_count': 0, 'exercise_count': 0}
+    community_stats = {'total_posts': 0}
+    if request.user.is_authenticated:
+        try:
+            from apps.wellness.models import MoodEntry, UserExerciseSession
+            from apps.community.models import CommunityPost
+            user_stats = {
+                'mood_count': MoodEntry.objects.filter(user=request.user).count(),
+                'exercise_count': UserExerciseSession.objects.filter(user=request.user).count(),
+            }
+            community_stats = {
+                'total_posts': CommunityPost.objects.filter(status='active', moderation_status='visible').count(),
+            }
+        except Exception:
+            pass
+
     return {
         'current_theme': theme,
         'theme_css': get_theme_css(theme),
         'calm_colors': calm_colors,
         'SITE_NAME': 'Zenalyze',
+        'user_stats': user_stats,
+        'community_stats': community_stats,
     }

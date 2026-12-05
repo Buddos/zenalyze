@@ -61,17 +61,12 @@
             </li>
             <li class="nav-item">
                 <a href="{% url 'wellness:motivations' %}" class="nav-link {% if active_nav == 'motivations' %}active{% endif %}">
-                    <i class="bi bi-sun"></i> <span>Daily Motivations</span>
+                    <i class="bi bi-sun"></i> <span>Motivations</span>
                 </a>
             </li>
             <li class="nav-item">
                 <a href="{% url 'therapists:index' %}" class="nav-link {% if active_nav == 'therapists' %}active{% endif %}">
                     <i class="bi bi-person-badge"></i> <span>Find Therapists</span>
-                </a>
-            </li>
-            <li class="nav-item">
-                <a href="{% url 'quotes:index' %}" class="nav-link {% if active_nav == 'quotes' %}active{% endif %}">
-                    <i class="bi bi-quote"></i> <span>Daily Quotes</span>
                 </a>
             </li>
         </ul>

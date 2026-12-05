@@ -1,13 +1,15 @@
-from django.shortcuts import render, redirect
+from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse, Http404
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.cache import never_cache
 from django.middleware.csrf import rotate_token
 from django.views.csrf import csrf_failure as default_csrf_failure
+from django.utils import timezone
+from datetime import timedelta
 import json
 import logging
 import re
@@ -24,7 +26,7 @@ from .models import User, UserSettings, UserActivityLog
 logger = logging.getLogger(__name__)
 
 
-def _upload_avatar_to_supabase(upload, user_id):
+def _validate_avatar_upload(upload):
     max_size = 2 * 1024 * 1024
     if upload.size > max_size:
         raise ValidationError('Profile photos must be 2 MB or smaller.')
@@ -46,6 +48,11 @@ def _upload_avatar_to_supabase(upload, user_id):
     if not image_type:
         raise ValidationError('Choose a PNG, JPG, or WEBP image.')
     extension, content_type = image_type
+    return content, extension, content_type
+
+
+def _upload_avatar_to_supabase(upload, user_id):
+    content, extension, content_type = _validate_avatar_upload(upload)
 
     supabase_url = getattr(settings, 'SUPABASE_URL', '').rstrip('/')
     storage_key = (
@@ -212,6 +219,9 @@ def logout_view(request):
             action='logout',
             ip_address=request.META.get('REMOTE_ADDR')
         )
+        User.objects.filter(pk=request.user.pk).update(
+            last_active=timezone.now() - timedelta(hours=1)
+        )
     logout(request)
     messages.info(request, "You have been logged out successfully.")
     return redirect('core:index')
@@ -223,27 +233,73 @@ def forgot_password_view(request):
         return redirect('accounts:login')
     return render(request, 'accounts/forgot_password.html')
 
+
+@login_required
+def suspended_view(request):
+    from apps.community.models import ChatBlacklist
+    entry = ChatBlacklist.objects.filter(user=request.user, is_active=True).first()
+    if not entry or not entry.is_currently_suspended():
+        return redirect('wellness:dashboard')
+    return render(request, 'accounts/suspended.html', {
+        'suspension': entry,
+        'remaining_label': entry.remaining_duration_label(),
+    }, status=403)
+
 @login_required
 def profile_view(request):
+    from apps.wellness.models import MoodEntry
     user = request.user
     if request.method == 'POST':
-        user.full_name = request.POST.get('full_name', '').strip()
-        user.display_name = request.POST.get('display_name', '').strip()
-        user.email = request.POST.get('email', '').strip().lower()
-        user.emergency_contact_name = request.POST.get('emergency_contact_name', '').strip()
-        user.emergency_contact_phone = request.POST.get('emergency_contact_phone', '').strip()
-        
+        full_name = request.POST.get('full_name')
+        if full_name is not None:
+            user.full_name = full_name.strip()
+        display_name = request.POST.get('display_name')
+        if display_name is not None:
+            user.display_name = display_name.strip()
+        email = request.POST.get('email')
+        if email is not None:
+            new_email = email.strip().lower()
+            if new_email and User.objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
+                messages.error(request, 'An account with that email address already exists.')
+                return redirect('accounts:profile')
+            if new_email:
+                user.email = new_email
+        if 'emergency_contact_name' in request.POST:
+            user.emergency_contact_name = request.POST.get('emergency_contact_name', '').strip()
+        if 'emergency_contact_phone' in request.POST:
+            user.emergency_contact_phone = request.POST.get('emergency_contact_phone', '').strip()
+
         avatar_error = None
-        avatar_upload = request.FILES.get('avatar')
-        if avatar_upload:
-            if getattr(settings, 'IS_VERCEL', False):
-                try:
-                    user.avatar_url = _upload_avatar_to_supabase(avatar_upload, user.id)
-                    user.avatar = ''
-                except ValidationError as error:
-                    avatar_error = error.messages[0]
-            else:
-                user.avatar = avatar_upload
+        if request.POST.get('remove_avatar') == '1':
+            if user.avatar:
+                user.avatar.delete(save=False)
+                user.avatar = ''
+            user.avatar_data = None
+            user.avatar_content_type = None
+            user.avatar_updated_at = None
+            user.avatar_url = ''
+        else:
+            avatar_upload = request.FILES.get('avatar')
+            if avatar_upload:
+                if getattr(settings, 'IS_VERCEL', False):
+                    try:
+                        user.avatar_url = _upload_avatar_to_supabase(avatar_upload, user.id)
+                        user.avatar = ''
+                    except ValidationError as error:
+                        avatar_error = error.messages[0]
+                else:
+                    try:
+                        content, _ext, content_type = _validate_avatar_upload(avatar_upload)
+                        if user.avatar:
+                            user.avatar.delete(save=False)
+                            user.avatar = ''
+                        now = timezone.now()
+                        user.avatar_data = content
+                        user.avatar_content_type = content_type
+                        user.avatar_updated_at = now
+                        user.avatar_url = f'/profile/avatar/{user.pk}/?v={int(now.timestamp())}'
+                    except ValidationError as error:
+                        avatar_error = error.messages[0]
 
         user.save()
         if avatar_error:
@@ -252,8 +308,27 @@ def profile_view(request):
         else:
             messages.success(request, "Profile updated successfully.")
         return redirect('accounts:profile')
-        
-    return render(request, 'accounts/profile.html', {'user': user})
+
+    mood_count = MoodEntry.objects.filter(user=user).count()
+    return render(request, 'accounts/profile.html', {
+        'user': user,
+        'mood_count': mood_count,
+    })
+
+
+def profile_avatar_view(request, user_id):
+    user = get_object_or_404(User, pk=user_id)
+    if user.avatar_data:
+        response = HttpResponse(bytes(user.avatar_data), content_type=user.avatar_content_type or 'image/png')
+        response['Cache-Control'] = 'public, max-age=31536000'
+        return response
+    if user.avatar:
+        try:
+            with user.avatar.open('rb') as f:
+                return HttpResponse(f.read(), content_type='image/jpeg')
+        except OSError:
+            pass
+    raise Http404('Profile photo not found.')
 
 @login_required
 def settings_view(request):
@@ -415,19 +490,22 @@ def google_auth_view(request):
     google_email = email_claim.strip().lower()
     name_claim = claims.get('name', '')
     google_name = name_claim.strip() if isinstance(name_claim, str) else ''
+    given_claim = claims.get('given_name', '')
+    family_claim = claims.get('family_name', '')
+    google_first = given_claim.strip() if isinstance(given_claim, str) else ''
+    google_last = family_claim.strip() if isinstance(family_claim, str) else ''
     if not google_email:
         return JsonResponse({'status': 'error', 'message': 'Google account has no verified email.'}, status=401)
     picture_claim = claims.get('picture', '')
     google_picture = picture_claim if isinstance(picture_claim, str) else ''
 
     created = False
-    try:
-        user = User.objects.get(email=google_email)
-    except User.DoesNotExist:
+    user = User.objects.filter(email__iexact=google_email).first()
+    if user is None:
         base_username = re.sub(r'[^a-zA-Z0-9_.-]', '_', google_email.split('@')[0])[:28] or 'google_user'
         username = base_username
         counter = 1
-        while User.objects.filter(username=username).exists():
+        while User.objects.filter(username__iexact=username).exists():
             suffix = str(counter)
             username = f'{base_username[:28 - len(suffix)]}{suffix}'
             counter += 1
@@ -437,13 +515,29 @@ def google_auth_view(request):
             email=google_email,
             password=None,
             full_name=google_name,
+            first_name=google_first[:150],
+            last_name=google_last[:150],
             role='user',
         )
         if google_picture:
             user.avatar_url = google_picture
             user.save(update_fields=['avatar_url'])
-        UserSettings.objects.get_or_create(user=user, defaults={'theme': 'light'})
         created = True
+    else:
+        updated_fields = []
+        if not user.full_name and google_name:
+            user.full_name = google_name
+            updated_fields.append('full_name')
+        if not user.first_name and google_first:
+            user.first_name = google_first[:150]
+            updated_fields.append('first_name')
+        if not user.last_name and google_last:
+            user.last_name = google_last[:150]
+            updated_fields.append('last_name')
+        if updated_fields:
+            user.save(update_fields=updated_fields)
+
+    UserSettings.objects.get_or_create(user=user, defaults={'theme': 'light'})
 
     if not user.is_active:
         return JsonResponse({'status': 'error', 'message': 'This account is suspended. Please contact support.'}, status=403)

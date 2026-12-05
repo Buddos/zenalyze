@@ -65,4 +65,8 @@ def help_view(request):
 
 def crisis_help_view(request):
     resources = CrisisResource.objects.filter(is_active=True).order_by('-priority')
-    return render(request, 'core/crisis_help.html', {'resources': resources})
+    return render(request, 'core/crisis_help.html', {
+        'resources': resources,
+        'crisis_resources': resources,
+        'active_nav': 'crisis',
+    })

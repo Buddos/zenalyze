@@ -9,7 +9,9 @@ urlpatterns = [
     path('auth/logout/', views.logout_view, name='logout'),
     path('auth/forgot-password/', views.forgot_password_view, name='forgot_password'),
     path('auth/google/', views.google_auth_view, name='google_auth'),
+    path('suspended/', views.suspended_view, name='suspended'),
     path('profile/', views.profile_view, name='profile'),
+    path('profile/avatar/<int:user_id>/', views.profile_avatar_view, name='profile_avatar'),
     path('settings/', views.settings_view, name='settings'),
     path('api/update-theme/', views.update_theme_api, name='update_theme'),
 ]

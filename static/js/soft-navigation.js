@@ -141,6 +141,16 @@
         nativeSetTimeout(() => notice.remove(), 6000);
     }
 
+    function closeMobileSidebarOverlay() {
+        if (typeof window.closeSidebar === 'function') {
+            window.closeSidebar();
+        } else {
+            document.getElementById('sidebar')?.classList.remove('show');
+            document.getElementById('sidebarOverlay')?.classList.remove('show');
+            document.body.style.overflow = '';
+        }
+    }
+
     function applyPage(nextDocument, nextUrl, preservePosition) {
         const currentWrapper = document.querySelector('.dashboard-wrapper');
         const nextWrapper = nextDocument.querySelector('.dashboard-wrapper');
@@ -151,6 +161,7 @@
         if (!currentSidebar || !nextSidebar || !currentMain || !nextMain) return false;
 
         currentViewUrl = nextUrl;
+        closeMobileSidebarOverlay();
         if (currentMain.innerHTML === nextMain.innerHTML && currentSidebar.innerHTML === nextSidebar.innerHTML) {
             return true;
         }
@@ -173,6 +184,12 @@
 
         currentSidebar.replaceWith(nextSidebar.cloneNode(true));
         currentMain.replaceWith(nextMain.cloneNode(true));
+        closeMobileSidebarOverlay();
+        if (!preservePosition) {
+            document.querySelectorAll('.modal-backdrop').forEach((backdrop) => backdrop.remove());
+            document.body.classList.remove('modal-open');
+            document.body.style.paddingRight = '';
+        }
         document.title = nextDocument.title;
         document.documentElement.dataset.theme = nextDocument.documentElement.dataset.theme || 'light';
         syncMessages(nextDocument);
@@ -251,6 +268,7 @@
         if (!/^https?:$/.test(url.protocol)) return;
 
         event.preventDefault();
+        closeMobileSidebarOverlay();
         fetchPage(url.href);
     });
 
@@ -278,6 +296,10 @@
 
     function canRefreshPage() {
         if (navigationRequest || activeForm) return false;
+        if (document.getElementById('sidebar')?.classList.contains('show')) return false;
+        if (document.getElementById('sidebarOverlay')?.classList.contains('show')) return false;
+        if (document.getElementById('activeChatBox') || document.querySelector('.radar-search-card')) return false;
+        if (document.getElementById('chatStream') || document.getElementById('embeddedChatStream')) return false;
         if (document.getElementById('aiCompanionFrame')) return false;
         const floatingAiFrame = document.getElementById('floatingAiIframe');
         if (floatingAiFrame && floatingAiFrame.getAttribute('src') !== 'about:blank') return false;

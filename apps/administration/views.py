@@ -63,8 +63,37 @@ def toggle_user_status_view(request, user_id):
 
 @user_passes_test(is_admin_check, login_url='/auth/login/')
 def admin_moderation_view(request):
+    from apps.community.models import ChatBlacklist
     flagged = ContentModeration.objects.filter(status='pending').select_related('reported_by').order_by('-created_at')[:100]
-    return render(request, 'administration/admin_moderation.html', {'flagged_items': flagged})
+    suspensions = ChatBlacklist.objects.filter(is_active=True).select_related('user').order_by('-blacklisted_at')
+    return render(request, 'administration/admin_moderation.html', {
+        'flagged_items': flagged,
+        'suspensions': suspensions,
+    })
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def unblock_suspension_view(request, suspension_id):
+    from apps.community.models import ChatBlacklist
+    suspension = get_object_or_404(ChatBlacklist, id=suspension_id)
+    suspension.is_active = False
+    suspension.is_permanent = False
+    suspension.suspended_until = None
+    suspension.offense_count = 0
+    suspension.reviewed_by = request.user
+    suspension.reviewed_at = timezone.now()
+    suspension.admin_notes = request.POST.get('admin_notes', 'Reviewed and unblocked by administrator.').strip()
+    suspension.save()
+
+    UserActivityLog.objects.create(
+        user=suspension.user,
+        action='admin_unblock_user',
+        details=f'Platform suspension lifted by {request.user.username}',
+        ip_address=request.META.get('REMOTE_ADDR'),
+    )
+    messages.success(request, f"User @{suspension.user.username} has been unblocked and restored to the platform.")
+    return redirect('administration:moderation')
 
 @user_passes_test(is_admin_check, login_url='/auth/login/')
 @require_POST

@@ -4,12 +4,15 @@ import tempfile
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from django.core.files.uploadedfile import SimpleUploadedFile
+from datetime import timedelta
 
 from apps.administration.models import ContentModeration
 from apps.wellness.models import Exercise, UserExerciseSession
 
-from .models import AnonymousChatSession, CommunityPost, MediaAsset, PostMedia
+from .models import AnonymousChatSession, AnonymousMessage, ChatBlacklist, CommunityMessage, CommunityPost, MediaAsset, PostMedia
+from .moderation import analyze_chat_message
 
 
 User = get_user_model()
@@ -180,3 +183,203 @@ class AnonymousPeerSyncTests(TestCase):
 
         matched_page = self.client.get(reverse('community:anonymous_chat'))
         self.assertContains(matched_page, 'id="activeChatBox"')
+        self.assertContains(matched_page, reverse('community:poll_anon_messages', args=[self.session.session_code]))
+        self.assertContains(matched_page, reverse('community:send_anon_message', args=[self.session.session_code]))
+        self.assertNotContains(matched_page, '/community/anonymous-chat/')
+
+    def test_matched_peers_chat_freely_and_leave_wipes_history(self):
+        self.session.delete()
+        peer_client = self.client_class()
+        peer_client.force_login(self.peer)
+
+        # Peer 1 searches for match on Anxiety & Panic
+        self.client.post(reverse('community:match_anon_chat'), {'topic': 'Anxiety & Panic'})
+        # Peer 2 searches on same topic -> matched into active session
+        peer_client.post(reverse('community:match_anon_chat'), {'topic': 'Anxiety & Panic'})
+
+        active_session = AnonymousChatSession.objects.get(status='active')
+        self.assertEqual(active_session.participant1, self.user)
+        self.assertEqual(active_session.participant2, self.peer)
+
+        # Polling succeeds (200 OK, not 404/expired) and session stays active
+        poll_resp = self.client.get(reverse('community:poll_anon_messages', args=[active_session.session_code]))
+        self.assertEqual(poll_resp.status_code, 200)
+        self.assertEqual(poll_resp.json()['session_status'], 'active')
+
+        # Both peers can send and read messages anonymously
+        send_resp = self.client.post(
+            reverse('community:send_anon_message', args=[active_session.session_code]),
+            data=json.dumps({'message': 'Hi, glad we matched.'}),
+            content_type='application/json',
+        )
+        self.assertEqual(send_resp.status_code, 200)
+
+        peer_poll = peer_client.get(reverse('community:poll_anon_messages', args=[active_session.session_code]))
+        self.assertEqual(peer_poll.status_code, 200)
+        self.assertEqual(len(peer_poll.json()['messages']), 1)
+        self.assertEqual(peer_poll.json()['messages'][0]['text'], 'Hi, glad we matched.')
+        self.assertFalse(peer_poll.json()['messages'][0]['is_mine'])
+
+        # Leaving wipes all messages and ends session
+        self.client.post(reverse('community:end_anon_chat', args=[active_session.session_code]))
+        active_session.refresh_from_db()
+        self.assertEqual(active_session.status, 'ended')
+        self.assertEqual(AnonymousMessage.objects.filter(session=active_session).count(), 0)
+
+        after_end_poll = peer_client.get(reverse('community:poll_anon_messages', args=[active_session.session_code]))
+        self.assertEqual(after_end_poll.json()['session_status'], 'ended')
+        self.assertEqual(after_end_poll.json()['messages'], [])
+
+
+class CommunityOnlineUsersTests(TestCase):
+    def setUp(self):
+        self.user_one = User.objects.create_user(
+            username='serenity_walker',
+            email='one@example.test',
+            password='safe-test-pass-123',
+            display_name='Serenity',
+        )
+        self.user_two = User.objects.create_user(
+            username='calm_horizon',
+            email='two@example.test',
+            password='safe-test-pass-123',
+        )
+        self.client.force_login(self.user_one)
+
+    def test_online_users_lists_all_active_zenalyze_users_with_usernames(self):
+        other_client = self.client_class()
+        other_client.force_login(self.user_two)
+        # user_two browses dashboard (never posted in chat) -> middleware updates last_active
+        other_client.get(reverse('wellness:dashboard'))
+
+        api_resp = self.client.get(reverse('community:online_users'))
+        self.assertEqual(api_resp.status_code, 200)
+        usernames = [u['username'] for u in api_resp.json()['online_users']]
+        self.assertIn('serenity_walker', usernames)
+        self.assertIn('calm_horizon', usernames)
+
+        chat_page = self.client.get(reverse('community:community_chat'))
+        self.assertContains(chat_page, '@serenity_walker')
+        self.assertContains(chat_page, '@calm_horizon')
+        self.assertContains(chat_page, 'Serenity')
+
+
+class CommunityChatModerationTests(TestCase):
+    def setUp(self):
+        self.safe_user = User.objects.create_user(
+            username='kind_peer',
+            email='kind@example.test',
+            password='safe-test-pass-123',
+        )
+        self.abusive_user = User.objects.create_user(
+            username='toxic_peer',
+            email='toxic@example.test',
+            password='safe-test-pass-123',
+        )
+
+    def test_moderation_engine_allows_safe_wellness_messages_and_flags_obfuscated_abuse(self):
+        self.assertFalse(analyze_chat_message('Hello everyone, my therapist suggested box breathing!').is_violation)
+        self.assertFalse(analyze_chat_message('I am feeling anxious and stressed today.').is_violation)
+
+        self.assertTrue(analyze_chat_message('k!ll y0urself').is_violation)
+        self.assertTrue(analyze_chat_message('you are worthless').is_violation)
+        self.assertTrue(analyze_chat_message('f u c k you').is_violation)
+
+    def test_hate_speech_blacklists_and_kicks_user_out_of_community_chat(self):
+        self.client.force_login(self.abusive_user)
+
+        resp = self.client.post(
+            reverse('community:send_chat_message'),
+            data=json.dumps({'message': 'You are pathetic, go die'}),
+            content_type='application/json',
+        )
+
+        self.assertEqual(resp.status_code, 403)
+        self.assertEqual(resp.json()['status'], 'blacklisted')
+        self.assertTrue(resp.json()['kicked'])
+        self.assertFalse(CommunityMessage.objects.filter(user=self.abusive_user).exists())
+        self.assertTrue(ChatBlacklist.objects.filter(user=self.abusive_user, is_active=True).exists())
+
+        # Subsequent polling & live chat access are blocked
+        poll_resp = self.client.get(reverse('community:chat_messages'))
+        self.assertEqual(poll_resp.status_code, 403)
+        self.assertTrue(poll_resp.json()['kicked'])
+
+        chat_page = self.client.get(reverse('community:community_chat'))
+        self.assertRedirects(chat_page, reverse('accounts:suspended'), target_status_code=403)
+
+        # Other users no longer see blacklisted user in online users list
+        safe_client = self.client_class()
+        safe_client.force_login(self.safe_user)
+        online_resp = safe_client.get(reverse('community:online_users'))
+        usernames = [u['username'] for u in online_resp.json()['online_users']]
+        self.assertIn('kind_peer', usernames)
+        self.assertNotIn('toxic_peer', usernames)
+
+    def test_platform_suspension_blocks_dashboard_until_expiry_and_escalates_to_admin_unblock(self):
+        self.client.force_login(self.abusive_user)
+
+        # 1st offense (mild profanity -> 30 minutes)
+        resp1 = self.client.post(
+            reverse('community:send_chat_message'),
+            data=json.dumps({'message': 'fuck'}),
+            content_type='application/json',
+        )
+        self.assertEqual(resp1.status_code, 403)
+        self.assertFalse(resp1.json()['is_permanent'])
+        self.assertEqual(resp1.json()['duration_label'], '30 minutes')
+
+        # Suspended user cannot access dashboard -> redirected to /suspended/
+        dash_resp = self.client.get(reverse('wellness:dashboard'))
+        self.assertRedirects(dash_resp, reverse('accounts:suspended'), target_status_code=403)
+
+        # Simulate suspension time expiring
+        entry = ChatBlacklist.objects.get(user=self.abusive_user)
+        entry.suspended_until = timezone.now() - timedelta(minutes=1)
+        entry.save(update_fields=['suspended_until'])
+
+        # User can access dashboard again after ban expires
+        dash_after_expiry = self.client.get(reverse('wellness:dashboard'))
+        self.assertEqual(dash_after_expiry.status_code, 200)
+
+        # 2nd offense (escalated) + 3rd offense -> permanent block pending admin review
+        self.client.post(
+            reverse('community:send_chat_message'),
+            data=json.dumps({'message': 'you are worthless'}),
+            content_type='application/json',
+        )
+        entry.refresh_from_db()
+        entry.suspended_until = timezone.now() - timedelta(minutes=1)
+        entry.save(update_fields=['suspended_until'])
+
+        resp3 = self.client.post(
+            reverse('community:send_chat_message'),
+            data=json.dumps({'message': 'go die'}),
+            content_type='application/json',
+        )
+        self.assertEqual(resp3.status_code, 403)
+        self.assertTrue(resp3.json()['is_permanent'])
+        entry.refresh_from_db()
+        self.assertTrue(entry.is_permanent)
+        self.assertEqual(entry.offense_count, 3)
+
+        # Dashboard remains blocked until admin unblocks
+        self.assertRedirects(
+            self.client.get(reverse('wellness:dashboard')),
+            reverse('accounts:suspended'),
+            target_status_code=403,
+        )
+
+        # Admin reviews and unblocks user
+        admin_user = User.objects.create_superuser(
+            username='mod_admin',
+            email='modadmin@example.test',
+            password='safe-test-pass-123',
+        )
+        admin_client = self.client_class()
+        admin_client.force_login(admin_user)
+        unblock_resp = admin_client.post(reverse('administration:unblock_suspension', args=[entry.id]))
+        self.assertRedirects(unblock_resp, reverse('administration:moderation'))
+
+        # Restored user can access dashboard again
+        self.assertEqual(self.client.get(reverse('wellness:dashboard')).status_code, 200)
