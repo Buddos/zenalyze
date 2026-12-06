@@ -1,0 +1,63 @@
+{% extends "administration/admin_base.html" %}
+
+{% block title %}Zenalyze Revenue - Zenalyze Admin{% endblock %}
+{% block page_title %}Zenalyze Platform Revenue{% endblock %}
+{% block page_subtitle %}Platform commission earnings (12% fee) — therapist private wallets are isolated for privacy{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card p-4 border-0 shadow-sm" style="background: var(--card-bg); border-radius: 18px;">
+            <div class="small text-secondary fw-semibold text-uppercase">Zenalyze Net Revenue</div>
+            <div class="fs-2 fw-bold text-success mt-1">KES {{ platform_fee_total|floatformat:2 }}</div>
+            <div class="small text-secondary">Total 12% platform fee earned</div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card p-4 border-0 shadow-sm" style="background: var(--card-bg); border-radius: 18px;">
+            <div class="small text-secondary fw-semibold text-uppercase">Gross Booking Volume</div>
+            <div class="fs-2 fw-bold mt-1">KES {{ gross_total|floatformat:2 }}</div>
+            <div class="small text-secondary">Across {{ tx_count }} completed bookings</div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card p-4 border-0 shadow-sm" style="background: var(--card-bg); border-radius: 18px;">
+            <div class="small text-secondary fw-semibold text-uppercase">Privacy Boundary</div>
+            <div class="fs-6 fw-bold text-primary mt-2"><i class="bi bi-shield-lock-fill me-1"></i> Isolated</div>
+            <div class="small text-secondary">Only Zenalyze platform commission is visible here.</div>
+        </div>
+    </div>
+</div>
+
+<div class="card p-4 border-0 shadow-sm" style="background: var(--card-bg); border-radius: 20px;">
+    <h6 class="fw-bold mb-3"><i class="bi bi-receipt-cutoff text-success me-2"></i>Zenalyze Fee Ledger</h6>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr class="small text-secondary">
+                    <th>Reference</th>
+                    <th>Date</th>
+                    <th>Gross Booking</th>
+                    <th>Fee Rate</th>
+                    <th class="text-end">Zenalyze Revenue</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for tx in transactions %}
+                <tr>
+                    <td class="small fw-semibold"><code>{{ tx.external_reference }}</code></td>
+                    <td class="small text-secondary">{{ tx.created_at|date:"M d, Y H:i" }}</td>
+                    <td class="small">KES {{ tx.gross_amount|floatformat:2 }}</td>
+                    <td class="small">{{ tx.platform_fee_rate }}%</td>
+                    <td class="text-end fw-bold text-success">+KES {{ tx.platform_fee_amount|floatformat:2 }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="5" class="text-center py-4 text-secondary">No completed platform revenue transactions yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

@@ -5,7 +5,62 @@
 {% block page_subtitle %}Search, audit, update roles, and manage active platform accounts{% endblock %}
 
 {% block content %}
+{% if pending_therapists %}
+<div class="card p-4 border-0 shadow-sm mb-4" style="background: var(--card-bg); border-radius: 20px; border-left: 4px solid #f59e0b !important;">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-patch-check-fill text-warning me-2"></i>Pending Therapist Applications ({{ pending_therapists|length }})</h6>
+            <small class="text-secondary">Review credentials before certifying and granting portal access.</small>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr class="small text-secondary">
+                    <th>Applicant</th>
+                    <th>Specialization</th>
+                    <th>License / Credentials</th>
+                    <th>Fee</th>
+                    <th class="text-end">Verification</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in pending_therapists %}
+                <tr>
+                    <td>
+                        <div class="fw-semibold">{{ t.name }}</div>
+                        <div class="small text-secondary">{{ t.email|default:t.user.email }}</div>
+                    </td>
+                    <td class="small">{{ t.specialization }} ({{ t.experience_years }} yrs)</td>
+                    <td class="small text-secondary">{{ t.credentials|default:"Not provided"|truncatechars:80 }}</td>
+                    <td class="small fw-semibold">KES {{ t.consultation_fee|floatformat:0 }}</td>
+                    <td class="text-end">
+                        <form method="POST" action="{% url 'administration:approve_therapist' t.id %}" class="d-inline">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm btn-success rounded-pill px-3">
+                                <i class="bi bi-check-circle me-1"></i> Approve &amp; Certify
+                            </button>
+                        </form>
+                        <form method="POST" action="{% url 'administration:reject_therapist' t.id %}" class="d-inline">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-2">Reject</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
 <div class="card p-4 border-0 shadow-sm" style="background: var(--card-bg); border-radius: 20px;">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h6 class="fw-bold mb-0"><i class="bi bi-people-fill text-primary me-2"></i>All Accounts &amp; Roles</h6>
+        <button type="button" class="btn btn-success btn-sm rounded-pill px-3 fw-semibold" data-bs-toggle="modal" data-bs-target="#addTherapistModal">
+            <i class="bi bi-person-plus-fill me-1"></i> Add Certified Therapist
+        </button>
+    </div>
     <!-- Filter Bar -->
     <form method="GET" class="row g-3 align-items-center mb-4">
         <div class="col-md-6">
@@ -48,25 +103,55 @@
                     <td>{{ u.full_name|default:"—" }}</td>
                     <td class="small text-secondary">{{ u.email }}</td>
                     <td>
-                        <span class="badge {% if u.role == 'admin' %}bg-danger{% elif u.role == 'therapist' %}bg-info{% else %}bg-primary{% endif %} bg-opacity-10 text-{% if u.role == 'admin' %}danger{% elif u.role == 'therapist' %}info{% else %}primary{% endif %}">
-                            {{ u.role|title }}
-                        </span>
+                        <form method="POST" action="{% url 'administration:update_user_role' u.id %}" class="d-inline-flex align-items-center gap-1">
+                            {% csrf_token %}
+                            <select name="role" class="form-select form-select-sm" style="width: 110px; border-radius: 8px; font-size: 0.78rem;">
+                                <option value="user" {% if u.role == 'user' %}selected{% endif %}>User</option>
+                                <option value="therapist" {% if u.role == 'therapist' %}selected{% endif %}>Therapist</option>
+                                <option value="moderator" {% if u.role == 'moderator' %}selected{% endif %}>Moderator</option>
+                                <option value="admin" {% if u.role == 'admin' %}selected{% endif %}>Admin</option>
+                            </select>
+                            <button type="submit" class="btn btn-sm btn-outline-primary" style="border-radius: 8px; font-size: 0.75rem;">Save</button>
+                        </form>
                     </td>
                     <td><span class="badge bg-light text-dark">{{ u.streak_days }} days</span></td>
                     <td>
-                        {% if u.is_active %}
+                        {% if u.is_active and u.id not in active_ban_user_ids %}
                         <span class="badge bg-success bg-opacity-10 text-success">Active</span>
+                        {% elif u.id in active_ban_user_ids %}
+                        <span class="badge bg-danger bg-opacity-10 text-danger">Suspended / Blocked</span>
                         {% else %}
-                        <span class="badge bg-secondary bg-opacity-10 text-secondary">Suspended</span>
+                        <span class="badge bg-secondary bg-opacity-10 text-secondary">Deactivated</span>
                         {% endif %}
                     </td>
                     <td>
-                        <form method="POST" action="{% url 'administration:toggle_user_status' u.id %}" class="d-inline">
-                            {% csrf_token %}
-                            <button type="submit" class="btn btn-sm {% if u.is_active %}btn-outline-danger{% else %}btn-outline-success{% endif %}" style="border-radius: 8px; font-size: 0.75rem;">
-                                {% if u.is_active %}Deactivate{% else %}Activate{% endif %}
-                            </button>
-                        </form>
+                        <div class="d-flex flex-wrap gap-1">
+                            <form method="POST" action="{% url 'administration:toggle_user_status' u.id %}" class="d-inline">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm {% if u.is_active %}btn-outline-warning{% else %}btn-outline-success{% endif %}" style="border-radius: 8px; font-size: 0.72rem;">
+                                    {% if u.is_active %}Deactivate{% else %}Activate{% endif %}
+                                </button>
+                            </form>
+                            {% if u.is_active and u.id not in active_ban_user_ids %}
+                            <form method="POST" action="{% url 'administration:suspend_user' u.id %}" class="d-inline">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger" style="border-radius: 8px; font-size: 0.72rem;">Suspend</button>
+                            </form>
+                            {% else %}
+                            <form method="POST" action="{% url 'administration:unsuspend_user' u.id %}" class="d-inline">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-primary" style="border-radius: 8px; font-size: 0.72rem;">Unsuspend / Unblock</button>
+                            </form>
+                            {% endif %}
+                            {% if u != request.user %}
+                            <form method="POST" action="{% url 'administration:delete_user' u.id %}" class="d-inline" onsubmit="return confirm('Permanently remove @{{ u.username }}? This cannot be undone.');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-danger" style="border-radius: 8px; font-size: 0.72rem;" title="Remove user permanently">
+                                    <i class="bi bi-trash3"></i>
+                                </button>
+                            </form>
+                            {% endif %}
+                        </div>
                     </td>
                 </tr>
                 {% empty %}
@@ -74,6 +159,66 @@
                 {% endfor %}
             </tbody>
         </table>
+    </div>
+</div>
+
+<!-- Add Certified Therapist Modal -->
+<div class="modal fade" id="addTherapistModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow-lg">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold"><i class="bi bi-person-plus-fill text-success me-2"></i>Add Certified Therapist</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="post" action="{% url 'administration:add_therapist' %}">
+                {% csrf_token %}
+                <div class="modal-body">
+                    <p class="small text-secondary mb-3">Creates an active, verified therapist with a random temporary password. They will be required to change their password on first sign-in.</p>
+                    <div class="row g-2 mb-2">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Full Name <span class="text-danger">*</span></label>
+                            <input type="text" name="full_name" class="form-control rounded-3" placeholder="Dr. Grace Wanjiku" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Username <span class="text-danger">*</span></label>
+                            <input type="text" name="username" class="form-control rounded-3" placeholder="dr_grace" required>
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Email <span class="text-danger">*</span></label>
+                            <input type="email" name="email" class="form-control rounded-3" placeholder="grace@clinic.org" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">M-Pesa Phone</label>
+                            <input type="tel" name="payout_phone" class="form-control rounded-3" placeholder="0712345678">
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">Specialization</label>
+                        <input type="text" name="specialization" class="form-control rounded-3" placeholder="Anxiety, Trauma &amp; CBT">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">License / Credentials</label>
+                        <input type="text" name="credentials" class="form-control rounded-3" placeholder="KCPA License #5512">
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Experience (Years)</label>
+                            <input type="number" name="experience_years" class="form-control rounded-3" value="4" min="0">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Session Fee (KES)</label>
+                            <input type="number" step="0.01" min="0" name="consultation_fee" class="form-control rounded-3" value="1500">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light rounded-pill px-3" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success rounded-pill px-4 fw-semibold">Create &amp; Generate Password</button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 {% endblock %}

@@ -1,0 +1,288 @@
+{% extends 'base_dashboard.html' %}
+
+{% block title %}Therapist Portal | Zenalyze{% endblock %}
+{% block page_title %}Therapist Portal Dashboard{% endblock %}
+
+{% block extra_css %}
+<style>
+    .portal-hero {
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(59, 130, 246, 0.12) 100%);
+        border: 1px solid var(--border-color);
+        border-radius: 22px;
+        padding: 1.5rem;
+    }
+    .portal-stat-card {
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 18px;
+        padding: 1.2rem;
+        height: 100%;
+    }
+    .portal-panel {
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 20px;
+        padding: 1.35rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3 px-md-4">
+    <!-- Hero Header -->
+    <div class="portal-hero mb-4">
+        <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+            <div>
+                <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill bg-success bg-opacity-10 text-success fw-semibold small mb-2">
+                    <i class="bi bi-person-badge-fill"></i> Therapist Portal
+                </div>
+                <h2 class="fw-bold mb-1">Welcome, {{ therapist.name }}</h2>
+                <p class="text-muted mb-0">
+                    {{ therapist.specialization }} &middot; Session Fee: <strong>KES {{ therapist.consultation_fee|floatformat:2 }}</strong>
+                    {% if therapist.is_active %}
+                    <span class="badge bg-success-subtle text-success ms-2">Available for Bookings</span>
+                    {% else %}
+                    <span class="badge bg-secondary-subtle text-secondary ms-2">Unavailable</span>
+                    {% endif %}
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{% url 'therapists:wallet' %}{% if is_admin and therapist %}?therapist_id={{ therapist.id }}{% endif %}" class="btn btn-outline-primary rounded-pill px-3 fw-semibold">
+                    <i class="bi bi-wallet2 me-1"></i> Full Wallet Ledger
+                </a>
+                <button type="button" class="btn btn-success rounded-pill px-3 fw-semibold" data-bs-toggle="modal" data-bs-target="#therapistProfileModal">
+                    <i class="bi bi-sliders me-1"></i> Edit Profile &amp; Fee
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Wallet & Booking Stats -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="portal-stat-card">
+                <div class="small text-muted fw-semibold mb-1">Available Balance</div>
+                <div class="fs-4 fw-bold text-success">{{ wallet.currency }} {{ wallet.available_balance|floatformat:2 }}</div>
+                <div class="small text-muted">Ready for M-Pesa payout</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="portal-stat-card">
+                <div class="small text-muted fw-semibold mb-1">Pending Escrow</div>
+                <div class="fs-4 fw-bold text-warning">{{ wallet.currency }} {{ wallet.pending_balance|floatformat:2 }}</div>
+                <div class="small text-muted">Released upon session completion</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="portal-stat-card">
+                <div class="small text-muted fw-semibold mb-1">Total Lifetime Earned</div>
+                <div class="fs-4 fw-bold text-primary">{{ wallet.currency }} {{ wallet.total_earned|floatformat:2 }}</div>
+                <div class="small text-muted">Net 88% after platform fee</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="portal-stat-card">
+                <div class="small text-muted fw-semibold mb-1">Bookings Overview</div>
+                <div class="fs-4 fw-bold">{{ upcoming_count }} Active</div>
+                <div class="small text-muted">{{ completed_count }} Completed sessions</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <!-- Bookings & Schedule -->
+        <div class="col-lg-8">
+            <div class="portal-panel mb-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="fw-bold mb-0"><i class="bi bi-calendar2-check text-primary me-2"></i>Client Bookings &amp; Sessions</h5>
+                    <span class="badge bg-primary-subtle text-primary rounded-pill">{{ bookings|length }} total</span>
+                </div>
+                {% if bookings %}
+                <div class="table-responsive">
+                    <table class="table align-middle mb-0">
+                        <thead>
+                            <tr class="small text-muted">
+                                <th>Client</th>
+                                <th>Date &amp; Time</th>
+                                <th>Your Earnings</th>
+                                <th>Status</th>
+                                <th class="text-end">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for session in bookings %}
+                            <tr>
+                                <td>
+                                    <div class="fw-semibold">{{ session.user.display_title }}</div>
+                                    {% if session.notes %}
+                                    <div class="small text-muted">{{ session.notes|truncatechars:60 }}</div>
+                                    {% endif %}
+                                </td>
+                                <td class="small">
+                                    <div>{{ session.session_date|date:"M d, Y" }}</div>
+                                    <div class="text-muted">{{ session.session_time|default:"Flexible" }}</div>
+                                </td>
+                                <td>
+                                    <div class="fw-bold text-success">KES {{ session.therapist_net_amount|floatformat:2 }}</div>
+                                    <div class="small text-muted">Gross: KES {{ session.gross_amount|floatformat:2 }}</div>
+                                </td>
+                                <td>
+                                    {% if session.status == 'completed' %}
+                                    <span class="badge bg-success-subtle text-success rounded-pill">Completed</span>
+                                    {% elif session.status == 'confirmed' %}
+                                    <span class="badge bg-info-subtle text-info rounded-pill">Confirmed</span>
+                                    {% else %}
+                                    <span class="badge bg-warning-subtle text-warning rounded-pill">{{ session.status|title }}</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">
+                                    {% if session.status != 'completed' %}
+                                    <form method="post" action="{% url 'therapists:complete_session' session.id %}" class="d-inline">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="next" value="portal">
+                                        <button type="submit" class="btn btn-sm btn-success rounded-pill px-3">
+                                            <i class="bi bi-check2-circle me-1"></i> Complete &amp; Release
+                                        </button>
+                                    </form>
+                                    {% else %}
+                                    <span class="small text-success fw-semibold"><i class="bi bi-unlock-fill me-1"></i>Released</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-center py-4 text-muted">
+                    <i class="bi bi-calendar-x fs-2 d-block mb-2"></i>
+                    No client bookings yet. Your upcoming sessions will appear here.
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Recent Wallet Activity -->
+            <div class="portal-panel">
+                <h5 class="fw-bold mb-3"><i class="bi bi-receipt text-success me-2"></i>Recent Wallet Activity</h5>
+                {% if ledger %}
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr class="small text-muted">
+                                <th>Type</th>
+                                <th>Description</th>
+                                <th class="text-end">Net Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for tx in ledger %}
+                            <tr>
+                                <td><span class="badge bg-secondary-subtle text-secondary">{{ tx.get_tx_type_display }}</span></td>
+                                <td class="small">{{ tx.description|truncatechars:70 }}</td>
+                                <td class="text-end fw-bold {% if tx.tx_type == 'payout' %}text-danger{% else %}text-success{% endif %}">
+                                    {% if tx.tx_type == 'payout' %}-{% else %}+{% endif %}KES {{ tx.net_amount|floatformat:2 }}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="small text-muted mb-0">No wallet transactions recorded yet.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Right Column: Notifications & Quick Withdraw -->
+        <div class="col-lg-4">
+            <div class="portal-panel mb-4">
+                <h5 class="fw-bold mb-2"><i class="bi bi-send-check text-success me-2"></i>Withdraw Earnings</h5>
+                <p class="small text-muted mb-3">Transfer your available balance to M-Pesa.</p>
+                <form method="post" action="{% url 'therapists:request_payout' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="portal">
+                    <input type="hidden" name="therapist_id" value="{{ therapist.id }}">
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">Amount ({{ wallet.currency }})</label>
+                        <input type="number" step="0.01" min="1" max="{{ wallet.available_balance }}" name="amount" class="form-control rounded-3" placeholder="e.g. 1500" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">M-Pesa Number</label>
+                        <input type="tel" name="payout_phone" class="form-control rounded-3" value="{{ wallet.payout_phone }}" placeholder="0712345678" required>
+                    </div>
+                    <button type="submit" class="btn btn-success w-100 rounded-pill fw-bold" {% if wallet.available_balance <= 0 %}disabled{% endif %}>
+                        <i class="bi bi-cash-coin me-1"></i> Request M-Pesa Payout
+                    </button>
+                </form>
+            </div>
+
+            <div class="portal-panel">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="fw-bold mb-0"><i class="bi bi-bell-fill text-warning me-2"></i>Notifications</h5>
+                    <a href="{% url 'notifications:list' %}" class="small text-decoration-none">View all</a>
+                </div>
+                {% if therapist_notifications %}
+                <div class="d-flex flex-column gap-2">
+                    {% for n in therapist_notifications %}
+                    <a href="{{ n.link|default:'/notifications/' }}" class="p-2 rounded-3 border text-decoration-none {% if not n.is_read %}border-primary bg-primary bg-opacity-10{% endif %}" style="color: var(--text-primary);">
+                        <div class="fw-semibold small">{{ n.title }}</div>
+                        <div class="small text-muted">{{ n.message|truncatechars:90 }}</div>
+                        <div class="text-muted" style="font-size: 0.7rem;">{{ n.created_at|timesince }} ago</div>
+                    </a>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="small text-muted mb-0">No notifications yet.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Profile & Fee Modal -->
+<div class="modal fade" id="therapistProfileModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow-lg">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold">Update Therapist Profile &amp; Fee</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="post" action="{% url 'therapists:portal_profile' %}">
+                {% csrf_token %}
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Specialization</label>
+                        <input type="text" name="specialization" class="form-control rounded-3" value="{{ therapist.specialization }}">
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Consultation Fee (KES)</label>
+                            <input type="number" step="0.01" min="0" name="consultation_fee" class="form-control rounded-3" value="{{ therapist.consultation_fee }}">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">M-Pesa Payout Phone</label>
+                            <input type="tel" name="payout_phone" class="form-control rounded-3" value="{{ wallet.payout_phone }}">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Languages</label>
+                        <input type="text" name="languages" class="form-control rounded-3" value="{{ therapist.languages_spoken }}">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Bio</label>
+                        <textarea name="bio" rows="3" class="form-control rounded-3">{{ therapist.bio }}</textarea>
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" name="is_available" id="availSwitch" {% if therapist.is_active %}checked{% endif %}>
+                        <label class="form-check-label small fw-semibold" for="availSwitch">Available for new client bookings</label>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light rounded-pill px-3" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success rounded-pill px-4 fw-bold">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

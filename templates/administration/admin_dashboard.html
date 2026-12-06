@@ -1,96 +1,227 @@
 {% extends "administration/admin_base.html" %}
 
 {% block title %}System Dashboard - Zenalyze Admin{% endblock %}
-{% block page_title %}Platform Overview & Analytics{% endblock %}
-{% block page_subtitle %}Live metrics, engagement statistics, and recent platform events{% endblock %}
+{% block page_title %}Admin Command Center{% endblock %}
+{% block page_subtitle %}Full platform governance, moderation, therapist revenue, crisis dispatch, and system controls{% endblock %}
 
 {% block extra_css %}
 <style>
+    .admin-hero {
+        background: linear-gradient(135deg, rgba(99, 102, 241, 0.14) 0%, rgba(16, 185, 129, 0.12) 100%);
+        border: 1px solid var(--border-color);
+        border-radius: 22px;
+        padding: 1.5rem;
+    }
     .stats-card {
         background: var(--card-bg);
         border: 1px solid var(--border-color);
         border-radius: 18px;
-        padding: 1.5rem;
+        padding: 1.35rem;
+        height: 100%;
         box-shadow: 0 4px 20px rgba(0,0,0,0.02);
     }
     .stats-card .icon-box {
-        width: 48px;
-        height: 48px;
+        width: 44px;
+        height: 44px;
         border-radius: 12px;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 1.4rem;
+        font-size: 1.25rem;
     }
     .stats-val {
-        font-size: 2rem;
+        font-size: 1.75rem;
         font-weight: 800;
-        margin: 0.5rem 0 0.15rem 0;
+        margin: 0.45rem 0 0.1rem 0;
+        color: var(--text-primary);
+    }
+    .role-card {
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 18px;
+        padding: 1.25rem;
+        height: 100%;
+        text-decoration: none;
+        color: var(--text-primary);
+        display: flex;
+        flex-direction: column;
+        transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .role-card:hover {
+        transform: translateY(-2px);
+        border-color: rgba(99, 102, 241, 0.5);
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
         color: var(--text-primary);
     }
     .admin-table-card {
         background: var(--card-bg);
         border: 1px solid var(--border-color);
         border-radius: 18px;
-        padding: 1.5rem;
-        margin-bottom: 2rem;
+        padding: 1.35rem;
+        height: 100%;
     }
 </style>
 {% endblock %}
 
 {% block content %}
-<!-- Metrics Row -->
-<div class="row g-3 mb-4">
-    <div class="col-md-3">
-        <div class="stats-card">
-            <div class="d-flex justify-content-between align-items-center">
-                <span class="text-secondary small fw-semibold text-uppercase">Total Users</span>
-                <div class="icon-box bg-primary bg-opacity-10 text-primary"><i class="bi bi-people-fill"></i></div>
+<!-- Hero Banner -->
+<div class="admin-hero mb-4">
+    <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+        <div>
+            <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill bg-primary bg-opacity-10 text-primary fw-semibold small mb-2">
+                <i class="bi bi-shield-lock-fill"></i> Restricted Admin Workspace
             </div>
-            <div class="stats-val">{{ stats.total_users|default:0 }}</div>
-            <div class="text-success small fw-semibold"><i class="bi bi-arrow-up-right me-1"></i> Active Community</div>
+            <h3 class="fw-bold mb-1">Welcome, {{ request.user.display_title }}</h3>
+            <p class="text-secondary mb-0 small">Monitor community safety, manage user &amp; therapist roles, track escrow revenue, and dispatch crisis or system notices.</p>
         </div>
-    </div>
-    <div class="col-md-3">
-        <div class="stats-card">
-            <div class="d-flex justify-content-between align-items-center">
-                <span class="text-secondary small fw-semibold text-uppercase">Mood Check-ins</span>
-                <div class="icon-box bg-success bg-opacity-10 text-success"><i class="bi bi-emoji-smile-fill"></i></div>
-            </div>
-            <div class="stats-val">{{ stats.total_moods|default:0 }}</div>
-            <div class="text-secondary small">Logged entries</div>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="stats-card">
-            <div class="d-flex justify-content-between align-items-center">
-                <span class="text-secondary small fw-semibold text-uppercase">Forum Stories</span>
-                <div class="icon-box bg-info bg-opacity-10 text-info"><i class="bi bi-chat-quote-fill"></i></div>
-            </div>
-            <div class="stats-val">{{ stats.total_posts|default:0 }}</div>
-            <div class="text-secondary small">Community posts</div>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="stats-card">
-            <div class="d-flex justify-content-between align-items-center">
-                <span class="text-secondary small fw-semibold text-uppercase">Crisis Alerts</span>
-                <div class="icon-box bg-danger bg-opacity-10 text-danger"><i class="bi bi-exclamation-triangle-fill"></i></div>
-            </div>
-            <div class="stats-val text-danger">{{ stats.active_alerts|default:0 }}</div>
-            <div class="text-secondary small">Active notices</div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'administration:users' %}" class="btn btn-primary rounded-pill px-3 fw-semibold">
+                <i class="bi bi-people-fill me-1"></i> Manage Users
+            </a>
+            <a href="{% url 'administration:revenue' %}" class="btn btn-outline-success rounded-pill px-3 fw-semibold">
+                <i class="bi bi-graph-up-arrow me-1"></i> Zenalyze Revenue
+            </a>
         </div>
     </div>
 </div>
 
-<!-- Secondary details row -->
+<!-- Primary KPI Row -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-xl-3">
+        <div class="stats-card">
+            <div class="d-flex justify-content-between align-items-center">
+                <span class="text-secondary small fw-semibold text-uppercase">Users &amp; Therapists</span>
+                <div class="icon-box bg-primary bg-opacity-10 text-primary"><i class="bi bi-people-fill"></i></div>
+            </div>
+            <div class="stats-val">{{ stats.total_users|default:0 }}</div>
+            <div class="text-secondary small">{{ stats.total_therapists|default:0 }} active therapists</div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="stats-card">
+            <div class="d-flex justify-content-between align-items-center">
+                <span class="text-secondary small fw-semibold text-uppercase">Zenalyze Revenue</span>
+                <div class="icon-box bg-success bg-opacity-10 text-success"><i class="bi bi-cash-stack"></i></div>
+            </div>
+            <div class="stats-val text-success">KES {{ stats.platform_fee_revenue|floatformat:0 }}</div>
+            <div class="text-secondary small">From KES {{ stats.gross_revenue|floatformat:0 }} gross ({{ stats.total_bookings }} bookings)</div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="stats-card">
+            <div class="d-flex justify-content-between align-items-center">
+                <span class="text-secondary small fw-semibold text-uppercase">Safety &amp; Moderation</span>
+                <div class="icon-box bg-warning bg-opacity-10 text-warning"><i class="bi bi-shield-exclamation"></i></div>
+            </div>
+            <div class="stats-val text-warning">{{ stats.pending_flags|default:0 }}</div>
+            <div class="text-secondary small">{{ stats.active_suspensions|default:0 }} active chat bans</div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="stats-card">
+            <div class="d-flex justify-content-between align-items-center">
+                <span class="text-secondary small fw-semibold text-uppercase">Crisis &amp; Activity</span>
+                <div class="icon-box bg-danger bg-opacity-10 text-danger"><i class="bi bi-exclamation-triangle-fill"></i></div>
+            </div>
+            <div class="stats-val text-danger">{{ stats.active_alerts|default:0 }}</div>
+            <div class="text-secondary small">{{ stats.total_moods|default:0 }} moods &middot; {{ stats.total_posts|default:0 }} stories</div>
+        </div>
+    </div>
+</div>
+
+<!-- All Admin Roles Grid -->
+<h6 class="fw-bold text-uppercase text-secondary small mb-3" style="letter-spacing: 0.06em;">Admin Role Modules</h6>
+<div class="row g-3 mb-4">
+    <div class="col-md-6 col-xl-4">
+        <a href="{% url 'administration:users' %}" class="role-card">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="rounded-3 bg-primary bg-opacity-10 text-primary p-2"><i class="bi bi-person-gear fs-5"></i></span>
+                <h6 class="fw-bold mb-0">User &amp; Role Governance</h6>
+            </div>
+            <p class="small text-secondary mb-0">Assign User, Therapist, or Admin roles, search accounts, and suspend or restore access.</p>
+        </a>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <a href="{% url 'administration:moderation' %}" class="role-card">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="rounded-3 bg-warning bg-opacity-10 text-warning p-2"><i class="bi bi-shield-check fs-5"></i></span>
+                <h6 class="fw-bold mb-0">Content Moderation &amp; Bans</h6>
+            </div>
+            <p class="small text-secondary mb-0">Review flagged posts, approve or remove unsafe content, and lift chat suspensions.</p>
+        </a>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <a href="{% url 'administration:crisis_alerts' %}" class="role-card">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="rounded-3 bg-danger bg-opacity-10 text-danger p-2"><i class="bi bi-broadcast fs-5"></i></span>
+                <h6 class="fw-bold mb-0">Crisis Dispatch &amp; Helplines</h6>
+            </div>
+            <p class="small text-secondary mb-0">Publish urgent crisis banners and manage emergency support notices across the platform.</p>
+        </a>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <a href="{% url 'administration:revenue' %}" class="role-card">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="rounded-3 bg-success bg-opacity-10 text-success p-2"><i class="bi bi-graph-up-arrow fs-5"></i></span>
+                <h6 class="fw-bold mb-0">Zenalyze Platform Revenue</h6>
+            </div>
+            <p class="small text-secondary mb-0">Review Zenalyze 12% platform fee earnings and completed transaction totals.</p>
+        </a>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <a href="{% url 'administration:settings' %}" class="role-card">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="rounded-3 bg-info bg-opacity-10 text-info p-2"><i class="bi bi-sliders fs-5"></i></span>
+                <h6 class="fw-bold mb-0">Global System Settings</h6>
+            </div>
+            <p class="small text-secondary mb-0">Configure site-wide rules, feature toggles, and platform parameters.</p>
+        </a>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <a href="{% url 'administration:logs' %}" class="role-card">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="rounded-3 bg-secondary bg-opacity-10 text-secondary p-2"><i class="bi bi-journal-text fs-5"></i></span>
+                <h6 class="fw-bold mb-0">Audit &amp; Activity Logs</h6>
+            </div>
+            <p class="small text-secondary mb-0">Inspect security events, role changes, login history, and admin actions.</p>
+        </a>
+    </div>
+</div>
+
+<!-- Broadcast + Recent Activity -->
 <div class="row g-4">
-    <!-- Recent Users Table -->
+    <!-- Broadcast Notification -->
+    <div class="col-lg-5">
+        <div class="admin-table-card">
+            <h6 class="fw-bold mb-2"><i class="bi bi-megaphone-fill text-primary me-2"></i>Broadcast Platform Notification</h6>
+            <p class="small text-secondary mb-3">Send an announcement to all logged-in users (appears in their bell &amp; live pop-up).</p>
+            <form method="post" action="{% url 'administration:broadcast_notification' %}">
+                {% csrf_token %}
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Title</label>
+                    <input type="text" name="title" class="form-control rounded-3" placeholder="e.g. Scheduled Maintenance" required maxlength="255">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Message</label>
+                    <textarea name="message" rows="3" class="form-control rounded-3" placeholder="Write your announcement..." required></textarea>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Target Link (optional)</label>
+                    <input type="text" name="link" class="form-control rounded-3" value="/notifications/">
+                </div>
+                <button type="submit" class="btn btn-primary w-100 rounded-pill fw-semibold">
+                    <i class="bi bi-send-fill me-1"></i> Send Broadcast
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Recent Users -->
     <div class="col-lg-7">
         <div class="admin-table-card">
             <div class="d-flex justify-content-between align-items-center mb-3">
-                <h6 class="fw-bold mb-0"><i class="bi bi-person-plus me-2 text-primary"></i> Recently Registered Users</h6>
-                <a href="{% url 'administration:users' %}" class="btn btn-sm btn-link text-decoration-none">View all</a>
+                <h6 class="fw-bold mb-0"><i class="bi bi-person-plus me-2 text-primary"></i>Recently Registered Accounts</h6>
+                <a href="{% url 'administration:users' %}" class="btn btn-sm btn-link text-decoration-none">Manage all</a>
             </div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
@@ -108,7 +239,7 @@
                             <td class="fw-semibold">{{ u.username }}</td>
                             <td class="small text-secondary">{{ u.email }}</td>
                             <td>
-                                <span class="badge {% if u.role == 'admin' %}bg-danger{% else %}bg-primary{% endif %} bg-opacity-10 text-{% if u.role == 'admin' %}danger{% else %}primary{% endif %}">
+                                <span class="badge {% if u.role == 'admin' %}bg-danger{% elif u.role == 'therapist' %}bg-info{% else %}bg-primary{% endif %} bg-opacity-10 text-{% if u.role == 'admin' %}danger{% elif u.role == 'therapist' %}info{% else %}primary{% endif %}">
                                     {{ u.role|title }}
                                 </span>
                             </td>
@@ -119,41 +250,6 @@
                         {% endfor %}
                     </tbody>
                 </table>
-            </div>
-        </div>
-    </div>
-
-    <!-- System Status & Quick Actions -->
-    <div class="col-lg-5">
-        <div class="admin-table-card">
-            <h6 class="fw-bold mb-3"><i class="bi bi-cpu me-2 text-primary"></i> Environment Status</h6>
-            <ul class="list-group list-group-flush small">
-                <li class="list-group-item d-flex justify-content-between px-0">
-                    <span class="text-secondary">Framework</span>
-                    <span class="fw-bold">Python Django 6.1</span>
-                </li>
-                <li class="list-group-item d-flex justify-content-between px-0">
-                    <span class="text-secondary">Database</span>
-                    <span class="fw-bold">SQLite 3 (Migrated)</span>
-                </li>
-                <li class="list-group-item d-flex justify-content-between px-0">
-                    <span class="text-secondary">Database Engine</span>
-                    <span class="badge bg-success bg-opacity-10 text-success">Healthy</span>
-                </li>
-                <li class="list-group-item d-flex justify-content-between px-0">
-                    <span class="text-secondary">Security Headers</span>
-                    <span class="badge bg-success bg-opacity-10 text-success">Active</span>
-                </li>
-            </ul>
-
-            <h6 class="fw-bold mt-4 mb-3"><i class="bi bi-lightning-charge me-2 text-warning"></i> Quick Operations</h6>
-            <div class="d-grid gap-2">
-                <a href="{% url 'administration:crisis_alerts' %}" class="btn btn-sm btn-outline-danger" style="border-radius: 10px;">
-                    <i class="bi bi-megaphone me-1"></i> Broadcast Crisis Alert
-                </a>
-                <a href="{% url 'administration:moderation' %}" class="btn btn-sm btn-outline-primary" style="border-radius: 10px;">
-                    <i class="bi bi-shield-check me-1"></i> Review Content Flags
-                </a>
             </div>
         </div>
     </div>

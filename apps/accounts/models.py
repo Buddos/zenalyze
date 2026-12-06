@@ -21,6 +21,7 @@ class User(AbstractUser):
     streak_days = models.IntegerField(default=0)
     wellness_score = models.IntegerField(default=50)
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='user')
+    must_change_password = models.BooleanField(default=False)
     emergency_contact_name = models.CharField(max_length=100, blank=True, null=True)
     emergency_contact_phone = models.CharField(max_length=50, blank=True, null=True)
     last_active = models.DateTimeField(auto_now=True)

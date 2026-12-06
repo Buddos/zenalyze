@@ -115,8 +115,12 @@
                     <i class="bi bi-search-heart me-1"></i> Find a Therapist
                 </a>
                 {% if has_therapist_wallet %}
-                <a href="{% url 'therapists:wallet' %}" class="btn btn-outline-primary rounded-pill px-4 fw-bold">
-                    <i class="bi bi-wallet2 me-1"></i> Therapist Wallet &amp; Schedule
+                <a href="{% url 'therapists:portal_dashboard' %}" class="btn btn-outline-primary rounded-pill px-4 fw-bold">
+                    <i class="bi bi-person-badge me-1"></i> Therapist Portal
+                </a>
+                {% else %}
+                <a href="{% url 'therapists:portal_login' %}" class="btn btn-outline-primary rounded-pill px-4 fw-bold">
+                    <i class="bi bi-person-badge me-1"></i> Therapist Sign In / Register
                 </a>
                 {% endif %}
                 <a href="{% url 'core:crisis_help' %}" class="btn btn-outline-danger rounded-pill px-4">
@@ -127,7 +131,7 @@
         <div class="col-lg-4 d-flex flex-column gap-2">
             <div class="trust-pill"><i class="bi bi-lock-fill text-success"></i> Funds held safely in escrow until session</div>
             <div class="trust-pill"><i class="bi bi-bell-fill text-primary"></i> Instant therapist schedule notification</div>
-            <div class="trust-pill"><i class="bi bi-phone-fill text-info"></i> PayHero &amp; M-Pesa Daraja ready</div>
+            <div class="trust-pill"><i class="bi bi-phone-fill text-info"></i> Fast &amp; secure M-Pesa checkout</div>
         </div>
     </div>
 </div>
@@ -267,16 +271,15 @@
                     <div class="mb-3">
                         <label class="form-label text-secondary small fw-semibold">Payment Method</label>
                         <select name="payment_provider" id="paymentProviderSelect" class="form-select rounded-3">
-                            <option value="payhero">M-Pesa via PayHero (STK Push Ready)</option>
-                            <option value="daraja">M-Pesa via Safaricom Daraja (STK Push Ready)</option>
-                            <option value="instant_checkout">Instant Escrow Checkout (Test / Sandbox)</option>
+                            <option value="payhero">M-Pesa Mobile Money</option>
+                            <option value="instant_checkout">Instant Escrow Checkout</option>
                         </select>
                     </div>
 
                     <div class="mb-3" id="mpesaPhoneGroup">
                         <label class="form-label text-secondary small fw-semibold">M-Pesa Phone Number</label>
                         <input type="tel" name="payment_phone" id="paymentPhoneInput" class="form-control rounded-3" placeholder="e.g. 0712345678 or 254712345678">
-                        <div class="form-text small">Used for M-Pesa STK prompt when PayHero/Daraja is triggered.</div>
+                        <div class="form-text small">Used for your M-Pesa payment prompt during checkout.</div>
                     </div>
 
                     <div class="checkout-breakdown mb-3">

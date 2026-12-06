@@ -1,14 +1,35 @@
-from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib import messages
-from django.views.decorators.http import require_POST
+from django.contrib.auth.decorators import login_required, user_passes_test
+from django.db import transaction
+from django.db.models import Q, Sum
+from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
-from django.db.models import Q
+from django.utils.crypto import get_random_string
+from django.views.decorators.http import require_POST
 
-from apps.accounts.models import User, UserActivityLog
+from apps.accounts.models import User, UserActivityLog, UserSettings
+from apps.notifications.models import Notification
+from apps.therapists.models import Therapist, TherapyPaymentTransaction, TherapySession
+from apps.therapists.payments import get_or_create_therapist_wallet, normalize_kenyan_phone
 from apps.wellness.models import MoodEntry
-from apps.community.models import CommunityPost
+from apps.community.models import CommunityPost, ChatBlacklist
 from .models import SystemSetting, ContentModeration, CrisisAlert, CrisisResource
+
+SAFE_ADMIN_LOG_ACTIONS = (
+    'login',
+    'logout',
+    'register',
+    'therapist_application',
+    'admin_approve_therapist',
+    'admin_reject_therapist',
+    'admin_add_therapist',
+    'admin_role_change',
+    'admin_suspend_user',
+    'admin_activate_user',
+    'admin_unblock_user',
+    'admin_delete_user',
+    'password_change',
+)
 
 def is_admin_check(user):
     return user.is_authenticated and (user.is_admin_user or user.is_superuser or user.is_staff)
@@ -16,23 +37,111 @@ def is_admin_check(user):
 @user_passes_test(is_admin_check, login_url='/auth/login/')
 def admin_dashboard_view(request):
     total_users = User.objects.count()
+    total_therapists = Therapist.objects.filter(is_active=True).count()
     total_moods = MoodEntry.objects.count()
     total_posts = CommunityPost.objects.count()
     active_alerts = CrisisAlert.objects.filter(is_active=True).count()
-    
+    pending_flags = ContentModeration.objects.filter(status='pending').count()
+    active_suspensions = ChatBlacklist.objects.filter(is_active=True).count()
+    total_bookings = TherapySession.objects.count()
+
+    revenue_agg = TherapyPaymentTransaction.objects.filter(status='completed').aggregate(
+        gross_total=Sum('gross_amount'),
+        platform_fee_total=Sum('platform_fee_amount'),
+        therapist_net_total=Sum('therapist_net_amount'),
+    )
+
     stats = {
         'total_users': total_users,
+        'total_therapists': total_therapists,
         'total_moods': total_moods,
         'total_posts': total_posts,
         'active_alerts': active_alerts,
+        'pending_flags': pending_flags,
+        'active_suspensions': active_suspensions,
+        'total_bookings': total_bookings,
+        'gross_revenue': revenue_agg['gross_total'] or 0,
+        'platform_fee_revenue': revenue_agg['platform_fee_total'] or 0,
+        'therapist_earnings': revenue_agg['therapist_net_total'] or 0,
     }
-    
+
     recent_users = User.objects.order_by('-date_joined')[:6]
-    
+    recent_logs = (
+        UserActivityLog.objects
+        .filter(action__in=SAFE_ADMIN_LOG_ACTIONS)
+        .select_related('user')
+        .order_by('-created_at')[:6]
+    )
+
     return render(request, 'administration/admin_dashboard.html', {
         'stats': stats,
         'recent_users': recent_users,
+        'recent_logs': recent_logs,
     })
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+def admin_revenue_view(request):
+    completed_tx = TherapyPaymentTransaction.objects.filter(status='completed').order_by('-created_at')
+    totals = completed_tx.aggregate(
+        gross_total=Sum('gross_amount'),
+        platform_fee_total=Sum('platform_fee_amount'),
+    )
+    return render(request, 'administration/admin_revenue.html', {
+        'platform_fee_total': totals['platform_fee_total'] or 0,
+        'gross_total': totals['gross_total'] or 0,
+        'tx_count': completed_tx.count(),
+        'transactions': completed_tx[:50],
+    })
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def update_user_role_view(request, user_id):
+    target_user = get_object_or_404(User, id=user_id)
+    new_role = request.POST.get('role', '').strip()
+    if new_role not in ('user', 'therapist', 'admin'):
+        messages.error(request, 'Invalid role selected.')
+        return redirect('administration:users')
+    if target_user == request.user and new_role != 'admin':
+        messages.error(request, 'You cannot remove your own admin role.')
+        return redirect('administration:users')
+
+    target_user.role = new_role
+    if new_role == 'admin':
+        target_user.is_staff = True
+    target_user.save(update_fields=['role', 'is_staff'])
+    UserActivityLog.objects.create(
+        user=target_user,
+        action='admin_role_change',
+        details=f'Role set to {new_role} by {request.user.username}',
+        ip_address=request.META.get('REMOTE_ADDR'),
+    )
+    messages.success(request, f"Updated @{target_user.username}'s role to {new_role.title()}.")
+    return redirect('administration:users')
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def broadcast_notification_view(request):
+    title = request.POST.get('title', '').strip()
+    message_text = request.POST.get('message', '').strip()
+    link = request.POST.get('link', '').strip() or '/notifications/'
+    if not title or not message_text:
+        messages.error(request, 'Provide both a notification title and message.')
+        return redirect('administration:dashboard')
+
+    Notification.objects.create(
+        user=None,
+        is_global=True,
+        type='system',
+        title=title[:255],
+        message=message_text,
+        link=link[:500],
+        created_by=request.user,
+    )
+    messages.success(request, f'Broadcast notification "{title[:50]}" sent to all users.')
+    return redirect('administration:dashboard')
 
 @user_passes_test(is_admin_check, login_url='/auth/login/')
 def admin_users_view(request):
@@ -45,20 +154,257 @@ def admin_users_view(request):
     if role_filter:
         users = users.filter(role=role_filter)
         
+    pending_therapists = Therapist.objects.filter(
+        Q(is_verified=False) | Q(user__is_active=False)
+    ).select_related('user').order_by('-created_at')
+
+    active_ban_user_ids = set(
+        ChatBlacklist.objects.filter(is_active=True).values_list('user_id', flat=True)
+    )
+
     return render(request, 'administration/admin_users.html', {
         'users': users[:50],
+        'pending_therapists': pending_therapists,
+        'active_ban_user_ids': active_ban_user_ids,
         'query': query,
         'role_filter': role_filter,
     })
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def approve_therapist_view(request, therapist_id):
+    therapist = get_object_or_404(Therapist.objects.select_related('user'), id=therapist_id)
+    therapist.is_verified = True
+    therapist.is_active = True
+    therapist.save(update_fields=['is_verified', 'is_active'])
+    if therapist.user:
+        therapist.user.is_active = True
+        therapist.user.role = 'therapist'
+        therapist.user.save(update_fields=['is_active', 'role'])
+        Notification.objects.create(
+            user=therapist.user,
+            type='system',
+            title='Therapist Application Approved — Ready to Sign In',
+            message=(
+                f'Congratulations {therapist.name}! Your credentials have been verified and certified by Zenalyze Admin. '
+                'Please sign in via the Therapist Portal (/auth/login/?role=therapist) to manage your schedule, notifications, and earnings.'
+            ),
+            link='/auth/login/?role=therapist',
+            created_by=request.user,
+        )
+        UserActivityLog.objects.create(
+            user=therapist.user,
+            action='admin_approve_therapist',
+            details=f'Approved & certified by {request.user.username}',
+            ip_address=request.META.get('REMOTE_ADDR'),
+        )
+    messages.success(request, f'{therapist.name} has been verified, certified, and activated as a Zenalyze therapist.')
+    return redirect('administration:users')
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def reject_therapist_view(request, therapist_id):
+    therapist = get_object_or_404(Therapist.objects.select_related('user'), id=therapist_id)
+    therapist.is_verified = False
+    therapist.is_active = False
+    therapist.save(update_fields=['is_verified', 'is_active'])
+    if therapist.user:
+        therapist.user.is_active = False
+        therapist.user.save(update_fields=['is_active'])
+        UserActivityLog.objects.create(
+            user=therapist.user,
+            action='admin_reject_therapist',
+            details=f'Rejected by {request.user.username}',
+            ip_address=request.META.get('REMOTE_ADDR'),
+        )
+    messages.info(request, f'Therapist application for {therapist.name} was rejected and remains inactive.')
+    return redirect('administration:users')
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def admin_add_therapist_view(request):
+    full_name = request.POST.get('full_name', '').strip()
+    username = request.POST.get('username', '').strip()
+    email = request.POST.get('email', '').strip().lower()
+    specialization = request.POST.get('specialization', '').strip() or 'General Mental Wellness'
+    credentials = request.POST.get('credentials', '').strip() or 'Verified by Zenalyze Admin'
+    payout_phone = request.POST.get('payout_phone', '').strip()
+    languages = request.POST.get('languages', '').strip() or 'English, Swahili'
+    bio = request.POST.get('bio', '').strip() or 'Certified mental wellness specialist on Zenalyze.'
+
+    try:
+        experience_years = max(0, int(request.POST.get('experience_years', 2) or 2))
+    except (TypeError, ValueError):
+        experience_years = 2
+
+    from decimal import Decimal, InvalidOperation
+    try:
+        consultation_fee = max(Decimal('0.00'), Decimal((request.POST.get('consultation_fee') or '1500').strip()))
+    except (InvalidOperation, ValueError):
+        consultation_fee = Decimal('1500.00')
+
+    if not full_name or not username or not email:
+        messages.error(request, 'Full name, username, and email are required to add a therapist.')
+        return redirect('administration:users')
+    if User.objects.filter(username=username).exists():
+        messages.error(request, f'Username "{username}" is already taken.')
+        return redirect('administration:users')
+    if User.objects.filter(email=email).exists():
+        messages.error(request, f'Email "{email}" is already registered.')
+        return redirect('administration:users')
+
+    temp_password = get_random_string(12)
+    with transaction.atomic():
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            password=temp_password,
+            full_name=full_name,
+            role='therapist',
+            is_active=True,
+            must_change_password=True,
+        )
+        UserSettings.objects.create(user=user, theme='light')
+        therapist = Therapist.objects.create(
+            user=user,
+            name=full_name,
+            specialization=specialization[:255],
+            credentials=credentials,
+            experience_years=experience_years,
+            bio=bio,
+            email=email,
+            phone=normalize_kenyan_phone(payout_phone) or payout_phone[:50],
+            languages_spoken=languages[:255],
+            consultation_fee=consultation_fee,
+            is_verified=True,
+            is_active=True,
+        )
+        wallet = get_or_create_therapist_wallet(therapist)
+        if payout_phone:
+            wallet.payout_phone = normalize_kenyan_phone(payout_phone) or payout_phone[:30]
+            wallet.save(update_fields=['payout_phone'])
+        Notification.objects.create(
+            user=user,
+            type='system',
+            title='Welcome to Zenalyze Therapist Network',
+            message='Your verified therapist account has been created by Zenalyze Admin. Please sign in and set your personal password.',
+            link='/auth/change-password-required/',
+            created_by=request.user,
+        )
+        UserActivityLog.objects.create(
+            user=user,
+            action='admin_add_therapist',
+            details=f'Added & certified directly by {request.user.username}',
+            ip_address=request.META.get('REMOTE_ADDR'),
+        )
+
+    messages.success(
+        request,
+        (
+            f'Therapist "{full_name}" added and certified! '
+            f'Temporary login password for @{username}: {temp_password} '
+            '(They will be prompted to change it on first sign-in.)'
+        ),
+    )
+    return redirect('administration:users')
+
 
 @user_passes_test(is_admin_check, login_url='/auth/login/')
 @require_POST
 def toggle_user_status_view(request, user_id):
     u = get_object_or_404(User, id=user_id)
-    if u != request.user:
-        u.is_active = not u.is_active
-        u.save(update_fields=['is_active'])
-        messages.success(request, f"User {u.username} status updated to {'Active' if u.is_active else 'Suspended'}.")
+    if u == request.user:
+        messages.error(request, 'You cannot deactivate your own admin account.')
+        return redirect('administration:users')
+    u.is_active = not u.is_active
+    u.save(update_fields=['is_active'])
+    UserActivityLog.objects.create(
+        user=u,
+        action='admin_activate_user' if u.is_active else 'admin_suspend_user',
+        details=f"Account {'activated' if u.is_active else 'deactivated'} by {request.user.username}",
+        ip_address=request.META.get('REMOTE_ADDR'),
+    )
+    messages.success(request, f"User @{u.username} status updated to {'Active' if u.is_active else 'Deactivated'}.")
+    return redirect('administration:users')
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def suspend_user_view(request, user_id):
+    u = get_object_or_404(User, id=user_id)
+    if u == request.user:
+        messages.error(request, 'You cannot suspend your own admin account.')
+        return redirect('administration:users')
+    reason = request.POST.get('reason', 'Suspended by platform administrator.').strip()
+    u.is_active = False
+    u.save(update_fields=['is_active'])
+    ChatBlacklist.objects.update_or_create(
+        user=u,
+        defaults={
+            'is_active': True,
+            'is_permanent': True,
+            'reason': reason[:500],
+            'reviewed_by': request.user,
+            'reviewed_at': timezone.now(),
+        },
+    )
+    UserActivityLog.objects.create(
+        user=u,
+        action='admin_suspend_user',
+        details=f'Account suspended by {request.user.username}',
+        ip_address=request.META.get('REMOTE_ADDR'),
+    )
+    messages.warning(request, f'User @{u.username} has been suspended and blocked.')
+    return redirect('administration:users')
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def unsuspend_user_view(request, user_id):
+    u = get_object_or_404(User, id=user_id)
+    u.is_active = True
+    u.save(update_fields=['is_active'])
+    ChatBlacklist.objects.filter(user=u, is_active=True).update(
+        is_active=False,
+        is_permanent=False,
+        suspended_until=None,
+        offense_count=0,
+        reviewed_by=request.user,
+        reviewed_at=timezone.now(),
+        admin_notes=f'Unsuspended & unblocked by {request.user.username}',
+    )
+    UserActivityLog.objects.create(
+        user=u,
+        action='admin_unblock_user',
+        details=f'Account unsuspended and unblocked by {request.user.username}',
+        ip_address=request.META.get('REMOTE_ADDR'),
+    )
+    messages.success(request, f'User @{u.username} has been unsuspended and unblocked.')
+    return redirect('administration:users')
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def delete_user_view(request, user_id):
+    u = get_object_or_404(User, id=user_id)
+    if u == request.user:
+        messages.error(request, 'You cannot delete your own admin account.')
+        return redirect('administration:users')
+    if u.is_superuser and not request.user.is_superuser:
+        messages.error(request, 'Only a superuser can remove another superuser account.')
+        return redirect('administration:users')
+    username_copy = u.username
+    UserActivityLog.objects.create(
+        user=request.user,
+        action='admin_delete_user',
+        details=f'Removed account @{username_copy} (ID {u.id})',
+        ip_address=request.META.get('REMOTE_ADDR'),
+    )
+    u.delete()
+    messages.success(request, f'User @{username_copy} has been permanently removed from the platform.')
     return redirect('administration:users')
 
 @user_passes_test(is_admin_check, login_url='/auth/login/')
@@ -180,5 +526,10 @@ def admin_settings_view(request):
 
 @user_passes_test(is_admin_check, login_url='/auth/login/')
 def admin_logs_view(request):
-    logs = UserActivityLog.objects.order_by('-created_at')[:100]
+    logs = (
+        UserActivityLog.objects
+        .filter(action__in=SAFE_ADMIN_LOG_ACTIONS)
+        .select_related('user')
+        .order_by('-created_at')[:100]
+    )
     return render(request, 'administration/admin_logs.html', {'logs': logs})

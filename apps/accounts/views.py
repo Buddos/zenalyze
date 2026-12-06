@@ -3,6 +3,7 @@ from django.contrib.auth import authenticate, login, logout, update_session_auth
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from django.http import HttpResponse, JsonResponse, Http404
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.cache import never_cache
@@ -21,6 +22,9 @@ import requests as http_requests
 from django.conf import settings
 from PIL import Image, UnidentifiedImageError
 
+from apps.notifications.models import Notification
+from apps.therapists.models import Therapist
+from apps.therapists.payments import get_or_create_therapist_wallet, normalize_kenyan_phone
 from .models import User, UserSettings, UserActivityLog
 
 logger = logging.getLogger(__name__)
@@ -94,13 +98,26 @@ def _upload_avatar_to_supabase(upload, user_id):
 
     return f'{supabase_url}/storage/v1/object/public/{bucket}/{object_path}'
 
+def _post_login_redirect_target(user, next_url=''):
+    if getattr(user, 'must_change_password', False):
+        return 'accounts:force_password_change'
+    if next_url and next_url.startswith('/'):
+        return next_url
+    if getattr(user, 'is_admin_user', False) or user.is_superuser or user.is_staff:
+        return 'administration:dashboard'
+    if getattr(user, 'role', '') == 'therapist':
+        return 'therapists:portal_dashboard'
+    return 'wellness:dashboard'
+
+
 @never_cache
 @ensure_csrf_cookie
 def login_view(request):
     if request.user.is_authenticated:
-        return redirect('wellness:dashboard')
+        return redirect(_post_login_redirect_target(request.user))
         
-    next_url = request.GET.get('next', 'wellness:dashboard')
+    next_url = request.GET.get('next', '')
+    role_mode = request.GET.get('role', request.POST.get('role_mode', '')).strip()
     
     if request.method == 'POST':
         identifier = request.POST.get('username', '').strip()
@@ -108,16 +125,31 @@ def login_view(request):
         
         # Identifier can be username or email
         user = None
+        matched_user = None
         if '@' in identifier:
             try:
-                user_obj = User.objects.get(email=identifier)
-                user = authenticate(request, username=user_obj.username, password=password)
+                matched_user = User.objects.get(email__iexact=identifier)
+                user = authenticate(request, username=matched_user.username, password=password)
             except User.DoesNotExist:
                 user = None
         else:
+            matched_user = User.objects.filter(username=identifier).first()
             user = authenticate(request, username=identifier, password=password)
             
         if user is not None:
+            if getattr(user, 'role', '') == 'therapist' and not (user.is_superuser or user.is_staff):
+                therapist_profile = getattr(user, 'therapist_profile', None)
+                if not therapist_profile or not therapist_profile.is_verified or not therapist_profile.is_active:
+                    messages.warning(
+                        request,
+                        "Your therapist account is pending admin verification and certification approval.",
+                    )
+                    return render(request, 'accounts/login.html', {
+                        'google_client_id': settings.GOOGLE_CLIENT_ID,
+                        'role_mode': 'therapist',
+                        'form_data': {'username': identifier},
+                    })
+
             if user.is_active:
                 login(request, user)
                 
@@ -130,14 +162,24 @@ def login_view(request):
                 )
                 
                 messages.success(request, f"Welcome back, {user.display_title}!")
-                return redirect(next_url if next_url.startswith('/') else 'wellness:dashboard')
+                return redirect(_post_login_redirect_target(user, next_url))
             else:
                 messages.error(request, "This account is currently suspended. Please contact support.")
         else:
-            messages.error(request, "Invalid username or password. Please try again.")
+            if matched_user and not matched_user.is_active and matched_user.check_password(password):
+                if getattr(matched_user, 'role', '') == 'therapist':
+                    messages.warning(
+                        request,
+                        "Your therapist application is pending admin review and certification approval. You can sign in once approved.",
+                    )
+                else:
+                    messages.error(request, "This account is currently inactive or suspended. Please contact support.")
+            else:
+                messages.error(request, "Invalid username or password. Please try again.")
             
     return render(request, 'accounts/login.html', {
         'google_client_id': settings.GOOGLE_CLIENT_ID,
+        'role_mode': role_mode,
     })
 
 
@@ -169,7 +211,11 @@ def csrf_failure_view(request, reason=''):
 @ensure_csrf_cookie
 def register_view(request):
     if request.user.is_authenticated:
-        return redirect('wellness:dashboard')
+        return redirect(_post_login_redirect_target(request.user))
+
+    role_mode = request.GET.get('role', request.POST.get('account_role', 'user')).strip()
+    if role_mode not in ('user', 'therapist'):
+        role_mode = 'user'
         
     if request.method == 'POST':
         username = request.POST.get('username', '').strip()
@@ -177,9 +223,16 @@ def register_view(request):
         full_name = request.POST.get('full_name', '').strip()
         password = request.POST.get('password', '')
         confirm_password = request.POST.get('confirm_password', '')
-        
+        specialization = request.POST.get('specialization', '').strip()
+        credentials = request.POST.get('credentials', '').strip()
+        languages = request.POST.get('languages', '').strip() or 'English, Swahili'
+        bio = request.POST.get('bio', '').strip()
+        payout_phone = request.POST.get('payout_phone', '').strip()
+
         if not username or not email or not password:
             messages.error(request, "Please fill in all required fields.")
+        elif role_mode == 'therapist' and (not specialization or not credentials):
+            messages.error(request, "Therapists must provide their specialization and license/certification details for admin verification.")
         elif password != confirm_password:
             messages.error(request, "Passwords do not match.")
         elif len(password) < 6:
@@ -188,6 +241,77 @@ def register_view(request):
             messages.error(request, "This username is already taken.")
         elif User.objects.filter(email=email).exists():
             messages.error(request, "An account with this email address already exists.")
+        elif role_mode == 'therapist':
+            from decimal import Decimal, InvalidOperation
+            try:
+                experience_years = max(0, int(request.POST.get('experience_years', 1) or 1))
+            except (TypeError, ValueError):
+                experience_years = 1
+            try:
+                consultation_fee = max(Decimal('0.00'), Decimal((request.POST.get('consultation_fee') or '1500').strip()))
+            except (InvalidOperation, ValueError):
+                consultation_fee = Decimal('1500.00')
+
+            user = User.objects.create_user(
+                username=username,
+                email=email,
+                password=password,
+                full_name=full_name or username,
+                role='therapist',
+                is_active=False,
+            )
+            UserSettings.objects.create(user=user, theme='light')
+            therapist = Therapist.objects.create(
+                user=user,
+                name=full_name or username,
+                specialization=specialization[:255],
+                credentials=credentials,
+                experience_years=experience_years,
+                bio=bio or 'Pending verification.',
+                email=email,
+                phone=normalize_kenyan_phone(payout_phone) or payout_phone[:50],
+                languages_spoken=languages[:255],
+                consultation_fee=consultation_fee,
+                is_verified=False,
+                is_active=False,
+            )
+            wallet = get_or_create_therapist_wallet(therapist)
+            if payout_phone:
+                wallet.payout_phone = normalize_kenyan_phone(payout_phone) or payout_phone[:30]
+                wallet.save(update_fields=['payout_phone'])
+
+            UserActivityLog.objects.create(
+                user=user,
+                action='therapist_application',
+                details=f'Pending therapist verification: {specialization[:100]}',
+                ip_address=request.META.get('REMOTE_ADDR'),
+            )
+            admin_recipients = list(
+                User.objects.filter(Q(role='admin') | Q(is_superuser=True) | Q(is_staff=True)).distinct()
+            )
+            if admin_recipients:
+                Notification.objects.bulk_create([
+                    Notification(
+                        user=admin_user,
+                        type='system',
+                        title='New Therapist Application Pending Review',
+                        message=(
+                            f'{full_name or username} ({specialization}) has submitted '
+                            'a therapist application for credential review and approval.'
+                        ),
+                        link='/admin/users/',
+                    )
+                    for admin_user in admin_recipients
+                ])
+            messages.success(
+                request,
+                (
+                    "Thank you for applying to join the Zenalyze Therapist Network. "
+                    "Our administration team has been notified and is reviewing your credentials. "
+                    "You will be able to sign in once your verification is approved."
+                ),
+            )
+            return redirect('/auth/login/?role=therapist')
         else:
             user = User.objects.create_user(
                 username=username,
@@ -216,6 +340,8 @@ def register_view(request):
             
     return render(request, 'accounts/register.html', {
         'google_client_id': settings.GOOGLE_CLIENT_ID,
+        'role_mode': role_mode,
+        'form_data': request.POST if request.method == 'POST' else {},
     })
 
 def logout_view(request):
@@ -238,6 +364,35 @@ def forgot_password_view(request):
         messages.success(request, f"If an account exists for {email}, a password reset link has been dispatched.")
         return redirect('accounts:login')
     return render(request, 'accounts/forgot_password.html')
+
+
+@login_required
+def force_password_change_view(request):
+    if not getattr(request.user, 'must_change_password', False):
+        return redirect(_post_login_redirect_target(request.user))
+
+    if request.method == 'POST':
+        new_password = request.POST.get('new_password', '')
+        confirm_password = request.POST.get('confirm_password', '')
+        if len(new_password) < 6:
+            messages.error(request, 'Password must be at least 6 characters long.')
+        elif new_password != confirm_password:
+            messages.error(request, 'Passwords do not match.')
+        else:
+            request.user.set_password(new_password)
+            request.user.must_change_password = False
+            request.user.save(update_fields=['password', 'must_change_password'])
+            update_session_auth_hash(request, request.user)
+            UserActivityLog.objects.create(
+                user=request.user,
+                action='password_change',
+                details='Temporary admin-issued password updated by user',
+                ip_address=request.META.get('REMOTE_ADDR'),
+            )
+            messages.success(request, 'Your password has been updated. Welcome to your dashboard!')
+            return redirect(_post_login_redirect_target(request.user))
+
+    return render(request, 'accounts/force_password_change.html')
 
 
 @login_required

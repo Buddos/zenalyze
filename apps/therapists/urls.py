@@ -12,4 +12,8 @@ urlpatterns = [
     path('therapy/wallet/payout/', views.request_payout_view, name='request_payout'),
     path('therapy/session/<int:session_id>/complete/', views.complete_session_view, name='complete_session'),
     path('therapy/payments/webhook/<str:provider>/', views.payment_webhook_view, name='payment_webhook'),
+    path('therapy/portal/', views.therapist_portal_dashboard_view, name='portal_dashboard'),
+    path('therapy/portal/register/', views.therapist_register_view, name='portal_register'),
+    path('therapy/portal/login/', views.therapist_login_view, name='portal_login'),
+    path('therapy/portal/profile/', views.therapist_profile_update_view, name='portal_profile'),
 ]

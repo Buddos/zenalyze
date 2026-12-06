@@ -42,16 +42,25 @@
         {{ theme_css|safe }}
 
         * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body {
+            max-width: 100%;
+            overflow-x: clip;
+        }
         body {
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             background: var(--bg-primary);
             color: var(--text-primary);
-            overflow-x: hidden;
             min-height: 100vh;
             transition: background 0.3s, color 0.3s;
         }
 
-        .dashboard-wrapper { display: flex; min-height: 100vh; }
+        .dashboard-wrapper {
+            display: flex;
+            min-height: 100vh;
+            width: 100%;
+            max-width: 100%;
+            overflow-x: clip;
+        }
 
         /* ============ SIDEBAR ============ */
         .sidebar {
@@ -183,12 +192,24 @@
         /* ============ MAIN CONTENT ============ */
         .main-content {
             flex: 1;
+            min-width: 0;
             margin-left: 270px;
             padding: 1.5rem;
             transition: all 0.3s;
             width: calc(100% - 270px);
             max-width: calc(100% - 270px);
-            overflow-x: hidden;
+            overflow-x: clip;
+        }
+        .main-content img,
+        .main-content video,
+        .main-content canvas,
+        .main-content svg {
+            max-width: 100%;
+        }
+        .main-content .table-responsive {
+            max-width: 100%;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
         }
         .topbar {
             background: var(--card-bg);
@@ -345,7 +366,16 @@
         @media (max-width: 992px) {
             .sidebar { transform: translateX(-100%); }
             .sidebar.show { transform: translateX(0); }
-            .main-content { margin-left: 0; width: 100%; max-width: 100%; padding: 1rem; }
+            .main-content {
+                margin-left: 0;
+                width: 100%;
+                max-width: 100%;
+                padding: 0.85rem;
+            }
+            .topbar {
+                padding: 0.75rem 1rem;
+                border-radius: 16px;
+            }
             .hamburger { display: flex; }
         }
 
@@ -679,6 +709,8 @@
             const MARK_ALL_URL = "{% url 'notifications:mark_all_read' %}";
             let lastUnreadCount = {{ unread_notifications_count|default:0 }};
             let lastSeenChatId = Number(sessionStorage.getItem('zenalyze_last_chat_toast_id') || 0);
+            let lastSeenNotifId = sessionStorage.getItem('zenalyze_last_notif_toast_id');
+            lastSeenNotifId = lastSeenNotifId === null ? null : (parseInt(lastSeenNotifId, 10) || 0);
             let livePollTimer = null;
 
             function escapeHtml(str) {
@@ -807,6 +839,55 @@
                 `).join('');
             }
 
+            function showLiveNotificationToast(n) {
+                if (!n || !n.id) return;
+                const container = document.getElementById('whatsappChatToastContainer');
+                if (!container) return;
+
+                const typeColors = {
+                    booking: '#10b981',
+                    therapist: '#10b981',
+                    reminder: '#f59e0b',
+                    achievement: '#8b5cf6',
+                    community: '#3b82f6',
+                    mood: '#06b6d4',
+                    system: '#6366f1',
+                };
+                const accent = typeColors[n.type] || '#6366f1';
+
+                const toast = document.createElement('div');
+                toast.className = 'wa-chat-toast';
+                toast.style.borderLeftColor = accent;
+                toast.innerHTML = `
+                    <div class="wa-toast-avatar" style="background: ${accent};">
+                        <i class="bi ${escapeHtml(n.icon_class || 'bi-bell-fill')}"></i>
+                    </div>
+                    <div class="wa-toast-body">
+                        <div class="wa-toast-title">
+                            <span>${escapeHtml(n.title || 'New Notification')}</span>
+                            <span style="font-size: 0.68rem; color: ${accent}; font-weight: 700;">New</span>
+                        </div>
+                        <div class="wa-toast-msg">${escapeHtml(n.message || '')}</div>
+                    </div>
+                    <button type="button" class="wa-toast-close" aria-label="Dismiss">&times;</button>
+                `;
+                toast.addEventListener('click', (e) => {
+                    if (e.target.closest('.wa-toast-close')) {
+                        toast.classList.add('hide');
+                        setTimeout(() => toast.remove(), 260);
+                        return;
+                    }
+                    window.location.href = n.link || '/notifications/';
+                });
+                container.appendChild(toast);
+                requestAnimationFrame(() => toast.classList.add('show'));
+                setTimeout(() => {
+                    toast.classList.remove('show');
+                    toast.classList.add('hide');
+                    setTimeout(() => toast.remove(), 280);
+                }, 6500);
+            }
+
             function showWhatsAppChatToast(msg) {
                 if (!msg || !msg.id) return;
                 if (document.getElementById('chatStream')) return; // Already in Community Chat
@@ -860,8 +941,29 @@
                     .then(r => r.ok ? r.json() : null)
                     .then(data => {
                         if (!data || data.status !== 'ok') return;
-                        renderNotificationsDropdown(data.unread_count || 0, data.notifications || []);
+                        const notifs = data.notifications || [];
+                        renderNotificationsDropdown(data.unread_count || 0, notifs);
                         document.dispatchEvent(new CustomEvent('zenalyze:live-pulse', { detail: data }));
+
+                        if (notifs.length > 0) {
+                            const maxId = Math.max(...notifs.map(n => n.id || 0));
+                            if (lastSeenNotifId === null) {
+                                lastSeenNotifId = maxId;
+                                sessionStorage.setItem('zenalyze_last_notif_toast_id', String(lastSeenNotifId));
+                            } else {
+                                const newNotifs = notifs
+                                    .filter(n => !n.is_read && n.id > lastSeenNotifId && n.type !== 'reminder')
+                                    .sort((a, b) => a.id - b.id);
+                                newNotifs.forEach(showLiveNotificationToast);
+                                if (maxId > lastSeenNotifId) {
+                                    lastSeenNotifId = maxId;
+                                    sessionStorage.setItem('zenalyze_last_notif_toast_id', String(lastSeenNotifId));
+                                }
+                            }
+                        } else if (lastSeenNotifId === null) {
+                            lastSeenNotifId = 0;
+                            sessionStorage.setItem('zenalyze_last_notif_toast_id', '0');
+                        }
 
                         if (Array.isArray(data.due_reminders) && data.due_reminders.length > 0) {
                             window.playReminderRingtone();

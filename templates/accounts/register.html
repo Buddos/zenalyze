@@ -92,8 +92,27 @@
                 <img src="/brand/logo.png" alt="" class="auth-logo">Zenalyze
             </a>
             
-            <h4 class="text-center fw-bold mb-1" style="color: #1e293b;">Create Your Account</h4>
-            <p class="text-center text-muted small mb-3">Begin your peaceful mental wellness journey</p>
+            <h4 class="text-center fw-bold mb-1" style="color: #1e293b;" id="regHeading">
+                {% if role_mode == 'therapist' %}Therapist Application{% else %}Create Your Account{% endif %}
+            </h4>
+            <p class="text-center text-muted small mb-3" id="regSubheading">
+                {% if role_mode == 'therapist' %}Submit your credentials for admin verification &amp; certification{% else %}Begin your peaceful mental wellness journey{% endif %}
+            </p>
+
+            <div class="btn-group w-100 mb-3" role="group" aria-label="Account type">
+                <button type="button" class="btn btn-sm {% if role_mode != 'therapist' %}btn-primary{% else %}btn-outline-secondary{% endif %} fw-semibold" id="roleBtnUser" onclick="setRegisterRole('user')">
+                    <i class="bi bi-person me-1"></i> Member
+                </button>
+                <button type="button" class="btn btn-sm {% if role_mode == 'therapist' %}btn-success{% else %}btn-outline-secondary{% endif %} fw-semibold" id="roleBtnTherapist" onclick="setRegisterRole('therapist')">
+                    <i class="bi bi-patch-check me-1"></i> Therapist (Verified)
+                </button>
+            </div>
+
+            {% if messages %}
+                {% for message in messages %}
+                <div class="alert alert-{{ message.tags|default:'info' }} py-2 small mb-3">{{ message }}</div>
+                {% endfor %}
+            {% endif %}
             
             {% if errors %}
             <div class="alert alert-danger py-2 small mb-3">
@@ -107,6 +126,7 @@
             
             <form method="POST" action="{% url 'accounts:register' %}">
                 {% csrf_token %}
+                <input type="hidden" name="account_role" id="accountRoleInput" value="{{ role_mode|default:'user' }}">
                 <div class="mb-2">
                     <label class="form-label" for="full_name">Full Name</label>
                     <input type="text" class="form-control" id="full_name" name="full_name" value="{{ form_data.full_name|default:'' }}" placeholder="e.g. Sarah Jenkins" required>
@@ -144,6 +164,42 @@
                     </div>
                 </div>
                 
+                <div id="therapistFields" class="{% if role_mode != 'therapist' %}d-none{% endif %} border rounded-3 p-3 mb-3 bg-light">
+                    <div class="small fw-bold text-success mb-2">
+                        <i class="bi bi-shield-lock-fill me-1"></i> Therapist Verification Details (Admin Reviewed)
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label" for="specialization">Specialization <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="specialization" name="specialization" value="{{ form_data.specialization|default:'' }}" placeholder="e.g. Anxiety, Stress &amp; CBT">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label" for="credentials">License / Certification Details <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="credentials" name="credentials" value="{{ form_data.credentials|default:'' }}" placeholder="e.g. KCPA License #12345 / MSc Clinical Psych">
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-4">
+                            <label class="form-label" for="experience_years">Years</label>
+                            <input type="number" class="form-control" id="experience_years" name="experience_years" value="{{ form_data.experience_years|default:'3' }}" min="0">
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label" for="consultation_fee">Fee (KES)</label>
+                            <input type="number" step="0.01" class="form-control" id="consultation_fee" name="consultation_fee" value="{{ form_data.consultation_fee|default:'1500' }}" min="0">
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label" for="payout_phone">M-Pesa</label>
+                            <input type="tel" class="form-control" id="payout_phone" name="payout_phone" value="{{ form_data.payout_phone|default:'' }}" placeholder="0712345678">
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label" for="languages">Languages Spoken</label>
+                        <input type="text" class="form-control" id="languages" name="languages" value="{{ form_data.languages|default:'English, Swahili' }}">
+                    </div>
+                    <div>
+                        <label class="form-label" for="bio">Short Clinical Bio</label>
+                        <textarea class="form-control" id="bio" name="bio" rows="2" placeholder="Briefly describe your practice...">{{ form_data.bio|default:'' }}</textarea>
+                    </div>
+                </div>
+
                 <div class="form-check mb-3 mt-3">
                     <input class="form-check-input" type="checkbox" id="agree_terms" name="agree_terms" required checked>
                     <label class="form-check-label small text-muted" for="agree_terms" style="font-size: 0.78rem;">
@@ -165,6 +221,30 @@
     </div>
 
     <script>
+        function setRegisterRole(role) {
+            const input = document.getElementById('accountRoleInput');
+            const box = document.getElementById('therapistFields');
+            const btnUser = document.getElementById('roleBtnUser');
+            const btnTherapist = document.getElementById('roleBtnTherapist');
+            const heading = document.getElementById('regHeading');
+            const sub = document.getElementById('regSubheading');
+            const spec = document.getElementById('specialization');
+            const cred = document.getElementById('credentials');
+
+            if (input) input.value = role;
+            const isTherapist = role === 'therapist';
+            if (box) box.classList.toggle('d-none', !isTherapist);
+            if (spec) spec.required = isTherapist;
+            if (cred) cred.required = isTherapist;
+            if (btnUser) btnUser.className = 'btn btn-sm fw-semibold ' + (isTherapist ? 'btn-outline-secondary' : 'btn-primary');
+            if (btnTherapist) btnTherapist.className = 'btn btn-sm fw-semibold ' + (isTherapist ? 'btn-success' : 'btn-outline-secondary');
+            if (heading) heading.textContent = isTherapist ? 'Therapist Application' : 'Create Your Account';
+            if (sub) sub.textContent = isTherapist
+                ? 'Submit your credentials for admin verification & certification'
+                : 'Begin your peaceful mental wellness journey';
+        }
+        setRegisterRole(document.getElementById('accountRoleInput')?.value || 'user');
+
         function togglePassword(inputId, btn) {
             const input = document.getElementById(inputId);
             const icon = btn.querySelector('i');

@@ -141,8 +141,19 @@
                     <a href="{% url 'accounts:login' %}" class="btn-outline-custom btn-lg">
                         Sign In
                     </a>
+                    <a href="{% url 'accounts:login' %}?role=therapist" class="btn-outline-custom btn-lg">
+                        <i class="bi bi-person-badge me-1"></i> Therapist Portal
+                    </a>
                     {% endif %}
                 </div>
+                {% if not user.is_authenticated %}
+                <div class="mt-3 small">
+                    <span class="text-muted">Are you a licensed therapist?</span>
+                    <a href="{% url 'accounts:register' %}?role=therapist" class="fw-semibold text-decoration-none ms-1" style="color: var(--primary-color);">
+                        Apply for Therapist Verification &rarr;
+                    </a>
+                </div>
+                {% endif %}
                 <div class="d-flex flex-wrap align-items-center gap-4 mt-4 pt-2 hero-trust small">
                     <div><i class="bi bi-shield-check text-success me-1"></i> 100% Private & Encrypted</div>
                     <div><i class="bi bi-heart-fill text-danger me-1"></i> Science-Backed CBT Tools</div>

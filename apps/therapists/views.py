@@ -2,12 +2,17 @@ from decimal import Decimal, InvalidOperation
 import json
 
 from django.contrib import messages
+from django.contrib.auth import authenticate, get_user_model, login
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.db.models import Sum
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
+
+from apps.accounts.models import UserActivityLog
+from apps.notifications.models import Notification
 
 from .models import (
     Therapist,
@@ -35,7 +40,7 @@ def therapists_view(request):
         .order_by('-session_date', '-created_at')
     )
     resources = TherapyResource.objects.filter(is_active=True)[:6]
-    has_therapist_wallet = hasattr(request.user, 'therapist_profile') or getattr(request.user, 'is_admin_user', False)
+    has_therapist_wallet = hasattr(request.user, 'therapist_profile') and getattr(request.user.therapist_profile, 'is_verified', False)
 
     return render(request, 'therapists/therapists.html', {
         'active_nav': 'therapists',
@@ -98,35 +103,22 @@ def book_session_view(request):
 def _resolve_therapist_for_wallet(request):
     if hasattr(request.user, 'therapist_profile'):
         return request.user.therapist_profile
-    if getattr(request.user, 'is_admin_user', False):
-        tid = request.GET.get('therapist_id') or request.POST.get('therapist_id')
-        if tid:
-            return get_object_or_404(Therapist, id=tid)
-        return Therapist.objects.filter(is_active=True).first()
     return None
 
 
 @login_required
 def therapist_wallet_view(request):
     therapist = _resolve_therapist_for_wallet(request)
-    is_admin = getattr(request.user, 'is_admin_user', False)
-    if not therapist and not is_admin:
-        return HttpResponseForbidden('Therapist or admin access required to view therapist wallets.')
+    if not therapist or not (therapist.is_verified and therapist.is_active):
+        return HttpResponseForbidden('Verified therapist account required to view therapist wallet.')
 
-    all_therapists = Therapist.objects.filter(is_active=True).order_by('name') if is_admin else []
-    wallet = get_or_create_therapist_wallet(therapist) if therapist else None
+    wallet = get_or_create_therapist_wallet(therapist)
     sessions = (
         TherapySession.objects.filter(therapist=therapist)
         .select_related('user', 'payment_transaction')
         .order_by('-session_date', '-created_at')[:30]
-        if therapist else []
     )
-    ledger = WalletTransaction.objects.filter(wallet=wallet)[:30] if wallet else []
-    platform_totals = TherapyPaymentTransaction.objects.filter(status='completed').aggregate(
-        gross_total=Sum('gross_amount'),
-        platform_fee_total=Sum('platform_fee_amount'),
-        therapist_net_total=Sum('therapist_net_amount'),
-    )
+    ledger = WalletTransaction.objects.filter(wallet=wallet)[:30]
 
     return render(request, 'therapists/wallet.html', {
         'active_nav': 'therapists',
@@ -134,9 +126,9 @@ def therapist_wallet_view(request):
         'wallet': wallet,
         'sessions': sessions,
         'ledger': ledger,
-        'all_therapists': all_therapists,
-        'is_admin': is_admin,
-        'platform_totals': platform_totals,
+        'all_therapists': [],
+        'is_admin': False,
+        'platform_totals': {},
     })
 
 
@@ -157,6 +149,8 @@ def complete_session_view(request, session_id):
     else:
         messages.info(request, f'Session #{session.id} funds were already released.')
 
+    if request.POST.get('next') == 'portal':
+        return redirect('therapists:portal_dashboard')
     redirect_url = '/therapy/wallet/'
     if getattr(request.user, 'is_admin_user', False):
         redirect_url = f'/therapy/wallet/?therapist_id={session.therapist_id}'
@@ -187,6 +181,8 @@ def request_payout_view(request):
     except ValueError as exc:
         messages.error(request, str(exc))
 
+    if request.POST.get('next') == 'portal':
+        return redirect('therapists:portal_dashboard')
     if getattr(request.user, 'is_admin_user', False):
         return redirect(f'/therapy/wallet/?therapist_id={therapist.id}')
     return redirect('therapists:wallet')
@@ -212,3 +208,97 @@ def payment_webhook_view(request, provider):
         'payment_status': tx.status,
         'settled_to_wallet': settled,
     })
+
+
+def therapist_register_view(request):
+    if request.user.is_authenticated and (
+        hasattr(request.user, 'therapist_profile') and request.user.therapist_profile.is_verified
+    ):
+        return redirect('therapists:portal_dashboard')
+    return redirect('/auth/register/?role=therapist')
+
+
+def therapist_login_view(request):
+    if request.user.is_authenticated and (
+        hasattr(request.user, 'therapist_profile') and request.user.therapist_profile.is_verified
+    ):
+        return redirect('therapists:portal_dashboard')
+    return redirect('/auth/login/?role=therapist')
+
+
+@login_required
+def therapist_portal_dashboard_view(request):
+    if getattr(request.user, 'must_change_password', False):
+        return redirect('accounts:force_password_change')
+
+    therapist = getattr(request.user, 'therapist_profile', None)
+    if not therapist:
+        return HttpResponseForbidden('Therapist account required to access the Therapist Portal.')
+    if not (therapist.is_verified and therapist.is_active):
+        messages.warning(request, 'Your therapist profile is pending admin verification and certification approval.')
+        return redirect('wellness:dashboard')
+
+    wallet = get_or_create_therapist_wallet(therapist) if therapist else None
+    bookings = (
+        TherapySession.objects.filter(therapist=therapist)
+        .select_related('user', 'payment_transaction')
+        .order_by('-session_date', '-created_at')
+        if therapist else []
+    )
+    upcoming_count = sum(1 for b in bookings if b.status in ('pending', 'confirmed'))
+    completed_count = sum(1 for b in bookings if b.status == 'completed')
+    therapist_notifications = Notification.objects.filter(user=request.user).order_by('-created_at')[:12]
+    unread_notif_count = Notification.objects.filter(user=request.user, is_read=False).count()
+    ledger = WalletTransaction.objects.filter(wallet=wallet)[:20] if wallet else []
+
+    return render(request, 'therapists/portal_dashboard.html', {
+        'active_nav': 'therapist_portal',
+        'therapist': therapist,
+        'wallet': wallet,
+        'bookings': bookings,
+        'upcoming_count': upcoming_count,
+        'completed_count': completed_count,
+        'therapist_notifications': therapist_notifications,
+        'unread_notif_count': unread_notif_count,
+        'ledger': ledger,
+        'is_admin': False,
+        'all_therapists': [],
+    })
+
+
+@login_required
+@require_POST
+def therapist_profile_update_view(request):
+    therapist = getattr(request.user, 'therapist_profile', None)
+    if not therapist:
+        return HttpResponseForbidden('Therapist account required.')
+
+    specialization = request.POST.get('specialization', '').strip()
+    languages = request.POST.get('languages', '').strip()
+    bio = request.POST.get('bio', '').strip()
+    payout_phone = request.POST.get('payout_phone', '').strip()
+    is_active = 'is_available' in request.POST
+
+    if specialization:
+        therapist.specialization = specialization[:150]
+    if languages:
+        therapist.languages_spoken = languages[:255]
+    if bio:
+        therapist.bio = bio
+    therapist.is_active = is_active
+
+    try:
+        fee = Decimal((request.POST.get('consultation_fee') or str(therapist.consultation_fee)).strip())
+        if fee >= Decimal('0.00'):
+            therapist.consultation_fee = fee
+    except (InvalidOperation, ValueError):
+        pass
+
+    therapist.save()
+    if payout_phone:
+        wallet = get_or_create_therapist_wallet(therapist)
+        wallet.payout_phone = normalize_kenyan_phone(payout_phone) or payout_phone[:30]
+        wallet.save(update_fields=['payout_phone'])
+
+    messages.success(request, 'Therapist profile & fee settings updated.')
+    return redirect('therapists:portal_dashboard')

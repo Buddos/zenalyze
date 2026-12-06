@@ -32,13 +32,16 @@
             --text-secondary: #94a3b8;
             --border-color: #334155;
         }
+        html, body {
+            max-width: 100%;
+            overflow-x: clip;
+        }
         body {
             font-family: 'Inter', sans-serif;
             background: var(--content-bg);
             color: var(--text-primary);
             min-height: 100vh;
             margin: 0;
-            overflow-x: hidden;
         }
         .admin-sidebar {
             width: 270px;
@@ -95,6 +98,8 @@
             margin-left: 270px;
             padding: 1.75rem 2.25rem;
             min-height: 100vh;
+            min-width: 0;
+            overflow-x: clip;
             transition: margin-left 0.3s ease;
         }
         .admin-topbar {
@@ -138,29 +143,34 @@
                 <i class="bi bi-grid-1x2-fill"></i> System Dashboard
             </a>
 
-            <div class="px-3 text-white-50 small text-uppercase fw-bold mt-4 mb-2" style="font-size: 0.65rem; letter-spacing: 0.1em;">Governance & Users</div>
+            <div class="px-3 text-white-50 small text-uppercase fw-bold mt-4 mb-2" style="font-size: 0.65rem; letter-spacing: 0.1em;">Governance &amp; Safety</div>
             <a href="{% url 'administration:users' %}" class="admin-nav-item {% if request.resolver_match.url_name == 'users' %}active{% endif %}">
-                <i class="bi bi-people-fill"></i> User Accounts
+                <i class="bi bi-people-fill"></i> Users &amp; Roles
             </a>
             <a href="{% url 'administration:moderation' %}" class="admin-nav-item {% if request.resolver_match.url_name == 'moderation' %}active{% endif %}">
-                <i class="bi bi-shield-check"></i> Content Moderation
+                <i class="bi bi-shield-check"></i> Moderation &amp; Bans
             </a>
             <a href="{% url 'administration:crisis_alerts' %}" class="admin-nav-item {% if request.resolver_match.url_name == 'crisis_alerts' %}active{% endif %}">
                 <i class="bi bi-exclamation-octagon-fill"></i> Crisis Dispatch
             </a>
 
-            <div class="px-3 text-white-50 small text-uppercase fw-bold mt-4 mb-2" style="font-size: 0.65rem; letter-spacing: 0.1em;">Maintenance</div>
+            <div class="px-3 text-white-50 small text-uppercase fw-bold mt-4 mb-2" style="font-size: 0.65rem; letter-spacing: 0.1em;">Platform Revenue</div>
+            <a href="{% url 'administration:revenue' %}" class="admin-nav-item {% if request.resolver_match.url_name == 'revenue' %}active{% endif %}">
+                <i class="bi bi-graph-up-arrow"></i> Zenalyze Revenue
+            </a>
+
+            <div class="px-3 text-white-50 small text-uppercase fw-bold mt-4 mb-2" style="font-size: 0.65rem; letter-spacing: 0.1em;">System &amp; Audit</div>
             <a href="{% url 'administration:settings' %}" class="admin-nav-item {% if request.resolver_match.url_name == 'settings' %}active{% endif %}">
                 <i class="bi bi-sliders"></i> Global Settings
             </a>
             <a href="{% url 'administration:logs' %}" class="admin-nav-item {% if request.resolver_match.url_name == 'logs' %}active{% endif %}">
-                <i class="bi bi-journal-text"></i> Audit & Activity Logs
+                <i class="bi bi-journal-text"></i> Audit &amp; Activity Logs
             </a>
             <a href="/admin/" class="admin-nav-item text-warning" target="_blank">
                 <i class="bi bi-database-gear"></i> Django Admin (Database)
             </a>
             <a href="{% url 'wellness:dashboard' %}" class="admin-nav-item mt-3 text-info">
-                <i class="bi bi-box-arrow-up-right"></i> Back to User Portal
+                <i class="bi bi-box-arrow-up-right"></i> User Wellness View
             </a>
         </div>
 
@@ -191,6 +201,17 @@
                 </span>
             </div>
         </div>
+
+        {% if messages %}
+        <div class="mb-3">
+            {% for msg in messages %}
+            <div class="alert alert-{{ msg.tags|default:'info' }} alert-dismissible fade show rounded-4 py-2 small" role="alert">
+                {{ msg }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
 
         {% block content %}{% endblock %}
     </main>
