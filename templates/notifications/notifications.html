@@ -406,12 +406,42 @@
         applyNotifFilter();
     }
 
-    function markSingleNotifRead(notifId) {
+    function getNotifCsrfToken() {
+        const input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+        if (input && input.value) return input.value;
+        return typeof getCookie === 'function' ? (getCookie('csrftoken') || '') : '';
+    }
+
+    function updateNotifUnreadCounter(deltaOrZero) {
+        const badge = document.getElementById('notifPageUnreadBadge');
+        if (!badge) return;
+        let nextVal = 0;
+        if (deltaOrZero !== 0) {
+            const cur = parseInt((badge.textContent || '0').replace(/\D/g, ''), 10) || 0;
+            nextVal = Math.max(0, cur + deltaOrZero);
+        }
+        badge.textContent = `${nextVal} Unread`;
+        const dot = document.getElementById('notifBellDot');
+        if (dot) dot.classList.toggle('d-none', nextVal <= 0);
+        const markAllLink = document.getElementById('notifMarkAllLink');
+        if (markAllLink) markAllLink.classList.toggle('d-none', nextVal <= 0);
+    }
+
+    function markSingleNotifRead(notifId, btn) {
+        const item = document.querySelector(`.notif-feed-item[data-notif-id="${notifId}"]`);
+        if (item && item.dataset.notifRead !== 'true') {
+            item.classList.remove('unread');
+            item.dataset.notifRead = 'true';
+            item.querySelector('.notif-unread-dot')?.remove();
+            if (btn) btn.remove();
+            updateNotifUnreadCounter(-1);
+            applyNotifFilter();
+        }
         fetch(`/notifications/${notifId}/read/`, {
             method: 'POST',
             credentials: 'same-origin',
             headers: {
-                'X-CSRFToken': getCookie('csrftoken'),
+                'X-CSRFToken': getNotifCsrfToken(),
                 'X-Requested-With': 'XMLHttpRequest',
             },
         }).then(() => {
@@ -420,9 +450,26 @@
     }
 
     function markAllNotifsReadFromPage() {
-        if (typeof window.markAllNotifsReadLive === 'function') {
-            window.markAllNotifsReadLive();
-        }
+        document.querySelectorAll('#notifFeedList .notif-feed-item.unread').forEach(item => {
+            item.classList.remove('unread');
+            item.dataset.notifRead = 'true';
+            item.querySelector('.notif-unread-dot')?.remove();
+            const markBtn = item.querySelector('button[onclick^="markSingleNotifRead"]');
+            if (markBtn) markBtn.remove();
+        });
+        updateNotifUnreadCounter(0);
+        applyNotifFilter();
+
+        fetch("{% url 'notifications:mark_all_read' %}", {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'X-CSRFToken': getNotifCsrfToken(),
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+        }).then(() => {
+            if (typeof window.zenalyzePollLivePulse === 'function') window.zenalyzePollLivePulse();
+        }).catch(() => {});
     }
 
     document.addEventListener('zenalyze:live-pulse', (event) => {

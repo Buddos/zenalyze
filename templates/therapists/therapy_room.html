@@ -1,0 +1,461 @@
+{% extends 'base_dashboard.html' %}
+
+{% block title %}Therapy Room | Zenalyze{% endblock %}
+{% block page_title %}Private Therapy Room{% endblock %}
+
+{% block extra_css %}
+<style>
+    .room-shell {
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 24px;
+        padding: 1.5rem;
+    }
+    .video-stage {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 1rem;
+    }
+    .video-tile {
+        position: relative;
+        background: #0f172a;
+        border-radius: 20px;
+        overflow: hidden;
+        aspect-ratio: 16 / 10;
+        border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .video-tile video {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+    .video-privacy-mask {
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+        color: #e2e8f0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 1rem;
+        gap: 0.5rem;
+    }
+    .video-name-tag {
+        position: absolute;
+        left: 12px;
+        bottom: 12px;
+        background: rgba(15, 23, 42, 0.78);
+        color: #f8fafc;
+        padding: 0.3rem 0.75rem;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        z-index: 3;
+    }
+    .room-chat-box {
+        background: var(--bg-primary);
+        border: 1px solid var(--border-color);
+        border-radius: 18px;
+        display: flex;
+        flex-direction: column;
+        height: 400px;
+    }
+    .room-chat-messages {
+        flex: 1;
+        overflow-y: auto;
+        padding: 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.65rem;
+    }
+    .room-chat-bubble {
+        max-width: 85%;
+        padding: 0.55rem 0.85rem;
+        border-radius: 14px;
+        font-size: 0.84rem;
+    }
+    .room-chat-bubble.self {
+        align-self: flex-end;
+        background: #10b981;
+        color: #ffffff;
+    }
+    .room-chat-bubble.peer {
+        align-self: flex-start;
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3 px-md-4">
+    <div class="room-shell mb-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3 mb-3 border-bottom border-secondary border-opacity-10">
+            <div>
+                <div class="small text-success fw-semibold mb-1">
+                    <i class="bi bi-shield-lock-fill me-1"></i> Encrypted Temporary Therapy Room &bull; {{ session.duration_minutes }} min
+                </div>
+                <h4 class="fw-bold mb-0">
+                    Session with {{ peer_name }}
+                </h4>
+                <div class="small text-muted">
+                    {{ session.session_date|date:"F j, Y" }}
+                    {% if session.session_time %}at {{ session.session_time|time:"g:i A" }}{% endif %}
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                {% if room_state == 'live' %}
+                <span class="badge bg-success-subtle text-success rounded-pill px-3 py-2 fs-6" id="roomTimerBadge">
+                    <i class="bi bi-clock me-1"></i> <span id="roomCountdown">--:--</span>
+                </span>
+                {% elif room_state == 'upcoming' %}
+                <span class="badge bg-warning-subtle text-warning rounded-pill px-3 py-2">Scheduled</span>
+                {% else %}
+                <span class="badge bg-secondary-subtle text-secondary rounded-pill px-3 py-2">Session Ended</span>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if room_state == 'upcoming' %}
+        <div class="text-center py-5">
+            <div class="display-4 text-warning mb-3"><i class="bi bi-hourglass-split"></i></div>
+            <h4 class="fw-bold mb-2">Your Therapy Room Opens at the Scheduled Time</h4>
+            <p class="text-muted mb-3">
+                This temporary room is locked until <strong>{{ session.session_date|date:"M d, Y" }} {% if session.session_time %}{{ session.session_time|time:"g:i A" }}{% endif %}</strong>.
+            </p>
+            <div class="fs-3 fw-bold text-primary mb-4" id="upcomingCountdown"></div>
+            <a href="{% if is_therapist %}{% url 'therapists:portal_dashboard' %}{% else %}{% url 'therapists:therapists' %}{% endif %}" class="btn btn-outline-secondary rounded-pill px-4">
+                Back
+            </a>
+        </div>
+        {% elif room_state == 'ended' %}
+        <div class="text-center py-5">
+            <div class="display-4 text-secondary mb-3"><i class="bi bi-door-closed-fill"></i></div>
+            <h4 class="fw-bold mb-2">This Temporary Therapy Room Has Closed</h4>
+            <p class="text-muted mb-4">
+                The {{ session.duration_minutes }}-minute therapy session has ended and this private room is now closed.
+            </p>
+            <a href="{% if is_therapist %}{% url 'therapists:portal_dashboard' %}{% else %}{% url 'therapists:therapists' %}{% endif %}" class="btn btn-primary rounded-pill px-4">
+                Return to {% if is_therapist %}Therapist Portal{% else %}Therapists{% endif %}
+            </a>
+        </div>
+        {% else %}
+        <!-- LIVE VIDEO CONFERENCING + CHAT -->
+        <div class="row g-4">
+            <div class="col-lg-8">
+                <div class="video-stage mb-3">
+                    <!-- Remote Participant -->
+                    <div class="video-tile">
+                        <video id="remoteVideo" autoplay playsinline></video>
+                        <div class="video-privacy-mask" id="remotePrivacyMask">
+                            <i class="bi bi-person-circle fs-1 text-secondary"></i>
+                            <div class="fw-semibold" id="remoteStatusText">Waiting for {{ peer_name }} to join...</div>
+                        </div>
+                        <span class="video-name-tag">{{ peer_name }}</span>
+                    </div>
+
+                    <!-- Local Participant -->
+                    <div class="video-tile">
+                        <video id="localVideo" autoplay muted playsinline></video>
+                        <div class="video-privacy-mask d-none" id="localPrivacyMask">
+                            <i class="bi bi-camera-video-off fs-1 text-warning"></i>
+                            <div class="fw-semibold">Camera Hidden (Privacy Mode)</div>
+                            <small class="text-secondary">Only audio &amp; chat are shared</small>
+                        </div>
+                        <span class="video-name-tag">{{ my_name }} (You)</span>
+                    </div>
+                </div>
+
+                <!-- Controls -->
+                <div class="d-flex flex-wrap align-items-center justify-content-center gap-2 p-3 rounded-4 border" style="background: var(--bg-primary);">
+                    <button type="button" class="btn btn-outline-primary rounded-pill px-3 fw-semibold" id="btnToggleCamera" onclick="toggleCamera()">
+                        <i class="bi bi-camera-video-fill me-1"></i> Hide Camera
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-3 fw-semibold" id="btnToggleMic" onclick="toggleMic()">
+                        <i class="bi bi-mic-fill me-1"></i> Mute Mic
+                    </button>
+                    <button type="button" class="btn btn-success rounded-pill px-3 fw-semibold" id="btnStartCall" onclick="startCall(true)">
+                        <i class="bi bi-telephone-fill me-1"></i> Connect Video
+                    </button>
+                    <button type="button" class="btn btn-danger rounded-pill px-3 fw-semibold" onclick="endTherapyRoom()">
+                        <i class="bi bi-telephone-x-fill me-1"></i> End Session
+                    </button>
+                </div>
+            </div>
+
+            <!-- Live In-Room Chat -->
+            <div class="col-lg-4">
+                <div class="room-chat-box">
+                    <div class="px-3 py-2 border-bottom border-secondary border-opacity-10 fw-bold small">
+                        <i class="bi bi-chat-dots-fill text-success me-1"></i> Live Session Chat
+                    </div>
+                    <div class="room-chat-messages" id="roomChatMessages"></div>
+                    <form class="p-2 border-top border-secondary border-opacity-10 d-flex gap-2" onsubmit="sendRoomChat(event)">
+                        <input type="text" id="roomChatInput" class="form-control form-control-sm rounded-pill" placeholder="Type a message..." autocomplete="off">
+                        <button type="submit" class="btn btn-sm btn-success rounded-pill px-3">Send</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    const ROOM_STATE = "{{ room_state }}";
+    const SIGNAL_URL = "{% url 'therapists:room_signal' session.room_code %}";
+    const IS_INITIATOR = {{ is_therapist|yesno:"true,false" }};
+    let secondsUntilStart = {{ seconds_until_start|default:0 }};
+    let secondsRemaining = {{ seconds_remaining|default:0 }};
+
+    function getCsrf() {
+        const el = document.querySelector('input[name="csrfmiddlewaretoken"]');
+        if (el && el.value) return el.value;
+        const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+        return m ? decodeURIComponent(m[1]) : '';
+    }
+
+    if (ROOM_STATE === 'upcoming') {
+        const upEl = document.getElementById('upcomingCountdown');
+        function tickUpcoming() {
+            if (secondsUntilStart <= 0) {
+                window.location.reload();
+                return;
+            }
+            const h = Math.floor(secondsUntilStart / 3600);
+            const m = Math.floor((secondsUntilStart % 3600) / 60);
+            const s = secondsUntilStart % 60;
+            if (upEl) upEl.textContent = `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+            secondsUntilStart -= 1;
+        }
+        tickUpcoming();
+        setInterval(tickUpcoming, 1000);
+        return;
+    }
+
+    if (ROOM_STATE !== 'live') return;
+
+    let localStream = null;
+    let pc = null;
+    let cameraHidden = false;
+    let micMuted = false;
+    let sinceId = 0;
+
+    const localVideo = document.getElementById('localVideo');
+    const remoteVideo = document.getElementById('remoteVideo');
+    const localMask = document.getElementById('localPrivacyMask');
+    const remoteMask = document.getElementById('remotePrivacyMask');
+    const remoteStatusText = document.getElementById('remoteStatusText');
+
+    function updateCountdown() {
+        const el = document.getElementById('roomCountdown');
+        if (secondsRemaining <= 0) {
+            if (el) el.textContent = '00:00';
+            cleanupAndClose();
+            return;
+        }
+        const m = Math.floor(secondsRemaining / 60);
+        const s = secondsRemaining % 60;
+        if (el) el.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        secondsRemaining -= 1;
+    }
+    updateCountdown();
+    setInterval(updateCountdown, 1000);
+
+    async function postSignal(signal_type, payload) {
+        return fetch(SIGNAL_URL, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': getCsrf(),
+            },
+            body: JSON.stringify({ signal_type, payload }),
+        });
+    }
+
+    async function ensureLocalMedia() {
+        if (localStream) return localStream;
+        try {
+            localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        } catch (_) {
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+                cameraHidden = true;
+                localMask?.classList.remove('d-none');
+            } catch (__) {
+                localStream = new MediaStream();
+                cameraHidden = true;
+                localMask?.classList.remove('d-none');
+            }
+        }
+        if (localVideo) localVideo.srcObject = localStream;
+        return localStream;
+    }
+
+    function createPeerConnection() {
+        if (pc) return pc;
+        pc = new RTCPeerConnection({
+            iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+        });
+        pc.onicecandidate = (ev) => {
+            if (ev.candidate) postSignal('ice', ev.candidate);
+        };
+        pc.ontrack = (ev) => {
+            if (remoteVideo && ev.streams[0]) {
+                remoteVideo.srcObject = ev.streams[0];
+                remoteMask?.classList.add('d-none');
+            }
+        };
+        if (localStream) {
+            localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+        }
+        return pc;
+    }
+
+    window.startCall = async function (createOffer) {
+        await ensureLocalMedia();
+        const conn = createPeerConnection();
+        await postSignal('media_state', { video_enabled: !cameraHidden, audio_enabled: !micMuted });
+        if (createOffer) {
+            const offer = await conn.createOffer();
+            await conn.setLocalDescription(offer);
+            await postSignal('offer', offer);
+        }
+    };
+
+    window.toggleCamera = async function () {
+        await ensureLocalMedia();
+        cameraHidden = !cameraHidden;
+        localStream.getVideoTracks().forEach(t => { t.enabled = !cameraHidden; });
+        localMask?.classList.toggle('d-none', !cameraHidden);
+        const btn = document.getElementById('btnToggleCamera');
+        if (btn) {
+            btn.innerHTML = cameraHidden
+                ? '<i class="bi bi-camera-video-off-fill me-1"></i> Reveal Camera'
+                : '<i class="bi bi-camera-video-fill me-1"></i> Hide Camera';
+        }
+        postSignal('media_state', { video_enabled: !cameraHidden, audio_enabled: !micMuted });
+    };
+
+    window.toggleMic = async function () {
+        await ensureLocalMedia();
+        micMuted = !micMuted;
+        localStream.getAudioTracks().forEach(t => { t.enabled = !micMuted; });
+        const btn = document.getElementById('btnToggleMic');
+        if (btn) {
+            btn.innerHTML = micMuted
+                ? '<i class="bi bi-mic-mute-fill me-1"></i> Unmute Mic'
+                : '<i class="bi bi-mic-fill me-1"></i> Mute Mic';
+        }
+        postSignal('media_state', { video_enabled: !cameraHidden, audio_enabled: !micMuted });
+    };
+
+    window.sendRoomChat = async function (event) {
+        event.preventDefault();
+        const input = document.getElementById('roomChatInput');
+        const text = (input?.value || '').trim();
+        if (!text) return;
+        input.value = '';
+        await postSignal('chat', { text });
+        pollSignals();
+    };
+
+    window.endTherapyRoom = async function () {
+        await postSignal('end', {});
+        cleanupAndClose();
+    };
+
+    function cleanupAndClose() {
+        if (localStream) {
+            localStream.getTracks().forEach(t => t.stop());
+            localStream = null;
+        }
+        if (pc) {
+            pc.close();
+            pc = null;
+        }
+        window.location.reload();
+    }
+
+    function appendChatBubble(senderName, text, isSelf) {
+        const box = document.getElementById('roomChatMessages');
+        if (!box) return;
+        const div = document.createElement('div');
+        div.className = 'room-chat-bubble ' + (isSelf ? 'self' : 'peer');
+        const nameEl = document.createElement('div');
+        nameEl.className = 'fw-bold mb-1';
+        nameEl.style.fontSize = '0.7rem';
+        nameEl.textContent = isSelf ? 'You' : senderName;
+        const msgEl = document.createElement('div');
+        msgEl.textContent = text;
+        div.appendChild(nameEl);
+        div.appendChild(msgEl);
+        box.appendChild(div);
+        box.scrollTop = box.scrollHeight;
+    }
+
+    async function pollSignals() {
+        try {
+            const res = await fetch(`${SIGNAL_URL}?since_id=${sinceId}`, { credentials: 'same-origin', cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.room_state === 'ended') {
+                cleanupAndClose();
+                return;
+            }
+            if (typeof data.seconds_remaining === 'number') {
+                secondsRemaining = data.seconds_remaining;
+            }
+            for (const sig of (data.signals || [])) {
+                sinceId = Math.max(sinceId, sig.id);
+                let payload = {};
+                try { payload = JSON.parse(sig.payload || '{}'); } catch (_) {}
+
+                if (sig.signal_type === 'chat') {
+                    appendChatBubble(sig.sender_name, payload.text || '', sig.is_self);
+                    continue;
+                }
+                if (sig.is_self) continue;
+
+                if (sig.signal_type === 'media_state') {
+                    const hidden = payload.video_enabled === false;
+                    remoteMask?.classList.toggle('d-none', !hidden);
+                    if (remoteStatusText) {
+                        remoteStatusText.textContent = hidden
+                            ? `${sig.sender_name} has hidden their camera (Privacy Mode)`
+                            : `${sig.sender_name} joined`;
+                    }
+                } else if (sig.signal_type === 'offer') {
+                    await ensureLocalMedia();
+                    const conn = createPeerConnection();
+                    await conn.setRemoteDescription(new RTCSessionDescription(payload));
+                    const answer = await conn.createAnswer();
+                    await conn.setLocalDescription(answer);
+                    await postSignal('answer', answer);
+                } else if (sig.signal_type === 'answer' && pc) {
+                    await pc.setRemoteDescription(new RTCSessionDescription(payload));
+                } else if (sig.signal_type === 'ice' && pc) {
+                    try { await pc.addIceCandidate(new RTCIceCandidate(payload)); } catch (_) {}
+                } else if (sig.signal_type === 'end') {
+                    cleanupAndClose();
+                    return;
+                }
+            }
+        } catch (_) {}
+    }
+
+    ensureLocalMedia().then(() => {
+        if (IS_INITIATOR) startCall(true);
+    });
+    setInterval(pollSignals, 1500);
+    pollSignals();
+})();
+</script>
+{% endblock %}

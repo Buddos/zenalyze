@@ -102,17 +102,6 @@
             </li>
         </ul>
 
-        {% if user.role == 'therapist' %}
-        <div class="nav-section mt-3">Therapist Workspace</div>
-        <ul class="nav-list">
-            <li class="nav-item">
-                <a href="{% url 'therapists:portal_dashboard' %}" class="nav-link {% if active_nav == 'therapist_portal' %}active{% endif %}">
-                    <i class="bi bi-person-workspace"></i> <span>Therapist Portal</span>
-                </a>
-            </li>
-        </ul>
-        {% endif %}
-
         {% if user.is_admin_user %}
         <div class="nav-section mt-3">Administration</div>
         <ul class="nav-list">
@@ -146,7 +135,7 @@
     </div>
 
     <div class="sidebar-footer">
-        <div class="sidebar-user">
+        <a href="{% if user.role == 'therapist' %}{% url 'therapists:portal_dashboard' %}{% else %}{% url 'accounts:profile' %}{% endif %}" class="sidebar-user text-decoration-none">
             <div class="sidebar-avatar">
                 {% if user.avatar_display_url %}
                     <img src="{{ user.avatar_display_url }}" alt="Avatar">
@@ -157,23 +146,9 @@
             <div class="sidebar-user-info">
                 <div class="sidebar-user-name">{{ user.display_title }}</div>
                 <div class="sidebar-user-role">
-                    {% if user.role == 'therapist' %}
-        <div class="nav-section mt-3">Therapist Workspace</div>
-        <ul class="nav-list">
-            <li class="nav-item">
-                <a href="{% url 'therapists:portal_dashboard' %}" class="nav-link {% if active_nav == 'therapist_portal' %}active{% endif %}">
-                    <i class="bi bi-person-workspace"></i> <span>Therapist Portal</span>
-                </a>
-            </li>
-        </ul>
-        {% endif %}
-
-        {% if user.is_admin_user %}Admin{% else %}{{ user.streak_days }} day streak{% endif %}
+                    {% if user.role == 'therapist' %}Therapist Portal{% elif user.is_admin_user %}Admin{% else %}{{ user.streak_days }} day streak{% endif %}
                 </div>
             </div>
-            <a href="{% url 'accounts:logout' %}" class="sidebar-logout" title="Sign Out">
-                <i class="bi bi-box-arrow-right"></i>
-            </a>
-        </div>
+        </a>
     </div>
 </aside>

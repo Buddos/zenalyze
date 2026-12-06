@@ -1,6 +1,9 @@
+from datetime import datetime, time, timedelta
 from decimal import Decimal, ROUND_HALF_UP
+import uuid
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class Therapist(models.Model):
@@ -107,14 +110,58 @@ class TherapySession(models.Model):
     platform_fee_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     therapist_net_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     therapist_notified_at = models.DateTimeField(null=True, blank=True)
+    room_code = models.CharField(max_length=32, unique=True, null=True, blank=True)
+    room_ended_at = models.DateTimeField(null=True, blank=True)
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['-session_date', '-created_at']
 
+    def save(self, *args, **kwargs):
+        if not self.room_code:
+            self.room_code = uuid.uuid4().hex[:16]
+        super().save(*args, **kwargs)
+
+    @property
+    def room_url(self):
+        return f'/therapy/room/{self.room_code}/' if self.room_code else ''
+
+    @property
+    def scheduled_start_dt(self):
+        start_time = self.session_time or time(0, 0)
+        naive_dt = datetime.combine(self.session_date, start_time)
+        return timezone.make_aware(naive_dt, timezone.get_current_timezone())
+
+    @property
+    def scheduled_end_dt(self):
+        if not self.session_time:
+            return self.scheduled_start_dt + timedelta(hours=24)
+        return self.scheduled_start_dt + timedelta(minutes=max(15, int(self.duration_minutes or 50)))
+
+    def room_access_state(self, now=None):
+        now = now or timezone.now()
+        if self.status in ('completed', 'cancelled') or self.room_ended_at is not None:
+            return 'ended'
+        if now < self.scheduled_start_dt:
+            return 'upcoming'
+        if now >= self.scheduled_end_dt:
+            return 'ended'
+        return 'live'
+
     def __str__(self):
         return f"{self.user.username} with {self.therapist.name} on {self.session_date}"
+
+
+class TherapyRoomSignal(models.Model):
+    session = models.ForeignKey(TherapySession, on_delete=models.CASCADE, related_name='room_signals')
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='therapy_room_signals')
+    signal_type = models.CharField(max_length=20)  # offer, answer, ice, media_state, chat, presence, end
+    payload = models.TextField(blank=True, default='{}')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
 
 
 class TherapyPaymentTransaction(models.Model):

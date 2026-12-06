@@ -1,9 +1,11 @@
+from datetime import timedelta
 from decimal import Decimal
 import json
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.notifications.models import Notification
 from .models import (
@@ -279,4 +281,93 @@ class TherapistPortalAndUITests(TestCase):
         self.assertRedirects(prof_res, reverse('therapists:portal_dashboard'))
         therapist.refresh_from_db()
         self.assertEqual(therapist.consultation_fee, Decimal('2500.00'))
+
+    def test_temporary_therapy_room_time_gate_signaling_and_auto_close(self):
+        therapist_user = User.objects.create_user(
+            username='room_therapist',
+            email='room_therapist@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+        )
+        therapist = Therapist.objects.create(
+            user=therapist_user,
+            name='Dr. Room Therapist',
+            consultation_fee=Decimal('1000.00'),
+            is_verified=True,
+            is_active=True,
+        )
+        outsider = User.objects.create_user(
+            username='outsider_user',
+            email='outsider@example.test',
+            password='safe-test-pass-123',
+        )
+
+        # 1. Future session -> room is upcoming (locked)
+        future_dt = timezone.localtime(timezone.now() + timedelta(hours=2))
+        future_session, _ = create_booking_with_payment(
+            user=self.client_user,
+            therapist=therapist,
+            session_date=future_dt.date(),
+            session_time=future_dt.time().replace(microsecond=0),
+            provider='instant_checkout',
+            auto_confirm=True,
+        )
+        self.assertTrue(future_session.room_code)
+        self.assertTrue(Notification.objects.filter(user=self.client_user, link=future_session.room_url).exists())
+        self.assertTrue(Notification.objects.filter(user=therapist_user, link=future_session.room_url).exists())
+
+        self.client.force_login(self.client_user)
+        up_res = self.client.get(reverse('therapists:room', args=[future_session.room_code]))
+        self.assertEqual(up_res.status_code, 200)
+        self.assertContains(up_res, 'Your Therapy Room Opens at the Scheduled Time')
+        sig_blocked = self.client.post(
+            reverse('therapists:room_signal', args=[future_session.room_code]),
+            data=json.dumps({'signal_type': 'chat', 'payload': {'text': 'hello'}}),
+            content_type='application/json',
+        )
+        self.assertEqual(sig_blocked.status_code, 403)
+
+        # 2. Outsider gets 403 Forbidden
+        self.client.force_login(outsider)
+        self.assertEqual(self.client.get(reverse('therapists:room', args=[future_session.room_code])).status_code, 403)
+
+        # 3. Live session (started 10 mins ago, 50 min duration) -> room is live & signaling works
+        live_start = timezone.localtime(timezone.now() - timedelta(minutes=10))
+        live_session, _ = create_booking_with_payment(
+            user=self.client_user,
+            therapist=therapist,
+            session_date=live_start.date(),
+            session_time=live_start.time().replace(microsecond=0),
+            provider='instant_checkout',
+            auto_confirm=True,
+        )
+        self.client.force_login(self.client_user)
+        live_res = self.client.get(reverse('therapists:room', args=[live_session.room_code]))
+        self.assertEqual(live_res.status_code, 200)
+        self.assertContains(live_res, 'Hide Camera')
+
+        # Client sends privacy camera state & chat
+        cam_res = self.client.post(
+            reverse('therapists:room_signal', args=[live_session.room_code]),
+            data=json.dumps({'signal_type': 'media_state', 'payload': {'video_enabled': False}}),
+            content_type='application/json',
+        )
+        self.assertEqual(cam_res.status_code, 200)
+
+        # Therapist receives signal and ends the session
+        self.client.force_login(therapist_user)
+        poll_res = self.client.get(reverse('therapists:room_signal', args=[live_session.room_code]))
+        self.assertEqual(poll_res.status_code, 200)
+        self.assertEqual(len(poll_res.json()['signals']), 1)
+
+        end_res = self.client.post(
+            reverse('therapists:room_signal', args=[live_session.room_code]),
+            data=json.dumps({'signal_type': 'end', 'payload': {}}),
+            content_type='application/json',
+        )
+        self.assertEqual(end_res.status_code, 200)
+        self.assertEqual(end_res.json()['room_state'], 'ended')
+
+        closed_res = self.client.get(reverse('therapists:room', args=[live_session.room_code]))
+        self.assertContains(closed_res, 'This Temporary Therapy Room Has Closed')
 

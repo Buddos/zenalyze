@@ -164,6 +164,11 @@
                 {% endif %}
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
+                {% if session.room_code and session.status != 'completed' and session.status != 'cancelled' %}
+                <a href="{% url 'therapists:room' session.room_code %}" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold">
+                    <i class="bi bi-camera-video-fill me-1"></i> Therapy Room
+                </a>
+                {% endif %}
                 <span class="badge {% if session.payment_status == 'released' %}bg-success{% elif session.payment_status == 'paid' %}bg-info text-dark{% else %}bg-warning text-dark{% endif %} rounded-pill px-3 py-2">
                     {{ session.get_payment_status_display }}
                 </span>

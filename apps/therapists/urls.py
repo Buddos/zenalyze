@@ -16,4 +16,6 @@ urlpatterns = [
     path('therapy/portal/register/', views.therapist_register_view, name='portal_register'),
     path('therapy/portal/login/', views.therapist_login_view, name='portal_login'),
     path('therapy/portal/profile/', views.therapist_profile_update_view, name='portal_profile'),
+    path('therapy/room/<str:room_code>/', views.therapy_room_view, name='room'),
+    path('therapy/room/<str:room_code>/signal/', views.therapy_room_signal_api, name='room_signal'),
 ]

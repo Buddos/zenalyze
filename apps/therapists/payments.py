@@ -48,6 +48,7 @@ def notify_therapist_and_client(session):
     date_str = session.session_date.strftime('%b %d, %Y')
     time_str = session.session_time.strftime('%I:%M %p') if session.session_time else 'Flexible time'
 
+    room_link = session.room_url or '/therapy/'
     if therapist.user_id:
         Notification.objects.create(
             user=therapist.user,
@@ -56,9 +57,9 @@ def notify_therapist_and_client(session):
             message=(
                 f'{client_name} booked a {session.duration_minutes}-min session on {date_str} '
                 f'at {time_str}. KES {session.therapist_net_amount:,.2f} has been credited to your '
-                f'escrow wallet (after KES {session.platform_fee_amount:,.2f} Zenalyze platform fee).'
+                f'escrow wallet. Therapy Room: {room_link}'
             ),
-            link='/therapy/wallet/',
+            link=room_link,
             icon='calendar-check',
             priority='high',
         )
@@ -89,11 +90,12 @@ def notify_therapist_and_client(session):
         type='wellness',
         title=f'Session Confirmed with {therapist.name}',
         message=(
-            f'Your session on {date_str} ({time_str}) is confirmed. '
-            f'KES {session.gross_amount:,.2f} is safely held in escrow until your session completes.'
+            f'Your {session.duration_minutes}-min session on {date_str} ({time_str}) is confirmed. '
+            f'Your temporary Therapy Room ({room_link}) unlocks at the scheduled session time.'
         ),
-        link='/therapy/',
+        link=room_link,
         icon='check-circle',
+        priority='high',
     )
     cache.delete(f'ctx_notifs_{session.user_id}')
 
@@ -214,6 +216,8 @@ def release_session_funds(session):
         return False
 
     locked_session.status = 'completed'
+    if not locked_session.room_ended_at:
+        locked_session.room_ended_at = timezone.now()
     if locked_session.payment_status == 'paid' and locked_session.therapist_net_amount > Decimal('0.00'):
         wallet = get_or_create_therapist_wallet(locked_session.therapist)
         release_amount = min(locked_session.therapist_net_amount, wallet.pending_balance)
@@ -233,7 +237,7 @@ def release_session_funds(session):
         )
         locked_session.payment_status = 'released'
 
-    locked_session.save(update_fields=['status', 'payment_status'])
+    locked_session.save(update_fields=['status', 'payment_status', 'room_ended_at'])
     return True
 
 

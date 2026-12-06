@@ -65,7 +65,10 @@ def mark_read_view(request, notif_id):
 @login_required
 @require_POST
 def mark_all_read_view(request):
-    Notification.objects.filter(user=request.user, is_read=False).update(
+    Notification.objects.filter(
+        Q(user=request.user) | Q(is_global=True),
+        is_read=False,
+    ).update(
         is_read=True, read_at=timezone.now()
     )
     cache.delete(f'ctx_notifs_{request.user.pk}')

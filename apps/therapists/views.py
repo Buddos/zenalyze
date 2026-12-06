@@ -8,6 +8,7 @@ from django.db import transaction
 from django.db.models import Sum
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
@@ -18,6 +19,7 @@ from .models import (
     Therapist,
     TherapyPaymentTransaction,
     TherapyResource,
+    TherapyRoomSignal,
     TherapySession,
     WalletTransaction,
 )
@@ -302,3 +304,109 @@ def therapist_profile_update_view(request):
 
     messages.success(request, 'Therapist profile & fee settings updated.')
     return redirect('therapists:portal_dashboard')
+
+
+def _is_room_participant(user, session):
+    return user.is_authenticated and (
+        session.user_id == user.id or (session.therapist.user_id and session.therapist.user_id == user.id)
+    )
+
+
+@login_required
+def therapy_room_view(request, room_code):
+    session = get_object_or_404(
+        TherapySession.objects.select_related('user', 'therapist', 'therapist__user'),
+        room_code=room_code,
+    )
+    if not _is_room_participant(request.user, session):
+        return HttpResponseForbidden('Only the booked client and assigned therapist can enter this therapy room.')
+
+    now = timezone.now()
+    room_state = session.room_access_state(now=now)
+    seconds_until_start = max(0, int((session.scheduled_start_dt - now).total_seconds()))
+    seconds_remaining = max(0, int((session.scheduled_end_dt - now).total_seconds()))
+    is_therapist = bool(session.therapist.user_id and session.therapist.user_id == request.user.id)
+    peer_name = session.user.display_title if is_therapist else session.therapist.name
+
+    return render(request, 'therapists/therapy_room.html', {
+        'session': session,
+        'room_state': room_state,
+        'seconds_until_start': seconds_until_start,
+        'seconds_remaining': seconds_remaining,
+        'is_therapist': is_therapist,
+        'peer_name': peer_name,
+        'my_name': request.user.display_title,
+    })
+
+
+@login_required
+def therapy_room_signal_api(request, room_code):
+    session = get_object_or_404(
+        TherapySession.objects.select_related('user', 'therapist'),
+        room_code=room_code,
+    )
+    if not _is_room_participant(request.user, session):
+        return JsonResponse({'status': 'forbidden'}, status=403)
+
+    now = timezone.now()
+    room_state = session.room_access_state(now=now)
+
+    if request.method == 'POST':
+        try:
+            body = json.loads(request.body.decode('utf-8') or '{}')
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            body = {}
+        signal_type = (body.get('signal_type') or '').strip()[:20]
+        payload = body.get('payload', {})
+        if not isinstance(payload, str):
+            payload = json.dumps(payload)
+
+        if signal_type == 'end':
+            session.room_ended_at = now
+            session.save(update_fields=['room_ended_at'])
+            TherapyRoomSignal.objects.create(
+                session=session,
+                sender=request.user,
+                signal_type='end',
+                payload=json.dumps({'ended_by': request.user.display_title}),
+            )
+            return JsonResponse({'status': 'ok', 'room_state': 'ended'})
+
+        if room_state != 'live':
+            return JsonResponse({'status': 'closed', 'room_state': room_state}, status=403)
+
+        if signal_type not in ('offer', 'answer', 'ice', 'media_state', 'chat', 'presence'):
+            return JsonResponse({'status': 'invalid_signal'}, status=400)
+
+        sig = TherapyRoomSignal.objects.create(
+            session=session,
+            sender=request.user,
+            signal_type=signal_type,
+            payload=payload[:16000],
+        )
+        return JsonResponse({'status': 'ok', 'id': sig.id})
+
+    since_id = 0
+    try:
+        since_id = int(request.GET.get('since_id', 0) or 0)
+    except (TypeError, ValueError):
+        since_id = 0
+
+    signals = [
+        {
+            'id': s.id,
+            'sender_id': s.sender_id,
+            'sender_name': s.sender.display_title,
+            'is_self': s.sender_id == request.user.id,
+            'signal_type': s.signal_type,
+            'payload': s.payload,
+        }
+        for s in TherapyRoomSignal.objects.filter(session=session, id__gt=since_id).select_related('sender')[:80]
+    ]
+    seconds_remaining = max(0, int((session.scheduled_end_dt - now).total_seconds()))
+    return JsonResponse({
+        'status': 'ok',
+        'room_state': room_state,
+        'seconds_remaining': seconds_remaining,
+        'signals': signals,
+    })
