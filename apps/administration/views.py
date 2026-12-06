@@ -1,11 +1,15 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, user_passes_test
+from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Q, Sum
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
 from django.utils.crypto import get_random_string
 from django.views.decorators.http import require_POST
+import os
+import requests as http_requests
 
 from apps.accounts.models import User, UserActivityLog, UserSettings
 from apps.notifications.models import Notification
@@ -161,11 +165,13 @@ def admin_users_view(request):
     active_ban_user_ids = set(
         ChatBlacklist.objects.filter(is_active=True).values_list('user_id', flat=True)
     )
+    newly_created_therapist = request.session.pop('newly_created_therapist', None)
 
     return render(request, 'administration/admin_users.html', {
         'users': users[:50],
         'pending_therapists': pending_therapists,
         'active_ban_user_ids': active_ban_user_ids,
+        'newly_created_therapist': newly_created_therapist,
         'query': query,
         'role_filter': role_filter,
     })
@@ -223,6 +229,92 @@ def reject_therapist_view(request, therapist_id):
     return redirect('administration:users')
 
 
+def _send_therapist_credentials_email(request, *, email, username, full_name, temp_password):
+    """Send temporary login credentials to a newly added therapist via Supabase or SMTP."""
+    login_url = request.build_absolute_uri('/auth/login/?role=therapist')
+    subject = 'Welcome to Zenalyze Therapist Portal — Your Temporary Login Credentials'
+    body = (
+        f'Hello {full_name},\n\n'
+        'Your certified therapist account on Zenalyze has been created by an administrator.\n\n'
+        f'Registered Email: {email}\n'
+        f'Username: {username}\n'
+        f'Temporary Password: {temp_password}\n'
+        f'Therapist Portal Sign In: {login_url}\n\n'
+        'For your security, you will be prompted to set a new personal password on your first sign-in.\n'
+    )
+
+    supabase_url = getattr(settings, 'SUPABASE_URL', '').rstrip('/')
+    service_key = (
+        os.environ.get('SUPABASE_SERVICE_ROLE_KEY')
+        or os.environ.get('SUPABASE_SECRET_KEY')
+        or os.environ.get('SUPABASE_SERVICE_KEY')
+        or ''
+    ).strip()
+
+    # 1. Try Supabase Edge Function if configured, otherwise Supabase Auth Invite
+    if supabase_url and service_key:
+        fn_name = os.environ.get('SUPABASE_EMAIL_FUNCTION', '').strip()
+        headers = {
+            'apikey': service_key,
+            'Authorization': f'Bearer {service_key}',
+            'Content-Type': 'application/json',
+        }
+        try:
+            if fn_name:
+                resp = http_requests.post(
+                    f'{supabase_url}/functions/v1/{fn_name}',
+                    headers=headers,
+                    json={
+                        'to': email,
+                        'email': email,
+                        'username': username,
+                        'full_name': full_name,
+                        'temporary_password': temp_password,
+                        'login_url': login_url,
+                        'subject': subject,
+                        'text': body,
+                    },
+                    timeout=10,
+                )
+            else:
+                resp = http_requests.post(
+                    f'{supabase_url}/auth/v1/invite',
+                    headers=headers,
+                    json={
+                        'email': email,
+                        'data': {
+                            'username': username,
+                            'full_name': full_name,
+                            'temporary_password': temp_password,
+                            'login_url': login_url,
+                        },
+                        'redirect_to': login_url,
+                    },
+                    timeout=10,
+                )
+            if 200 <= resp.status_code < 300:
+                return True, 'Supabase'
+        except http_requests.RequestException:
+            pass
+
+    # 2. Fallback to Django SMTP (when EMAIL_HOST is configured or in test mode)
+    if getattr(settings, 'EMAIL_HOST', '') or 'locmem' in getattr(settings, 'EMAIL_BACKEND', ''):
+        try:
+            sent_count = send_mail(
+                subject=subject,
+                message=body,
+                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@zenalyze.app'),
+                recipient_list=[email],
+                fail_silently=False,
+            )
+            if sent_count:
+                return True, 'email'
+        except Exception:
+            pass
+
+    return False, None
+
+
 @user_passes_test(is_admin_check, login_url='/auth/login/')
 @require_POST
 def admin_add_therapist_view(request):
@@ -256,7 +348,10 @@ def admin_add_therapist_view(request):
         messages.error(request, f'Email "{email}" is already registered.')
         return redirect('administration:users')
 
-    temp_password = get_random_string(12)
+    temp_password = get_random_string(
+        10,
+        allowed_chars='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789',
+    )
     with transaction.atomic():
         user = User.objects.create_user(
             username=username,
@@ -301,13 +396,24 @@ def admin_add_therapist_view(request):
             ip_address=request.META.get('REMOTE_ADDR'),
         )
 
+    email_sent, delivery_channel = _send_therapist_credentials_email(
+        request,
+        email=email,
+        username=username,
+        full_name=full_name,
+        temp_password=temp_password,
+    )
+    request.session['newly_created_therapist'] = {
+        'full_name': full_name,
+        'username': username,
+        'email': email,
+        'temp_password': temp_password,
+        'email_sent': email_sent,
+        'delivery_channel': delivery_channel,
+    }
     messages.success(
         request,
-        (
-            f'Therapist "{full_name}" added and certified! '
-            f'Temporary login password for @{username}: {temp_password} '
-            '(They will be prompted to change it on first sign-in.)'
-        ),
+        f'Therapist "{full_name}" added and certified! Copy their temporary login credentials below.',
     )
     return redirect('administration:users')
 
@@ -405,6 +511,49 @@ def delete_user_view(request, user_id):
     )
     u.delete()
     messages.success(request, f'User @{username_copy} has been permanently removed from the platform.')
+    return redirect('administration:users')
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def execute_user_action_view(request, user_id):
+    action = request.POST.get('user_action', '').strip().lower()
+    if action == 'activate':
+        u = get_object_or_404(User, id=user_id)
+        if not u.is_active:
+            u.is_active = True
+            u.save(update_fields=['is_active'])
+            UserActivityLog.objects.create(
+                user=u,
+                action='admin_activate_user',
+                details=f'Account activated by {request.user.username}',
+                ip_address=request.META.get('REMOTE_ADDR'),
+            )
+        messages.success(request, f'User @{u.username} activated.')
+        return redirect('administration:users')
+    if action == 'deactivate':
+        u = get_object_or_404(User, id=user_id)
+        if u == request.user:
+            messages.error(request, 'You cannot deactivate your own admin account.')
+            return redirect('administration:users')
+        u.is_active = False
+        u.save(update_fields=['is_active'])
+        UserActivityLog.objects.create(
+            user=u,
+            action='admin_suspend_user',
+            details=f'Account deactivated by {request.user.username}',
+            ip_address=request.META.get('REMOTE_ADDR'),
+        )
+        messages.warning(request, f'User @{u.username} deactivated.')
+        return redirect('administration:users')
+    if action in ('suspend', 'block'):
+        return suspend_user_view(request, user_id)
+    if action in ('unsuspend', 'unblock'):
+        return unsuspend_user_view(request, user_id)
+    if action == 'remove':
+        return delete_user_view(request, user_id)
+
+    messages.error(request, 'Please choose a valid user action to execute.')
     return redirect('administration:users')
 
 @user_passes_test(is_admin_check, login_url='/auth/login/')

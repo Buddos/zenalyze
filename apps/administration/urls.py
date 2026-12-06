@@ -11,6 +11,7 @@ urlpatterns = [
     path('admin/users/<int:user_id>/suspend/', views.suspend_user_view, name='suspend_user'),
     path('admin/users/<int:user_id>/unsuspend/', views.unsuspend_user_view, name='unsuspend_user'),
     path('admin/users/<int:user_id>/delete/', views.delete_user_view, name='delete_user'),
+    path('admin/users/<int:user_id>/action/', views.execute_user_action_view, name='execute_user_action'),
     path('admin/users/<int:user_id>/role/', views.update_user_role_view, name='update_user_role'),
     path('admin/therapists/add/', views.admin_add_therapist_view, name='add_therapist'),
     path('admin/therapists/<int:therapist_id>/approve/', views.approve_therapist_view, name='approve_therapist'),

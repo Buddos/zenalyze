@@ -121,20 +121,24 @@ def login_view(request):
     
     if request.method == 'POST':
         identifier = request.POST.get('username', '').strip()
+        if identifier.startswith('@') and '.' not in identifier:
+            identifier = identifier[1:]
         password = request.POST.get('password', '')
         
         # Identifier can be username or email
         user = None
         matched_user = None
         if '@' in identifier:
-            try:
-                matched_user = User.objects.get(email__iexact=identifier)
-                user = authenticate(request, username=matched_user.username, password=password)
-            except User.DoesNotExist:
-                user = None
+            matched_user = User.objects.filter(email__iexact=identifier).first()
         else:
-            matched_user = User.objects.filter(username=identifier).first()
-            user = authenticate(request, username=identifier, password=password)
+            matched_user = User.objects.filter(username=identifier).first() or User.objects.filter(username__iexact=identifier).first()
+
+        if matched_user:
+            user = authenticate(request, username=matched_user.username, password=password)
+            if user is None and password != password.strip():
+                user = authenticate(request, username=matched_user.username, password=password.strip())
+                if user is not None:
+                    password = password.strip()
             
         if user is not None:
             if getattr(user, 'role', '') == 'therapist' and not (user.is_superuser or user.is_staff):
@@ -442,25 +446,26 @@ def profile_view(request):
         else:
             avatar_upload = request.FILES.get('avatar')
             if avatar_upload:
-                if getattr(settings, 'IS_VERCEL', False):
-                    try:
-                        user.avatar_url = _upload_avatar_to_supabase(avatar_upload, user.id)
+                try:
+                    content, _ext, content_type = _validate_avatar_upload(avatar_upload)
+                    if user.avatar:
+                        user.avatar.delete(save=False)
                         user.avatar = ''
-                    except ValidationError as error:
-                        avatar_error = error.messages[0]
-                else:
-                    try:
-                        content, _ext, content_type = _validate_avatar_upload(avatar_upload)
-                        if user.avatar:
-                            user.avatar.delete(save=False)
-                            user.avatar = ''
-                        now = timezone.now()
-                        user.avatar_data = content
-                        user.avatar_content_type = content_type
-                        user.avatar_updated_at = now
+                    now = timezone.now()
+                    user.avatar_data = content
+                    user.avatar_content_type = content_type
+                    user.avatar_updated_at = now
+                    if getattr(settings, 'IS_VERCEL', False):
+                        try:
+                            avatar_upload.seek(0)
+                            user.avatar_url = _upload_avatar_to_supabase(avatar_upload, user.id)
+                        except ValidationError:
+                            # Fallback to DB-backed /profile/avatar/<id>/ when Supabase Storage is unconfigured
+                            user.avatar_url = f'/profile/avatar/{user.pk}/?v={int(now.timestamp())}'
+                    else:
                         user.avatar_url = f'/profile/avatar/{user.pk}/?v={int(now.timestamp())}'
-                    except ValidationError as error:
-                        avatar_error = error.messages[0]
+                except ValidationError as error:
+                    avatar_error = error.messages[0]
 
         user.save()
         if avatar_error:

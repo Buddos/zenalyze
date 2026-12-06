@@ -5,6 +5,49 @@
 {% block page_subtitle %}Search, audit, update roles, and manage active platform accounts{% endblock %}
 
 {% block content %}
+{% if newly_created_therapist %}
+<div class="card p-4 border-0 shadow-sm mb-4" style="background: var(--card-bg); border-radius: 20px; border-left: 4px solid #10b981 !important;">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <h6 class="fw-bold text-success mb-0">
+            <i class="bi bi-key-fill me-2"></i>Therapist Created — Copy Temporary Login Credentials
+        </h6>
+        <span class="badge bg-warning-subtle text-warning rounded-pill">Password change required on first sign-in</span>
+    </div>
+    <p class="small text-secondary mb-3">
+        Share these credentials with <strong>{{ newly_created_therapist.full_name }}</strong> ({{ newly_created_therapist.email }}).
+    </p>
+    <div class="row g-2 align-items-end">
+        <div class="col-md-5">
+            <label class="form-label small fw-semibold mb-1">Username</label>
+            <div class="input-group input-group-sm">
+                <input type="text" class="form-control fw-semibold" id="createdTherapistUser" value="{{ newly_created_therapist.username }}" readonly>
+                <button type="button" class="btn btn-outline-secondary" onclick="copyTextField('createdTherapistUser', this)">Copy</button>
+            </div>
+        </div>
+        <div class="col-md-5">
+            <label class="form-label small fw-semibold mb-1">Temporary Password</label>
+            <div class="input-group input-group-sm">
+                <input type="text" class="form-control fw-bold text-success" id="createdTherapistPass" value="{{ newly_created_therapist.temp_password }}" readonly>
+                <button type="button" class="btn btn-success" onclick="copyTextField('createdTherapistPass', this)">Copy Password</button>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <a href="/auth/login/?role=therapist" target="_blank" class="btn btn-sm btn-outline-primary w-100">Login Page</a>
+        </div>
+    </div>
+</div>
+<script>
+function copyTextField(id, btn) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    navigator.clipboard?.writeText(el.value);
+    const old = btn.textContent;
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = old; }, 1600);
+}
+</script>
+{% endif %}
+
 {% if pending_therapists %}
 <div class="card p-4 border-0 shadow-sm mb-4" style="background: var(--card-bg); border-radius: 20px; border-left: 4px solid #f59e0b !important;">
     <div class="d-flex justify-content-between align-items-center mb-3">
@@ -125,33 +168,24 @@
                         {% endif %}
                     </td>
                     <td>
-                        <div class="d-flex flex-wrap gap-1">
-                            <form method="POST" action="{% url 'administration:toggle_user_status' u.id %}" class="d-inline">
-                                {% csrf_token %}
-                                <button type="submit" class="btn btn-sm {% if u.is_active %}btn-outline-warning{% else %}btn-outline-success{% endif %}" style="border-radius: 8px; font-size: 0.72rem;">
-                                    {% if u.is_active %}Deactivate{% else %}Activate{% endif %}
-                                </button>
-                            </form>
-                            {% if u.is_active and u.id not in active_ban_user_ids %}
-                            <form method="POST" action="{% url 'administration:suspend_user' u.id %}" class="d-inline">
-                                {% csrf_token %}
-                                <button type="submit" class="btn btn-sm btn-outline-danger" style="border-radius: 8px; font-size: 0.72rem;">Suspend</button>
-                            </form>
-                            {% else %}
-                            <form method="POST" action="{% url 'administration:unsuspend_user' u.id %}" class="d-inline">
-                                {% csrf_token %}
-                                <button type="submit" class="btn btn-sm btn-outline-primary" style="border-radius: 8px; font-size: 0.72rem;">Unsuspend / Unblock</button>
-                            </form>
-                            {% endif %}
-                            {% if u != request.user %}
-                            <form method="POST" action="{% url 'administration:delete_user' u.id %}" class="d-inline" onsubmit="return confirm('Permanently remove @{{ u.username }}? This cannot be undone.');">
-                                {% csrf_token %}
-                                <button type="submit" class="btn btn-sm btn-danger" style="border-radius: 8px; font-size: 0.72rem;" title="Remove user permanently">
-                                    <i class="bi bi-trash3"></i>
-                                </button>
-                            </form>
-                            {% endif %}
-                        </div>
+                        {% if u != request.user %}
+                        <form method="POST" action="{% url 'administration:execute_user_action' u.id %}" class="d-inline-flex align-items-center gap-1" onsubmit="return this.user_action.value !== 'remove' || confirm('Permanently remove @{{ u.username }}? This cannot be undone.');">
+                            {% csrf_token %}
+                            <select name="user_action" class="form-select form-select-sm" style="width: 135px; border-radius: 8px; font-size: 0.78rem;" required>
+                                <option value="">Select action...</option>
+                                <option value="suspend">Suspend</option>
+                                <option value="unsuspend">Unsuspend</option>
+                                <option value="activate">Activate</option>
+                                <option value="block">Block</option>
+                                <option value="unblock">Unblock</option>
+                                <option value="deactivate">Deactivate</option>
+                                <option value="remove">Remove</option>
+                            </select>
+                            <button type="submit" class="btn btn-sm btn-primary" style="border-radius: 8px; font-size: 0.75rem;">Execute</button>
+                        </form>
+                        {% else %}
+                        <span class="small text-muted">Current Admin</span>
+                        {% endif %}
                     </td>
                 </tr>
                 {% empty %}

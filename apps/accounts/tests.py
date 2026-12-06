@@ -261,7 +261,8 @@ class ProfileAvatarUploadTests(TestCase):
 
         upload_request.assert_not_called()
         self.user.refresh_from_db()
-        self.assertFalse(self.user.avatar_url)
+        self.assertTrue(self.user.avatar_data)
+        self.assertTrue(self.user.avatar_url.startswith(f'/profile/avatar/{self.user.pk}/'))
         self.assertFalse(self.user.avatar)
 
     @override_settings(IS_VERCEL=True)

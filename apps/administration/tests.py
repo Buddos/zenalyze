@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.test import TestCase
 from django.urls import reverse
 
@@ -115,14 +116,21 @@ class AdminDashboardAccessAndRoutingTests(TestCase):
         self.assertTrue(grace_user.is_active)
         self.assertTrue(Therapist.objects.get(user=grace_user).is_verified)
 
-        # Extract temp password from success message and test forced password change flow
-        msg_texts = [str(m) for m in add_res.context['messages']]
-        temp_pw = msg_texts[0].split(': ')[1].split(' (')[0]
+        # Extract temp password from the copyable credentials card in context
+        creds = add_res.context['newly_created_therapist']
+        self.assertIsNotNone(creds)
+        temp_pw = creds['temp_password']
+        self.assertContains(add_res, 'Copy Temporary Login Credentials')
+        self.assertContains(add_res, temp_pw)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['grace@clinic.test'])
+        self.assertIn(temp_pw, mail.outbox[0].body)
         self.client.logout()
 
+        # Login works even if user types @username or mixed case or trailing space on temp password
         login_res = self.client.post(reverse('accounts:login'), {
-            'username': 'dr_grace',
-            'password': temp_pw,
+            'username': '@DR_GRACE',
+            'password': f' {temp_pw} ',
         })
         self.assertRedirects(login_res, reverse('accounts:force_password_change'))
 
@@ -138,17 +146,25 @@ class AdminDashboardAccessAndRoutingTests(TestCase):
         grace_user.refresh_from_db()
         self.assertFalse(grace_user.must_change_password)
 
-        # Admin suspend, unsuspend/unblock, and delete normal_user
+        # Admin suspend, unsuspend, deactivate, activate, block, unblock, and remove via execute_user_action
         self.client.force_login(self.admin_user)
-        self.client.post(reverse('administration:suspend_user', args=[self.normal_user.id]))
+        self.client.post(reverse('administration:execute_user_action', args=[self.normal_user.id]), {'user_action': 'block'})
         self.normal_user.refresh_from_db()
         self.assertFalse(self.normal_user.is_active)
         self.assertTrue(ChatBlacklist.objects.filter(user=self.normal_user, is_active=True).exists())
 
-        self.client.post(reverse('administration:unsuspend_user', args=[self.normal_user.id]))
+        self.client.post(reverse('administration:execute_user_action', args=[self.normal_user.id]), {'user_action': 'unblock'})
         self.normal_user.refresh_from_db()
         self.assertTrue(self.normal_user.is_active)
         self.assertFalse(ChatBlacklist.objects.filter(user=self.normal_user, is_active=True).exists())
 
-        self.client.post(reverse('administration:delete_user', args=[self.normal_user.id]))
+        self.client.post(reverse('administration:execute_user_action', args=[self.normal_user.id]), {'user_action': 'deactivate'})
+        self.normal_user.refresh_from_db()
+        self.assertFalse(self.normal_user.is_active)
+
+        self.client.post(reverse('administration:execute_user_action', args=[self.normal_user.id]), {'user_action': 'activate'})
+        self.normal_user.refresh_from_db()
+        self.assertTrue(self.normal_user.is_active)
+
+        self.client.post(reverse('administration:execute_user_action', args=[self.normal_user.id]), {'user_action': 'remove'})
         self.assertFalse(User.objects.filter(id=self.normal_user.id).exists())
