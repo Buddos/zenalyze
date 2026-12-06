@@ -239,8 +239,8 @@ def register_view(request):
             messages.error(request, "Therapists must provide their specialization and license/certification details for admin verification.")
         elif password != confirm_password:
             messages.error(request, "Passwords do not match.")
-        elif len(password) < 6:
-            messages.error(request, "Password must be at least 6 characters long.")
+        elif len(password) < 8:
+            messages.error(request, "Password must be at least 8 characters long.")
         elif User.objects.filter(username=username).exists():
             messages.error(request, "This username is already taken.")
         elif User.objects.filter(email=email).exists():
@@ -378,8 +378,8 @@ def force_password_change_view(request):
     if request.method == 'POST':
         new_password = request.POST.get('new_password', '')
         confirm_password = request.POST.get('confirm_password', '')
-        if len(new_password) < 6:
-            messages.error(request, 'Password must be at least 6 characters long.')
+        if len(new_password) < 8:
+            messages.error(request, 'Password must be at least 8 characters long.')
         elif new_password != confirm_password:
             messages.error(request, 'Passwords do not match.')
         else:
@@ -529,8 +529,8 @@ def settings_view(request):
                 messages.error(request, "Current password was entered incorrectly.")
             elif new_password != confirm_password:
                 messages.error(request, "New passwords do not match.")
-            elif len(new_password) < 6:
-                messages.error(request, "New password must be at least 6 characters.")
+            elif len(new_password) < 8:
+                messages.error(request, "New password must be at least 8 characters.")
             else:
                 request.user.set_password(new_password)
                 request.user.save()

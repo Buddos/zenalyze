@@ -134,11 +134,11 @@
                     </div>
                 </div>
                 
-                <div class="row g-2 mb-2">
+                <div class="row g-2 mb-1">
                     <div class="col-6">
                         <label class="form-label" for="password">Password</label>
                         <div class="password-container">
-                            <input type="password" class="form-control" id="password" name="password" placeholder="Min 6 chars" required minlength="6">
+                            <input type="password" class="form-control" id="password" name="password" placeholder="Min 8 chars" required minlength="8">
                             <button type="button" class="password-toggle" onclick="togglePassword('password', this)">
                                 <i class="bi bi-eye"></i>
                             </button>
@@ -147,12 +147,15 @@
                     <div class="col-6">
                         <label class="form-label" for="confirm_password">Confirm</label>
                         <div class="password-container">
-                            <input type="password" class="form-control" id="confirm_password" name="confirm_password" placeholder="Re-enter" required minlength="6">
+                            <input type="password" class="form-control" id="confirm_password" name="confirm_password" placeholder="Re-enter" required minlength="8">
                             <button type="button" class="password-toggle" onclick="togglePassword('confirm_password', this)">
                                 <i class="bi bi-eye"></i>
                             </button>
                         </div>
                     </div>
+                </div>
+                <div class="form-text text-muted mb-2" style="font-size: 0.78rem;">
+                    <i class="bi bi-info-circle me-1"></i> Password must be at least 8 characters long.
                 </div>
                 
                 {% if role_mode == 'therapist' %}
