@@ -149,10 +149,16 @@
                 <button type="submit" class="btn-login">Sign In</button>
             </form>
 
+            {% if role_mode != 'therapist' %}
             {% include 'accounts/google_signin.html' with button_text='signin_with' %}
+            {% endif %}
             
             <div class="footer-links">
+                {% if role_mode == 'therapist' %}
+                Don't have a therapist account? <a href="{% url 'accounts:register' %}?role=therapist">Register as Therapist</a>
+                {% else %}
                 Don't have an account? <a href="{% url 'accounts:register' %}">Create account</a>
+                {% endif %}
             </div>
         </div>
     </div>
