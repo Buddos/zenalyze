@@ -3,7 +3,7 @@ from django.urls import reverse
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.cache import cache
-from django.db.models import Count, Q
+from django.db.models import Count, Q, Sum
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -543,56 +543,145 @@ def complete_exercise_api(request, exercise_id):
 
 @login_required
 def analytics_view(request):
-    user = request.user
-    moods = MoodEntry.objects.filter(user=user).order_by('created_at')
-    
-    # Last 14 days trend
-    two_weeks_ago = timezone.now().date() - timedelta(days=13)
-    recent_entries = moods.filter(created_at__date__gte=two_weeks_ago)
-    
-    date_labels = []
-    mood_series = []
-    stress_series = []
-    
-    for i in range(14):
-        d = two_weeks_ago + timedelta(days=i)
-        date_labels.append(d.strftime('%b %d'))
-        day_logs = [m for m in recent_entries if m.created_at.date() == d]
-        if day_logs:
-            mood_series.append(round(sum(m.mood_score for m in day_logs) / len(day_logs), 1))
-            stress_series.append(round(sum(m.stress_level for m in day_logs) / len(day_logs), 1))
-        else:
-            mood_series.append(None)
-            stress_series.append(None)
-            
-    # Days of week distribution
-    day_counts = {0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: []}
-    for m in moods:
-        dow = m.created_at.weekday()
-        day_counts[dow].append(m.mood_score)
-        
-    dow_labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-    dow_averages = [
-        round(sum(day_counts[i]) / len(day_counts[i]), 1) if day_counts[i] else 5.0
-        for i in range(7)
-    ]
-    
-    # Primary emotion frequencies
-    emotion_counts = {}
-    for m in moods:
-        if m.primary_emotion:
-            emotion_counts[m.primary_emotion] = emotion_counts.get(m.primary_emotion, 0) + 1
-            
-    context = {
-        'trend_labels': json.dumps(date_labels),
-        'trend_mood': json.dumps(mood_series),
-        'trend_stress': json.dumps(stress_series),
-        'dow_labels': json.dumps(dow_labels),
-        'dow_averages': json.dumps(dow_averages),
-        'total_logs': moods.count(),
-        'top_emotions': sorted(emotion_counts.items(), key=lambda x: x[1], reverse=True)[:5],
+    periods = {'7days': 7, '30days': 30, '90days': 90, 'year': 365}
+    period = request.GET.get('period', '30days')
+    if period not in periods:
+        period = '30days'
+
+    today = timezone.localdate()
+    period_days = periods[period]
+    start_date = today - timedelta(days=period_days - 1)
+    mood_entries = list(
+        MoodEntry.objects.filter(
+            user=request.user,
+            created_at__date__gte=start_date,
+            created_at__date__lte=today,
+        ).values(
+            'created_at',
+            'mood_score',
+            'stress_level',
+            'energy_level',
+            'sleep_quality',
+            'primary_emotion',
+        ).order_by('created_at')
+    )
+
+    def average(values):
+        return round(sum(values) / len(values), 1) if values else None
+
+    mood_stats = {
+        'avg_mood': average([entry['mood_score'] for entry in mood_entries]),
+        'avg_stress': average([entry['stress_level'] for entry in mood_entries]),
+        'avg_energy': average([entry['energy_level'] for entry in mood_entries]),
+        'avg_sleep': average([entry['sleep_quality'] for entry in mood_entries]),
+        'total_entries': len(mood_entries),
+        'logged_days': len({
+            timezone.localtime(entry['created_at']).date()
+            for entry in mood_entries
+        }),
     }
-    return render(request, 'wellness/analytics.html', context)
+
+    if period in ('7days', '30days'):
+        bucket_starts = [
+            start_date + timedelta(days=offset)
+            for offset in range(period_days)
+        ]
+        bucket_size = 'day'
+    elif period == '90days':
+        bucket_starts = [
+            start_date + timedelta(days=offset)
+            for offset in range(0, period_days, 7)
+        ]
+        bucket_size = 'week'
+    else:
+        bucket_starts = []
+        month_start = start_date.replace(day=1)
+        while month_start <= today:
+            bucket_starts.append(month_start)
+            month_index = month_start.year * 12 + month_start.month
+            next_year, next_month = divmod(month_index, 12)
+            month_start = date(next_year, next_month + 1, 1)
+        bucket_size = 'month'
+
+    bucket_moods = {bucket: [] for bucket in bucket_starts}
+    weekday_moods = {weekday: [] for weekday in range(7)}
+    for entry in mood_entries:
+        entry_date = timezone.localtime(entry['created_at']).date()
+        if bucket_size == 'day':
+            bucket = entry_date
+        elif bucket_size == 'week':
+            bucket = start_date + timedelta(days=((entry_date - start_date).days // 7) * 7)
+        else:
+            bucket = entry_date.replace(day=1)
+        bucket_moods[bucket].append(entry['mood_score'])
+        weekday_moods[entry_date.weekday()].append(entry['mood_score'])
+
+    trend_data = []
+    for bucket, scores in bucket_moods.items():
+        if bucket_size == 'month':
+            label = bucket.strftime('%b %Y')
+        else:
+            label = f'{bucket.strftime("%b")} {bucket.day}'
+        trend_data.append({'date': label, 'avg_mood': average(scores)})
+
+    mood_by_day = [
+        {
+            'day_name': day_name,
+            'avg_mood': average(weekday_moods[weekday]),
+        }
+        for weekday, day_name in enumerate(('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'))
+    ]
+    emotion_counts = {}
+    for entry in mood_entries:
+        emotion = entry['primary_emotion'].strip()
+        if emotion:
+            emotion_counts[emotion] = emotion_counts.get(emotion, 0) + 1
+    top_emotions = sorted(
+        emotion_counts.items(),
+        key=lambda item: (-item[1], item[0].casefold()),
+    )[:5]
+
+    period_filter = {
+        'user': request.user,
+        'created_at__date__gte': start_date,
+        'created_at__date__lte': today,
+    }
+    exercise_sessions = UserExerciseSession.objects.filter(
+        **period_filter,
+        completed=True,
+    )
+    exercise_stats = exercise_sessions.aggregate(
+        total_sessions=Count('id'),
+        total_minutes=Sum('duration_minutes'),
+    )
+    exercise_by_category = list(
+        exercise_sessions.values('exercise__category').annotate(
+            sessions=Count('id'),
+            total_minutes=Sum('duration_minutes'),
+        ).order_by('-sessions', 'exercise__category')
+    )
+    relationship_stats = RelationshipEntry.objects.filter(**period_filter).aggregate(
+        energizing=Count('id', filter=Q(emotional_energy='energizing')),
+        neutral=Count('id', filter=Q(emotional_energy='neutral')),
+        draining=Count('id', filter=Q(emotional_energy='draining')),
+    )
+
+    return render(request, 'wellness/analytics.html', {
+        'active_nav': 'analytics',
+        'period': period,
+        'period_days': period_days,
+        'mood_stats': mood_stats,
+        'trend_data': trend_data,
+        'mood_by_day': mood_by_day,
+        'top_emotions': top_emotions,
+        'chart_data': {
+            'trend': trend_data,
+            'mood_by_day': mood_by_day,
+        },
+        'exercise_stats': exercise_stats,
+        'exercise_by_category': exercise_by_category,
+        'relationship_stats': relationship_stats,
+    })
 
 @login_required
 def history_view(request):

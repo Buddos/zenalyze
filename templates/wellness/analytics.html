@@ -41,32 +41,39 @@
 
     <!-- Summary Metrics -->
     <div class="row g-3 mb-4">
-        <div class="col-md-3">
+        <div class="col-6 col-md-4 col-xl">
             <div class="metric-pill">
                 <div class="small text-muted mb-1">Average Mood</div>
-                <div class="fs-3 fw-bold" style="color: #667eea;">{{ mood_stats.avg_mood|floatformat:1 }}/10</div>
+                <div class="fs-3 fw-bold" style="color: #667eea;">{% if mood_stats.total_entries %}{{ mood_stats.avg_mood|floatformat:1 }}/10{% else %}—{% endif %}</div>
                 <div class="small text-muted">{{ mood_stats.total_entries }} check-ins recorded</div>
             </div>
         </div>
-        <div class="col-md-3">
+        <div class="col-6 col-md-4 col-xl">
             <div class="metric-pill">
                 <div class="small text-muted mb-1">Stress vs Energy</div>
-                <div class="fs-3 fw-bold" style="color: #f59e0b;">{{ mood_stats.avg_stress|floatformat:1 }} / {{ mood_stats.avg_energy|floatformat:1 }}</div>
+                <div class="fs-3 fw-bold" style="color: #f59e0b;">{% if mood_stats.total_entries %}{{ mood_stats.avg_stress|floatformat:1 }} / {{ mood_stats.avg_energy|floatformat:1 }}{% else %}—{% endif %}</div>
                 <div class="small text-muted">Stress / Energy index (1-10)</div>
             </div>
         </div>
-        <div class="col-md-3">
+        <div class="col-6 col-md-4 col-xl">
             <div class="metric-pill">
-                <div class="small text-muted mb-1">Meditation Minutes</div>
+                <div class="small text-muted mb-1">Sleep Quality</div>
+                <div class="fs-3 fw-bold" style="color: #8b5cf6;">{% if mood_stats.total_entries %}{{ mood_stats.avg_sleep|floatformat:1 }}/5{% else %}—{% endif %}</div>
+                <div class="small text-muted">Average sleep rating</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl">
+            <div class="metric-pill">
+                <div class="small text-muted mb-1">Guided Practice Minutes</div>
                 <div class="fs-3 fw-bold" style="color: #10b981;">{{ exercise_stats.total_minutes|default:0 }}m</div>
                 <div class="small text-muted">{{ exercise_stats.total_sessions|default:0 }} sessions completed</div>
             </div>
         </div>
-        <div class="col-md-3">
+        <div class="col-6 col-md-4 col-xl">
             <div class="metric-pill">
-                <div class="small text-muted mb-1">Overall Wellness Score</div>
-                <div class="fs-3 fw-bold" style="color: #3b82f6;">{{ wellness_score }}%</div>
-                <div class="small text-muted">Holistic consistency score</div>
+                <div class="small text-muted mb-1">Mood Check-in Days</div>
+                <div class="fs-3 fw-bold" style="color: #3b82f6;">{{ mood_stats.logged_days }} / {{ period_days }}</div>
+                <div class="small text-muted">Days with a check-in in this period</div>
             </div>
         </div>
     </div>
@@ -78,9 +85,11 @@
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h5 class="fw-bold mb-0" style="color: var(--text-primary);"><i class="bi bi-graph-up text-primary me-2"></i> Emotional Trajectory</h5>
                 </div>
-                <div style="height: 280px;">
-                    <canvas id="trendChart"></canvas>
-                </div>
+                {% if mood_stats.total_entries %}
+                <div style="height: 280px;"><canvas id="trendChart"></canvas></div>
+                {% else %}
+                <div class="text-muted small py-5 text-center">Log a mood check-in to see your trend for this period.</div>
+                {% endif %}
             </div>
         </div>
         <div class="col-lg-4">
@@ -88,9 +97,11 @@
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h5 class="fw-bold mb-0" style="color: var(--text-primary);"><i class="bi bi-calendar3 text-success me-2"></i> Mood by Day of Week</h5>
                 </div>
-                <div style="height: 280px;">
-                    <canvas id="dayOfWeekChart"></canvas>
-                </div>
+                {% if mood_stats.total_entries %}
+                <div style="height: 280px;"><canvas id="dayOfWeekChart"></canvas></div>
+                {% else %}
+                <div class="text-muted small py-5 text-center">Mood patterns by weekday will appear after you log check-ins.</div>
+                {% endif %}
             </div>
         </div>
     </div>
@@ -132,24 +143,44 @@
                     </div>
                 </div>
             </div>
+            <div class="col-md-6">
+                <div class="analytics-card">
+                    <h5 class="fw-bold mb-3" style="color: var(--text-primary);"><i class="bi bi-emoji-smile text-primary me-2"></i> Commonly Logged Emotions</h5>
+                    {% if top_emotions %}
+                    <ul class="list-group list-group-flush small">
+                        {% for emotion, count in top_emotions %}
+                        <li class="list-group-item d-flex justify-content-between align-items-center bg-transparent py-3" style="color: var(--text-primary);">
+                            <span class="fw-bold">{{ emotion }}</span>
+                            <span>{{ count }} check-ins</span>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% else %}
+                    <div class="text-muted small py-4 text-center">Your logged emotions will appear here.</div>
+                    {% endif %}
+                </div>
+            </div>
         </div>
     </div>
+    <p class="small text-muted mt-4 mb-0">These summaries reflect only the information you recorded. They are for personal reflection and are not a diagnosis.</p>
 </div>
 {% endblock %}
 
 {% block extra_js %}
+{{ chart_data|json_script:"wellbeingChartData" }}
 <script>
     document.addEventListener('DOMContentLoaded', function() {
+        const chartData = JSON.parse(document.getElementById('wellbeingChartData').textContent);
         // Trend Chart
         const trendCtx = document.getElementById('trendChart')?.getContext('2d');
         if (trendCtx) {
             new Chart(trendCtx, {
                 type: 'line',
                 data: {
-                    labels: [{% for item in trend_data %}'{{ item.date }}'{% if not forloop.last %}, {% endif %}{% endfor %}],
+                    labels: chartData.trend.map(item => item.date),
                     datasets: [{
                         label: 'Average Mood',
-                        data: [{% for item in trend_data %}{{ item.avg_mood }}{% if not forloop.last %}, {% endif %}{% endfor %}],
+                        data: chartData.trend.map(item => item.avg_mood),
                         borderColor: '#667eea',
                         backgroundColor: 'rgba(102, 126, 234, 0.08)',
                         tension: 0.35,
@@ -177,10 +208,10 @@
             new Chart(dowCtx, {
                 type: 'bar',
                 data: {
-                    labels: [{% for item in mood_by_day %}'{{ item.day_name }}'{% if not forloop.last %}, {% endif %}{% endfor %}],
+                    labels: chartData.mood_by_day.map(item => item.day_name),
                     datasets: [{
                         label: 'Avg Score',
-                        data: [{% for item in mood_by_day %}{{ item.avg_mood }}{% if not forloop.last %}, {% endif %}{% endfor %}],
+                        data: chartData.mood_by_day.map(item => item.avg_mood),
                         backgroundColor: '#7FB685',
                         borderRadius: 6
                     }]

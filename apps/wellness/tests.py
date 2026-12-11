@@ -7,7 +7,15 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import DailyMotivation, Exercise, FinancialEntry, MoodEntry, RelationshipEntry, WellnessGoal
+from .models import (
+    DailyMotivation,
+    Exercise,
+    FinancialEntry,
+    MoodEntry,
+    RelationshipEntry,
+    UserExerciseSession,
+    WellnessGoal,
+)
 from apps.accounts.models import UserActivityLog
 from apps.community.models import MediaAsset
 from apps.quotes.models import Quote
@@ -585,5 +593,129 @@ class GoalsViewTests(TestCase):
         del_res = self.client.post(reverse('wellness:delete_goal', args=[goal.id]))
         self.assertRedirects(del_res, reverse('wellness:goals'))
         self.assertFalse(WellnessGoal.objects.filter(id=goal.id).exists())
+
+
+class WellbeingInsightsTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='insights-user',
+            email='insights@example.test',
+            password='safe-test-pass-123',
+        )
+        self.client.force_login(self.user)
+
+    def test_selected_period_uses_only_current_users_moods_practices_and_relationships(self):
+        now = timezone.now()
+        breathing = Exercise.objects.create(
+            title='Breathing practice',
+            category='breathing',
+            status='published',
+        )
+        MoodEntry.objects.create(
+            user=self.user,
+            mood_score=8,
+            primary_emotion='Calm',
+            stress_level=2,
+            energy_level=8,
+            journal_entry='Private mood note',
+        )
+        MoodEntry.objects.create(
+            user=self.user,
+            mood_score=6,
+            primary_emotion='Happy',
+            stress_level=4,
+            energy_level=6,
+        )
+        old_mood = MoodEntry.objects.create(user=self.user, mood_score=1)
+        MoodEntry.objects.filter(pk=old_mood.pk).update(created_at=now - timedelta(days=10))
+
+        other_user = User.objects.create_user(
+            username='another-insights-user',
+            email='another-insights@example.test',
+            password='safe-test-pass-123',
+        )
+        MoodEntry.objects.create(user=other_user, mood_score=10)
+
+        UserExerciseSession.objects.create(
+            user=self.user,
+            exercise=breathing,
+            duration_minutes=12,
+            completed=True,
+        )
+        UserExerciseSession.objects.create(
+            user=self.user,
+            exercise=breathing,
+            duration_minutes=45,
+            completed=False,
+        )
+        old_exercise = UserExerciseSession.objects.create(
+            user=self.user,
+            exercise=breathing,
+            duration_minutes=30,
+            completed=True,
+        )
+        UserExerciseSession.objects.filter(pk=old_exercise.pk).update(
+            created_at=now - timedelta(days=10),
+        )
+        RelationshipEntry.objects.create(
+            user=self.user,
+            person_name='Supportive friend',
+            relationship_type='friend',
+            emotional_energy='draining',
+        )
+        old_relationship = RelationshipEntry.objects.create(
+            user=self.user,
+            person_name='Old relationship log',
+            relationship_type='family',
+            emotional_energy='energizing',
+        )
+        RelationshipEntry.objects.filter(pk=old_relationship.pk).update(
+            created_at=now - timedelta(days=10),
+        )
+
+        response = self.client.get(reverse('wellness:analytics'), {'period': '7days'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['active_nav'], 'analytics')
+        self.assertEqual(response.context['period'], '7days')
+        self.assertEqual(response.context['mood_stats'], {
+            'avg_mood': 7.0,
+            'avg_stress': 3.0,
+            'avg_energy': 7.0,
+            'avg_sleep': 3.0,
+            'total_entries': 2,
+            'logged_days': 1,
+        })
+        self.assertEqual(response.context['top_emotions'], [('Calm', 1), ('Happy', 1)])
+        self.assertEqual(len(response.context['trend_data']), 7)
+        self.assertEqual(
+            response.context['mood_by_day'][timezone.localtime(now).weekday()]['avg_mood'],
+            7.0,
+        )
+        self.assertEqual(response.context['exercise_stats']['total_sessions'], 1)
+        self.assertEqual(response.context['exercise_stats']['total_minutes'], 12)
+        self.assertEqual(response.context['exercise_by_category'][0]['exercise__category'], 'breathing')
+        self.assertEqual(response.context['relationship_stats'], {
+            'energizing': 0,
+            'neutral': 0,
+            'draining': 1,
+        })
+        self.assertContains(response, 'Guided Practice Minutes')
+        self.assertContains(response, 'Mood Check-in Days')
+        self.assertContains(response, 'Commonly Logged Emotions')
+        self.assertContains(response, 'wellbeingChartData')
+        self.assertNotContains(response, 'Private mood note')
+
+    def test_invalid_period_uses_default_range_and_empty_metrics_are_not_fabricated(self):
+        response = self.client.get(reverse('wellness:analytics'), {'period': 'all-time'})
+
+        self.assertEqual(response.context['period'], '30days')
+        self.assertEqual(response.context['period_days'], 30)
+        self.assertIsNone(response.context['mood_stats']['avg_mood'])
+        self.assertTrue(all(
+            item['avg_mood'] is None
+            for item in response.context['mood_by_day']
+        ))
+        self.assertContains(response, 'Log a mood check-in to see your trend')
 
 
