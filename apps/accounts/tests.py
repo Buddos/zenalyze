@@ -30,9 +30,8 @@ class UserProfileDropdownTests(TestCase):
         response = self.client.get(reverse('wellness:dashboard'))
 
         self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Personal account')
         for label in (
-            'User Profile',
-            'Personal account',
             'My Profile',
             'Account Settings',
             'Preferences',
