@@ -1,31 +1,66 @@
 import json
-from datetime import datetime
+import logging
+from datetime import date, datetime, time
 from itertools import islice
 
+from cryptography.fernet import InvalidToken
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import URLValidator
-from django.db.models import Q
+from django.db import transaction
+from django.db.models import Count, OuterRef, Q, Subquery
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.notifications.models import Notification
 from apps.notifications.services import dispatch_group_session_reminders, dispatch_group_session_start_reminders
 from apps.community.livekit import livekit_is_configured
 from apps.community.models import GroupCounsellingRegistration, GroupCounsellingSession
+from apps.therapists.encryption import decrypt_note, encrypt_note
 from apps.therapists.models import (
     FollowUp,
     ProfessionalAvailability,
+    SessionNote,
+    SessionNoteAddendum,
+    SessionNoteAudit,
     Therapist,
+    TherapistConversation,
+    TherapistMessage,
     TherapySession,
     WalletTransaction,
 )
+from apps.therapists.messaging import (
+    MESSAGE_MAX_LENGTH,
+    MessageRateLimitExceeded,
+    consume_message_rate_limit,
+    create_conversation_message,
+    mark_messages_read,
+    serialize_messages,
+)
+
+logger = logging.getLogger(__name__)
+SESSION_NOTE_FIELDS = (
+    ('presenting_concerns', 'Presenting concerns'),
+    ('client_observations', 'Client observations'),
+    ('discussion_summary', 'Discussion summary'),
+    ('interventions', 'Interventions'),
+    ('client_response', 'Client response'),
+    ('progress', 'Progress since previous sessions'),
+    ('risk_safety', 'Risk and safety'),
+    ('recommendations', 'Recommendations and resources'),
+    ('action_plan', 'Agreed action plan'),
+    ('subjective', 'SOAP - Subjective'),
+    ('objective', 'SOAP - Objective'),
+    ('assessment', 'SOAP - Assessment'),
+    ('plan', 'SOAP - Plan'),
+)
+SESSION_NOTE_FIELD_KEYS = tuple(field for field, _ in SESSION_NOTE_FIELDS)
 
 
 def _professional_user(request):
@@ -40,9 +75,19 @@ def _professional_user(request):
     return therapist
 
 
+def _unread_message_count(user, therapist):
+    if not therapist or therapist.user_id != user.id:
+        return 0
+    return TherapistMessage.objects.filter(
+        conversation__therapist=therapist,
+        read_at__isnull=True,
+    ).exclude(sender_id=user.id).count()
+
+
 def _universal_context(request):
     therapist = getattr(request.user, 'therapist_profile', None)
     unread = Notification.objects.filter(user=request.user, is_read=False).count()
+    unread_messages = _unread_message_count(request.user, therapist)
     path = request.path
     section = 'overview'
     for name in ('appointments', 'clients', 'messages', 'availability', 'notes', 'insights', 'resources', 'groups', 'referrals', 'reports', 'settings'):
@@ -54,6 +99,7 @@ def _universal_context(request):
     return {
         'therapist': therapist,
         'unread_notif_count': unread,
+        'unread_message_count': unread_messages,
         'active_nav': section,
     }
 
@@ -77,7 +123,7 @@ def overview(request):
         'today': today,
         'upcoming': upcoming,
         'pending': pending,
-        'unread_messages': 0,
+        'unread_messages': _unread_message_count(request.user, therapist),
         'wallet': wallet,
         'therapist_notifications': therapist_notifications,
     })
@@ -120,9 +166,77 @@ def client_detail(request, client_id):
 
 
 @login_required
-def messages_view(request):
-    _professional_user(request)
-    return render(request, 'pro/placeholder.html', {**_universal_context(request), 'title': 'Messages'})
+@require_http_methods(['GET', 'POST'])
+def messages_view(request, conversation_id=None):
+    therapist = getattr(request.user, 'therapist_profile', None)
+    if (
+        request.user.is_admin_user
+        or request.user.role != 'therapist'
+        or therapist is None
+        or therapist.user_id != request.user.id
+        or not therapist.is_verified
+    ):
+        raise PermissionDenied('Counsellor messaging requires your approved counsellor account.')
+
+    conversation_query = TherapistConversation.objects.filter(
+        therapist=therapist,
+    ).select_related('client')
+    if conversation_id is None:
+        latest_messages = TherapistMessage.objects.filter(
+            conversation_id=OuterRef('pk'),
+        ).order_by('-created_at')
+        conversations = conversation_query.annotate(
+            latest_body=Subquery(latest_messages.values('body')[:1]),
+            latest_created_at=Subquery(latest_messages.values('created_at')[:1]),
+            latest_sender_id=Subquery(latest_messages.values('sender_id')[:1]),
+            unread_count=Count(
+                'messages',
+                filter=Q(messages__read_at__isnull=True) & ~Q(messages__sender_id=request.user.id),
+            ),
+        ).order_by('-updated_at')[:100]
+        return render(request, 'pro/messages.html', {
+            **_universal_context(request),
+            'conversations': conversations,
+            'conversation': None,
+            'thread_messages': [],
+            'message_error': '',
+        })
+
+    conversation = get_object_or_404(
+        conversation_query,
+        id=conversation_id,
+    )
+    message_error = ''
+    status_code = 200
+    if request.method == 'POST':
+        body = request.POST.get('message', '').strip()
+        if not body:
+            message_error = 'Write a message before sending.'
+            status_code = 400
+        elif len(body) > MESSAGE_MAX_LENGTH:
+            message_error = f'Messages must be {MESSAGE_MAX_LENGTH} characters or fewer.'
+            status_code = 400
+        elif consume_message_rate_limit(request.user.id):
+            message_error = 'You are sending messages too quickly. Please wait a moment.'
+            status_code = 429
+        else:
+            try:
+                create_conversation_message(conversation, request.user, body)
+            except MessageRateLimitExceeded:
+                message_error = 'You have reached the conversation message limit. Please wait a minute.'
+                status_code = 429
+            else:
+                return redirect('professional_portal:messages_thread', conversation_id=conversation.id)
+
+    if request.method == 'GET':
+        mark_messages_read(conversation, request.user)
+    return render(request, 'pro/messages.html', {
+        **_universal_context(request),
+        'conversations': conversation_query.order_by('-updated_at')[:100],
+        'conversation': conversation,
+        'thread_messages': serialize_messages(conversation, request.user),
+        'message_error': message_error,
+    }, status=status_code)
 
 
 @login_required
@@ -299,11 +413,29 @@ def availability(request):
 @login_required
 def follow_ups(request):
     therapist = _professional_user(request)
-    items = FollowUp.objects.filter(therapist=therapist).select_related('client', 'session')
+    items = FollowUp.objects.filter(therapist=therapist).select_related('client', 'session', 'source_note')
     return render(request, 'pro/follow_ups.html', {
         **_universal_context(request),
         'follow_ups': items,
     })
+
+
+@login_required
+@require_POST
+def follow_up_complete(request, follow_up_id):
+    therapist = _professional_user(request)
+    with transaction.atomic():
+        item = get_object_or_404(
+            FollowUp.objects.select_for_update(),
+            id=follow_up_id,
+            therapist=therapist,
+            is_completed=False,
+        )
+        item.is_completed = True
+        item.completed_at = timezone.now()
+        item.save(update_fields=['is_completed', 'completed_at'])
+    messages.success(request, 'Follow-up marked complete.')
+    return redirect('professional_portal:follow_ups')
 
 
 @login_required
@@ -322,8 +454,423 @@ def earnings(request):
 
 @login_required
 def session_notes(request):
-    _professional_user(request)
-    return render(request, 'pro/placeholder.html', {**_universal_context(request), 'title': 'Session Notes'})
+    therapist = _session_note_therapist(request)
+    all_notes = SessionNote.objects.filter(therapist=therapist).select_related('client', 'session')
+    notes = all_notes
+    query = request.GET.get('q', '').strip()
+    status = request.GET.get('status', '').strip()
+    client_id = request.GET.get('client', '').strip()
+    date_from = request.GET.get('date_from', '').strip()
+    date_to = request.GET.get('date_to', '').strip()
+
+    if query:
+        notes = notes.filter(
+            Q(client__full_name__icontains=query)
+            | Q(client__first_name__icontains=query)
+            | Q(client__last_name__icontains=query)
+            | Q(client__username__icontains=query)
+            | Q(client__email__icontains=query)
+        )
+    if status == 'draft':
+        notes = notes.filter(draft=True)
+    elif status == 'finalized':
+        notes = notes.filter(draft=False)
+    if client_id.isdigit():
+        notes = notes.filter(client_id=int(client_id))
+    for parameter, lookup in (
+        (date_from, 'session__session_date__gte'),
+        (date_to, 'session__session_date__lte'),
+    ):
+        if parameter:
+            try:
+                notes = notes.filter(**{lookup: date.fromisoformat(parameter)})
+            except ValueError:
+                messages.error(request, 'Use YYYY-MM-DD for note date filters.')
+                break
+
+    noted_session_ids = SessionNote.objects.filter(
+        therapist=therapist,
+        session__isnull=False,
+    ).values_list('session_id', flat=True)
+    pending_sessions = TherapySession.objects.filter(
+        therapist=therapist,
+        status='completed',
+    ).exclude(pk__in=noted_session_ids).select_related('user').order_by('-session_date')
+    pending_count = pending_sessions.count()
+    pending_sessions = pending_sessions[:25]
+    return render(request, 'pro/session_notes.html', {
+        **_universal_context(request),
+        'notes': notes[:100],
+        'query': query,
+        'status_filter': status,
+        'client_filter': client_id,
+        'date_from': date_from,
+        'date_to': date_to,
+        'total_notes': all_notes.count(),
+        'draft_count': all_notes.filter(draft=True).count(),
+        'finalized_count': all_notes.filter(draft=False).count(),
+        'pending_count': pending_count,
+        'sessions_today': TherapySession.objects.filter(
+            therapist=therapist,
+            status='completed',
+            session_date=timezone.localdate(),
+        ).count(),
+        'follow_up_count': FollowUp.objects.filter(
+            therapist=therapist,
+            is_completed=False,
+        ).count(),
+        'pending_sessions': pending_sessions,
+    })
+
+
+def _session_note_therapist(request):
+    if request.user.is_admin_user:
+        raise PermissionDenied('Session notes are available only to the assigned counsellor.')
+    therapist = _professional_user(request)
+    if therapist is None:
+        raise PermissionDenied('Session notes are available only to the assigned counsellor.')
+    return therapist
+
+
+def _record_session_note_audit(note, request, action):
+    SessionNoteAudit.objects.create(
+        note=note,
+        actor=request.user,
+        action=action,
+        ip_address=request.META.get('REMOTE_ADDR', '')[:45],
+    )
+
+
+def _dispatch_due_follow_up_reminders(user):
+    therapist = getattr(user, 'therapist_profile', None)
+    if not therapist or not therapist.is_active or therapist.user_id != user.id:
+        return 0
+    now = timezone.now()
+    with transaction.atomic():
+        due_items = list(FollowUp.objects.select_for_update().filter(
+            therapist=therapist,
+            is_completed=False,
+            due_at__lte=now,
+            reminder_sent_at__isnull=True,
+        ))
+        for item in due_items:
+            Notification.objects.create(
+                user=user,
+                title='Counsellor follow-up due',
+                message='A scheduled client follow-up is due. Open Follow-ups to review the action plan.',
+                link=reverse('professional_portal:follow_ups'),
+            )
+            item.reminder_sent_at = now
+            item.save(update_fields=['reminder_sent_at'])
+    return len(due_items)
+
+
+def _session_note_payload_from_form(form_data):
+    errors = []
+    template = form_data.get('template', 'individual')
+    delivery_mode = form_data.get('delivery_mode', 'online')
+    if template not in dict(SessionNote.TEMPLATE_CHOICES):
+        errors.append('Choose a valid note template.')
+    if delivery_mode not in dict(SessionNote.DELIVERY_MODE_CHOICES):
+        errors.append('Choose online or in-person delivery.')
+
+    payload = {}
+    for field, label in SESSION_NOTE_FIELDS:
+        value = form_data.get(field, '').strip()
+        if len(value) > 10000:
+            errors.append(f'{label} must be 10,000 characters or fewer.')
+        payload[field] = value
+
+    follow_up_date = form_data.get('follow_up_date', '').strip()
+    if follow_up_date:
+        try:
+            date.fromisoformat(follow_up_date)
+        except ValueError:
+            errors.append('Enter a valid follow-up date.')
+    if follow_up_date and not payload['action_plan']:
+        errors.append('Add an action plan before scheduling a follow-up.')
+    payload['follow_up_date'] = follow_up_date
+    payload['template'] = template
+    payload['delivery_mode'] = delivery_mode
+    return template, delivery_mode, payload, errors
+
+
+def _decode_session_note_content(encrypted_content):
+    if not encrypted_content:
+        return {}
+    plain_text = decrypt_note(encrypted_content)
+    try:
+        payload = json.loads(plain_text)
+    except json.JSONDecodeError:
+        return {'discussion_summary': plain_text}
+    return payload if isinstance(payload, dict) else {'discussion_summary': plain_text}
+
+
+def _session_note_form_context(request, session, note_data, errors=None, note=None):
+    note_data = {
+        **note_data,
+        'template': note_data.get('template', note.template if note else 'individual'),
+        'delivery_mode': note_data.get('delivery_mode', note.delivery_mode if note else 'online'),
+    }
+    return {
+        **_universal_context(request),
+        'session': session,
+        'note': note,
+        'note_data': note_data,
+        'note_sections': [
+            {'field': field, 'label': label, 'value': note_data.get(field, '')}
+            for field, label in SESSION_NOTE_FIELDS
+        ],
+        'template_choices': SessionNote.TEMPLATE_CHOICES,
+        'delivery_choices': SessionNote.DELIVERY_MODE_CHOICES,
+        'form_errors': errors or [],
+    }
+
+
+def _create_note_follow_up(note, note_data):
+    follow_up_date = note_data.get('follow_up_date')
+    if not follow_up_date:
+        return
+    due_day = date.fromisoformat(follow_up_date)
+    due_at = timezone.make_aware(
+        datetime.combine(due_day, time(9, 0)),
+        timezone.get_current_timezone(),
+    )
+    FollowUp.objects.get_or_create(
+        source_note=note,
+        defaults={
+            'therapist': note.therapist,
+            'client': note.client,
+            'session': note.session,
+            'due_at': due_at,
+            'outcome': 'Follow-up scheduled; see the linked session note.',
+        },
+    )
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def session_note_create(request, session_id):
+    therapist = _session_note_therapist(request)
+    session = get_object_or_404(
+        TherapySession.objects.select_related('user'),
+        id=session_id,
+        therapist=therapist,
+        status='completed',
+    )
+    existing_note = SessionNote.objects.filter(session=session).first()
+    if existing_note:
+        if existing_note.therapist_id != therapist.id:
+            raise PermissionDenied('This session note is not assigned to you.')
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({
+                'status': 'existing',
+                'url': reverse('professional_portal:session_note_detail', args=[existing_note.id]),
+            })
+        return redirect('professional_portal:session_note_detail', note_id=existing_note.id)
+
+    note_data = {field: '' for field in SESSION_NOTE_FIELD_KEYS}
+    note_data.update({'template': 'individual', 'delivery_mode': 'online', 'follow_up_date': ''})
+    errors = []
+    if request.method == 'POST':
+        template, delivery_mode, note_data, errors = _session_note_payload_from_form(request.POST)
+        action = request.POST.get('action', 'save_draft')
+        if action not in ('save_draft', 'finalize'):
+            errors.append('Choose save draft or finalize.')
+        if action == 'finalize' and not any(note_data[field] for field in SESSION_NOTE_FIELD_KEYS):
+            errors.append('Add at least one note section before finalizing.')
+        if not errors:
+            with transaction.atomic():
+                locked_session = get_object_or_404(
+                    TherapySession.objects.select_for_update(),
+                    id=session.id,
+                    therapist=therapist,
+                    status='completed',
+                )
+                existing_note = SessionNote.objects.select_for_update().filter(
+                    session=locked_session,
+                ).first()
+                if existing_note:
+                    if existing_note.therapist_id != therapist.id:
+                        raise PermissionDenied('This session note is not assigned to you.')
+                    if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                        return JsonResponse({
+                            'status': 'existing',
+                            'url': reverse('professional_portal:session_note_detail', args=[existing_note.id]),
+                        })
+                    return redirect('professional_portal:session_note_detail', note_id=existing_note.id)
+                is_final = action == 'finalize'
+                note = SessionNote.objects.create(
+                    therapist=therapist,
+                    client=locked_session.user,
+                    session=locked_session,
+                    encrypted_content=encrypt_note(json.dumps(note_data, ensure_ascii=False)),
+                    template=template,
+                    delivery_mode=delivery_mode,
+                    draft=not is_final,
+                    finalized_at=timezone.now() if is_final else None,
+                )
+                _record_session_note_audit(note, request, 'create')
+                if is_final:
+                    _record_session_note_audit(note, request, 'finalize')
+                    _create_note_follow_up(note, note_data)
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                return JsonResponse({
+                    'status': 'created',
+                    'url': reverse('professional_portal:session_note_detail', args=[note.id]),
+                })
+            messages.success(request, 'Session note finalized.' if action == 'finalize' else 'Draft saved.')
+            return redirect('professional_portal:session_note_detail', note_id=note.id)
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'errors': errors}, status=400)
+
+    return render(
+        request,
+        'pro/session_note_form.html',
+        _session_note_form_context(request, session, note_data, errors),
+        status=400 if errors else 200,
+    )
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def session_note_detail(request, note_id):
+    therapist = _session_note_therapist(request)
+    note = get_object_or_404(
+        SessionNote.objects.select_related('client', 'session', 'therapist'),
+        id=note_id,
+        therapist=therapist,
+    )
+    if note.session_id and note.session.therapist_id != therapist.id:
+        raise PermissionDenied('This note is not linked to your assigned session.')
+
+    if request.method == 'POST':
+        if not note.draft:
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                return JsonResponse({'error': 'Finalized notes cannot be edited.'}, status=409)
+            messages.error(request, 'Finalized notes are locked. Add a dated addendum instead.')
+            return redirect('professional_portal:session_note_detail', note_id=note.id)
+        action = request.POST.get('action', 'save_draft')
+        template, delivery_mode, note_data, errors = _session_note_payload_from_form(request.POST)
+        if action not in ('save_draft', 'finalize'):
+            errors.append('Choose save draft or finalize.')
+        if action == 'finalize' and not any(note_data[field] for field in SESSION_NOTE_FIELD_KEYS):
+            errors.append('Add at least one note section before finalizing.')
+        if errors:
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                return JsonResponse({'errors': errors}, status=400)
+            return render(
+                request,
+                'pro/session_note_form.html',
+                _session_note_form_context(request, note.session, note_data, errors, note),
+                status=400,
+            )
+
+        with transaction.atomic():
+            note = get_object_or_404(
+                SessionNote.objects.select_for_update(),
+                id=note_id,
+                therapist=therapist,
+                draft=True,
+            )
+            try:
+                previous_payload = _decode_session_note_content(note.encrypted_content)
+            except InvalidToken:
+                logger.exception('Could not decrypt session note %s during draft update.', note.id)
+                if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                    return JsonResponse({'error': 'This note cannot be decrypted.'}, status=500)
+                messages.error(request, 'This note cannot be decrypted. Contact support before changing encryption settings.')
+                return redirect('professional_portal:session_notes')
+            changed = (
+                previous_payload != note_data
+                or note.template != template
+                or note.delivery_mode != delivery_mode
+            )
+            note.template = template
+            note.delivery_mode = delivery_mode
+            if changed:
+                note.encrypted_content = encrypt_note(json.dumps(note_data, ensure_ascii=False))
+            if action == 'finalize':
+                note.draft = False
+                note.finalized_at = timezone.now()
+                note.save()
+                _record_session_note_audit(note, request, 'finalize')
+                _create_note_follow_up(note, note_data)
+            elif changed:
+                note.save()
+                _record_session_note_audit(note, request, 'update')
+
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({
+                'status': 'ok',
+                'updated_at': timezone.localtime(note.updated_at).isoformat(),
+            })
+        messages.success(request, 'Session note finalized.' if action == 'finalize' else 'Draft saved.')
+        return redirect('professional_portal:session_note_detail', note_id=note.id)
+
+    _record_session_note_audit(note, request, 'read')
+    try:
+        note_data = _decode_session_note_content(note.encrypted_content)
+        addenda = [
+            {
+                'content': decrypt_note(addendum.encrypted_content),
+                'created_at': addendum.created_at,
+                'created_by': addendum.created_by,
+            }
+            for addendum in note.addenda.select_related('created_by').all()
+        ]
+    except InvalidToken:
+        logger.exception('Could not decrypt session note %s for its assigned counsellor.', note.id)
+        messages.error(request, 'This note cannot be decrypted. Contact support before changing encryption settings.')
+        return redirect('professional_portal:session_notes')
+
+    session = note.session
+    return render(request, 'pro/session_note_form.html', {
+        **_session_note_form_context(request, session, note_data, note=note),
+        'addenda': addenda,
+        'audit_rows': note.audit_rows.select_related('actor')[:20],
+    })
+
+
+@login_required
+@require_POST
+def session_note_addendum(request, note_id):
+    therapist = _session_note_therapist(request)
+    content = request.POST.get('content', '').strip()
+    if not content or len(content) > 10000:
+        messages.error(request, 'Addendum text is required and must be 10,000 characters or fewer.')
+        return redirect('professional_portal:session_note_detail', note_id=note_id)
+    with transaction.atomic():
+        note = get_object_or_404(
+            SessionNote.objects.select_for_update(),
+            id=note_id,
+            therapist=therapist,
+            draft=False,
+        )
+        SessionNoteAddendum.objects.create(
+            note=note,
+            created_by=request.user,
+            encrypted_content=encrypt_note(content),
+        )
+        _record_session_note_audit(note, request, 'addendum')
+    messages.success(request, 'Dated addendum added. The finalized note was not changed.')
+    return redirect('professional_portal:session_note_detail', note_id=note_id)
+
+
+@login_required
+@require_POST
+def session_note_export(request, note_id):
+    therapist = _session_note_therapist(request)
+    note = get_object_or_404(
+        SessionNote.objects.only('id', 'therapist_id', 'draft'),
+        id=note_id,
+        therapist=therapist,
+        draft=False,
+    )
+    _record_session_note_audit(note, request, 'export')
+    if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+        return JsonResponse({'status': 'ok'})
+    return redirect('professional_portal:session_note_detail', note_id=note.id)
 
 
 @login_required
@@ -672,6 +1219,7 @@ def portal_notifications(request):
         return JsonResponse({'status': 'method_not_allowed'}, status=405)
     dispatch_group_session_reminders()
     dispatch_group_session_start_reminders(request.user)
+    _dispatch_due_follow_up_reminders(request.user)
     notifications = list(Notification.objects.filter(
         user=request.user,
         is_read=False,
@@ -696,11 +1244,12 @@ def portal_notifications(request):
 
 @login_required
 def portal_notifications_feed(request):
-    _professional_user(request)
+    therapist = _professional_user(request)
     if request.method != 'GET':
         return JsonResponse({'status': 'method_not_allowed'}, status=405)
     dispatch_group_session_reminders()
     due_reminders = dispatch_group_session_start_reminders(request.user)
+    _dispatch_due_follow_up_reminders(request.user)
     notifications = Notification.objects.filter(
         user=request.user,
         is_read=False,
@@ -717,6 +1266,7 @@ def portal_notifications_feed(request):
             for notification in notifications
         ],
         'unread_count': Notification.objects.filter(user=request.user, is_read=False).count(),
+        'unread_message_count': _unread_message_count(request.user, therapist),
         'due_reminders': due_reminders,
     })
 

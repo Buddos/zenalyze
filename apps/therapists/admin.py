@@ -74,14 +74,38 @@ class UserConsentAdmin(admin.ModelAdmin):
 
 @admin.register(SessionNote)
 class SessionNoteAdmin(admin.ModelAdmin):
-    list_display = ('therapist', 'client', 'session', 'draft', 'created_at', 'updated_at')
-    readonly_fields = ('encrypted_content',)
+    def has_module_permission(self, request):
+        return False
+
+    def has_view_permission(self, request, obj=None):
+        return False
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(SessionNoteAudit)
 class SessionNoteAuditAdmin(admin.ModelAdmin):
-    list_display = ('note', 'actor', 'action', 'ip_address', 'created_at')
-    list_filter = ('action',)
+    def has_module_permission(self, request):
+        return False
+
+    def has_view_permission(self, request, obj=None):
+        return False
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(FollowUp)

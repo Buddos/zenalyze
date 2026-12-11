@@ -32,6 +32,7 @@ urlpatterns = [
     path('therapists/', views.therapists_view, name='therapists_alias'),
     path('my-appointments/', views.my_appointments_view, name='my_appointments'),
     path('therapy/book/', views.book_session_view, name='book_session'),
+    path('therapy/messages/<int:therapist_id>/', views.client_conversation_api, name='conversation_api'),
     path('therapy/wallet/', redirect_to_pro, name='wallet'),
     path('therapy/wallet/payout/', redirect_wallet_get_or_execute_post, name='request_payout'),
     path('therapy/session/<int:session_id>/complete/', views.complete_session_view, name='complete_session'),

@@ -20,6 +20,7 @@
     .sidebar-nav{padding:14px 10px;flex:1;overflow-y:auto}
     .sidebar-nav a{height:44px;margin:2px 0;padding:0 12px;display:flex;align-items:center;gap:12px;border-radius:9px;color:var(--sidebar-text);text-decoration:none;font-size:13px;font-weight:600}
     .sidebar-nav a i{font-size:17px;width:20px;text-align:center}.sidebar-nav a:hover{background:rgba(255,255,255,.07);color:#fff}.sidebar-nav a.active{background:rgba(129,119,237,.18);color:#c8c4ff}
+    .messages-unread-count{margin-left:auto;min-width:19px;padding:2px 6px;border-radius:999px;background:#e5323b;color:#fff;text-align:center;font-size:10px;font-weight:800}
     .sidebar-footer{padding:12px;border-top:1px solid rgba(255,255,255,.08)}
     .sidebar-user{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;padding:8px;border-radius:10px}.sidebar-user:hover{background:rgba(255,255,255,.07)}
     .topbar{position:sticky;top:0;height:72px;margin-left:270px;padding:0 24px;background:var(--card-bg,rgba(255,255,255,.96));border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;z-index:1030;transition:margin-left .25s}
@@ -71,7 +72,7 @@
         <a class="{% if active_nav == 'overview' %}active{% endif %}" href="{% url 'professional_portal:overview' %}" title="Dashboard"><i class="bi bi-grid"></i><span class="nav-label">Dashboard</span></a>
         <a class="{% if active_nav == 'appointments' %}active{% endif %}" href="{% url 'professional_portal:appointments' %}" title="Appointments"><i class="bi bi-calendar-check"></i><span class="nav-label">Appointments</span></a>
         <a class="{% if active_nav == 'clients' %}active{% endif %}" href="{% url 'professional_portal:clients' %}" title="Clients"><i class="bi bi-people"></i><span class="nav-label">Clients</span></a>
-        <a class="{% if active_nav == 'messages' %}active{% endif %}" href="{% url 'professional_portal:messages' %}" title="Messages"><i class="bi bi-chat-dots"></i><span class="nav-label">Messages</span></a>
+        <a class="{% if active_nav == 'messages' %}active{% endif %}" href="{% url 'professional_portal:messages' %}" title="Messages"><i class="bi bi-chat-dots"></i><span class="nav-label">Messages</span><span id="portalUnreadMessagesCount" class="messages-unread-count" aria-label="{{ unread_message_count }} unread messages" {% if not unread_message_count %}hidden{% endif %}>{{ unread_message_count }}</span></a>
         <a class="{% if active_nav == 'notes' %}active{% endif %}" href="{% url 'professional_portal:session_notes' %}" title="Session Notes"><i class="bi bi-journal-text"></i><span class="nav-label">Session Notes</span></a>
         <a class="{% if active_nav == 'groups' %}active{% endif %}" href="{% url 'professional_portal:groups' %}" title="Group Counselling"><i class="bi bi-person-workspace"></i><span class="nav-label">Group Counselling</span></a>
         <a class="{% if active_nav == 'availability' %}active{% endif %}" href="{% url 'professional_portal:availability' %}" title="Availability"><i class="bi bi-clock"></i><span class="nav-label">Availability</span></a>
@@ -169,12 +170,14 @@
     (() => {
       const list=document.getElementById('portalNotificationList');
       const badge=document.getElementById('portalNotificationCount');
+      const messageBadge=document.getElementById('portalUnreadMessagesCount');
       const markAll=document.getElementById('portalMarkAllRead');
       const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
       const feedUrl="{% url 'professional_portal:notifications_feed' %}";
       const markAllUrl="{% url 'professional_portal:notifications_read_all' %}";
       const itemUrlTemplate="{% url 'professional_portal:notification_read' 0 %}";
       const setCount=count=>{badge.textContent=count;badge.hidden=count<1;markAll.hidden=count<1};
+      const setMessageCount=count=>{messageBadge.textContent=count;messageBadge.hidden=count<1;messageBadge.setAttribute('aria-label',`${count} unread messages`)};
       const showState=text=>{list.replaceChildren();const state=document.createElement('div');state.className='portal-notification-state';state.textContent=text;list.appendChild(state)};
       let loading=false,audioContext=null,pendingBeep=false;
       const playReminderBeep=async()=>{
@@ -206,7 +209,7 @@
         try{
           const response=await fetch(feedUrl,{credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}});
           if(!response.ok)throw new Error('Unable to load notifications.');
-          const data=await response.json();setCount(data.unread_count);
+          const data=await response.json();setCount(data.unread_count);setMessageCount(data.unread_message_count||0);
           if(Array.isArray(data.due_reminders)&&data.due_reminders.length)playReminderBeep();
           list.replaceChildren();
           if(!data.notifications.length){showState('You’re all caught up.');return}

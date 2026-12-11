@@ -1,0 +1,73 @@
+{% extends 'pro/base.html' %}
+{% block title %}Messages{% endblock %}
+{% block page_title %}Messages{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h3 class="fw-bold mb-1">Messages</h3>
+  <p class="text-secondary mb-0">Private enquiries and replies with your clients.</p>
+</div>
+
+{% if conversation %}
+  <section class="card-panel">
+    <div class="d-flex justify-content-between align-items-center border-bottom pb-3 mb-3">
+      <div>
+        <a class="small text-decoration-none" href="{% url 'professional_portal:messages' %}"><i class="bi bi-arrow-left me-1"></i>All messages</a>
+        <h4 class="h5 fw-bold mt-2 mb-0">{{ conversation.client.display_title }}</h4>
+      </div>
+      <span class="badge text-bg-success"><i class="bi bi-lock-fill me-1"></i>Private conversation</span>
+    </div>
+    <div class="message-thread mb-3" style="max-height:55vh;overflow-y:auto">
+      {% for message in thread_messages %}
+        <article class="mb-3 {% if message.is_mine %}text-end{% endif %}">
+          <div class="small text-secondary mb-1">{{ message.sender_name }} · {{ message.created_at|date:'M j, Y g:i A' }}</div>
+          <div class="d-inline-block text-start rounded-3 px-3 py-2 {% if message.is_mine %}bg-primary text-white{% else %}bg-body-tertiary{% endif %}" style="max-width:min(82%,720px);white-space:pre-wrap;overflow-wrap:anywhere">{{ message.body }}</div>
+        </article>
+      {% empty %}
+        <p class="text-secondary text-center py-4">This conversation has no messages yet.</p>
+      {% endfor %}
+    </div>
+    {% if message_error %}<div class="alert alert-danger" role="alert">{{ message_error }}</div>{% endif %}
+    <form method="post" class="border-top pt-3">
+      {% csrf_token %}
+      <label class="form-label fw-semibold" for="counsellorReply">Reply</label>
+      <div class="input-group">
+        <textarea class="form-control" id="counsellorReply" name="message" rows="2" maxlength="2000" placeholder="Write a supportive reply..." required></textarea>
+        <button class="btn btn-primary px-4" type="submit"><i class="bi bi-send me-1"></i>Send</button>
+      </div>
+      <div class="form-text">Messages are private to you and this client. Do not request unrelated journals, mood history, or financial information.</div>
+    </form>
+  </section>
+{% else %}
+  <section class="card-panel">
+    {% if conversations %}
+      <div class="list-group list-group-flush">
+        {% for item in conversations %}
+          <a class="list-group-item list-group-item-action py-3 px-2" href="{% url 'professional_portal:messages_thread' item.id %}">
+            <div class="d-flex justify-content-between align-items-start gap-3">
+              <div class="d-flex gap-3 min-w-0">
+                <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-grid flex-shrink-0" style="width:44px;height:44px;place-items:center">{{ item.client.display_title|slice:":1"|upper }}</div>
+                <div class="min-w-0">
+                  <div class="fw-bold">{{ item.client.display_title }}</div>
+                  <div class="small text-secondary text-truncate">
+                    {% if item.latest_sender_id == user.id %}You: {% endif %}{{ item.latest_body|default:"No messages yet" }}
+                  </div>
+                </div>
+              </div>
+              <div class="text-end flex-shrink-0">
+                {% if item.latest_created_at %}<time class="small text-secondary" datetime="{{ item.latest_created_at|date:'c' }}">{{ item.latest_created_at|date:'M j, g:i A' }}</time>{% endif %}
+                {% if item.unread_count %}<span class="badge rounded-pill text-bg-danger d-block mt-1">{{ item.unread_count }} unread</span>{% endif %}
+              </div>
+            </div>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="text-center py-5">
+        <i class="bi bi-chat-dots fs-1 text-secondary"></i>
+        <h4 class="h5 fw-bold mt-3">No conversations yet</h4>
+        <p class="text-secondary mb-0">New enquiries from clients will appear here.</p>
+      </div>
+    {% endif %}
+  </section>
+{% endif %}
+{% endblock %}

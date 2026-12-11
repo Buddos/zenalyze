@@ -294,18 +294,49 @@ class TherapistPortalAndUITests(TestCase):
         self.assertContains(response, 'My Counsellor')
         self.assertNotContains(response, other_client.username)
 
-    def test_therapist_pages_hide_payhero_daraja_and_include_mobile_fix_and_live_toasts(self):
+    def test_find_counsellor_shows_only_registered_approved_profiles_and_preserves_booking(self):
         self.client.force_login(self.client_user)
+        school_counsellor_user = User.objects.create_user(
+            username='directory-school-counsellor',
+            email='directory-school-counsellor@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+        )
         Therapist.objects.create(
+            user=school_counsellor_user,
             name='Dr.Dashing Njugu',
             professional_type='school_counsellor',
             is_verified=True,
             is_active=True,
         )
+        paid_counsellor_user = User.objects.create_user(
+            username='directory-paid-counsellor',
+            email='directory-paid-counsellor@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+        )
         Therapist.objects.create(
+            user=paid_counsellor_user,
             name='Hidden Paid Therapist',
             professional_type='paid_therapist',
             consultation_fee=Decimal('2500.00'),
+            is_verified=True,
+            is_active=True,
+        )
+        pending_counsellor_user = User.objects.create_user(
+            username='directory-pending-counsellor',
+            email='directory-pending-counsellor@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+        )
+        Therapist.objects.create(
+            user=pending_counsellor_user,
+            name='Pending Counsellor',
+            is_verified=False,
+            is_active=True,
+        )
+        Therapist.objects.create(
+            name='Unregistered Counsellor',
             is_verified=True,
             is_active=True,
         )
@@ -314,7 +345,12 @@ class TherapistPortalAndUITests(TestCase):
         self.assertNotContains(res, 'PayHero')
         self.assertNotContains(res, 'Daraja')
         self.assertContains(res, 'Dr.Dashing Njugu')
-        self.assertNotContains(res, 'Hidden Paid Therapist')
+        self.assertContains(res, 'Hidden Paid Therapist')
+        self.assertNotContains(res, 'Pending Counsellor')
+        self.assertNotContains(res, 'Unregistered Counsellor')
+        self.assertContains(res, 'Message')
+        self.assertContains(res, 'Book Session')
+        self.assertContains(res, 'counsellorMessageModal')
         self.assertNotContains(res, 'Immediate Crisis Help')
         self.assertNotContains(res, 'Therapist Sign In / Register')
         self.assertNotContains(res, 'Book a vetted counselor and pay securely')

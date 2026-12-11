@@ -1,0 +1,193 @@
+{% extends 'pro/base.html' %}
+{% block title %}{% if note %}Session note{% else %}Create session note{% endif %}{% endblock %}
+{% block page_title %}Session Notes{% endblock %}
+{% block extra_css %}
+<style>
+  .note-section{border:1px solid var(--border-color,#e8edf4);border-radius:12px;padding:16px;margin-bottom:14px}
+  .note-section h4{font-size:15px;font-weight:700;margin-bottom:10px}
+  .note-content{white-space:pre-wrap;overflow-wrap:anywhere}
+  @media print{.sidebar,.topbar,.sidebar-overlay,.no-print{display:none!important}main{margin:0!important;padding:0!important}.content-wrap{max-width:none}.card-panel{border:0!important;box-shadow:none!important;padding:0!important}.note-section{break-inside:avoid}}
+</style>
+{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+  <div>
+    <a class="small text-decoration-none" href="{% url 'professional_portal:session_notes' %}"><i class="bi bi-arrow-left me-1"></i>Back to session notes</a>
+    <h3 class="fw-bold mt-2 mb-1">{% if note %}Session note{% else %}Create session note{% endif %}</h3>
+    <p class="text-secondary mb-0">
+      {% if note %}{{ note.client.display_title }} · Client ID {{ note.client_id }}{% else %}{{ session.user.display_title }} · Client ID {{ session.user_id }}{% endif %}
+      {% if session %} · {{ session.session_date|date:'M j, Y' }}{% if session.session_time %} at {{ session.session_time|time:'g:i A' }}{% endif %} · {{ session.duration_minutes }} min{% endif %}
+    </p>
+  </div>
+  {% if note and not note.draft %}
+    <form method="post" action="{% url 'professional_portal:session_note_export' note.id %}" id="sessionNoteExportForm" class="no-print">
+      {% csrf_token %}
+      <button class="btn btn-outline-secondary" type="submit"><i class="bi bi-printer me-1"></i>Print / save PDF</button>
+    </form>
+  {% endif %}
+</div>
+
+{% if form_errors %}
+  <div class="alert alert-danger" role="alert"><strong>Review the form:</strong><ul class="mb-0 mt-1">{% for error in form_errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+{% endif %}
+
+{% if not note or note.draft %}
+  <section class="card-panel">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><span class="badge {% if note %}text-bg-warning{% else %}text-bg-primary{% endif %}">{% if note %}Draft{% else %}New note{% endif %}</span><span class="small text-secondary" id="autosaveStatus" aria-live="polite">Autosave starts when you enter note content.</span></div>
+    <form method="post" id="sessionNoteForm">
+      {% csrf_token %}
+      <div class="row g-3 mb-3">
+        <div class="col-12 col-md-6">
+          <label class="form-label fw-semibold" for="noteTemplate">Template</label>
+          <select class="form-select" id="noteTemplate" name="template">
+            {% for value,label in template_choices %}<option value="{{ value }}" {% if note_data.template == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-12 col-md-6">
+          <label class="form-label fw-semibold" for="deliveryMode">Session type</label>
+          <select class="form-select" id="deliveryMode" name="delivery_mode">
+            {% for value,label in delivery_choices %}<option value="{{ value }}" {% if note_data.delivery_mode == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      {% for section in note_sections %}
+        <div class="note-section" data-note-section="{{ section.field }}">
+          <label class="form-label fw-semibold" for="note-{{ section.field }}">{{ section.label }}</label>
+          <textarea class="form-control" id="note-{{ section.field }}" name="{{ section.field }}" rows="3" maxlength="10000" {% if section.field == 'risk_safety' %}aria-describedby="riskHelp"{% endif %}>{{ section.value }}</textarea>
+          {% if section.field == 'risk_safety' %}<div id="riskHelp" class="form-text">Document concerns, assessment, actions, safety planning, or referrals as clinically appropriate. This is not an automated diagnosis.</div>{% endif %}
+        </div>
+      {% endfor %}
+      <div class="note-section" data-note-section="follow_up">
+        <h4>Follow-up</h4>
+        <label class="form-label fw-semibold" for="followUpDate">Follow-up due date (optional)</label>
+        <input class="form-control" id="followUpDate" type="date" name="follow_up_date" value="{{ note_data.follow_up_date }}">
+        <div class="form-text">If set, the action plan will be added to your follow-up list.</div>
+      </div>
+      <div class="d-flex flex-wrap gap-2 no-print">
+        <button class="btn btn-outline-primary" type="submit" name="action" value="save_draft">Save draft</button>
+        <button class="btn btn-primary" type="submit" name="action" value="finalize" onclick="return confirm('Finalize and lock this note? Future corrections must be added as a dated addendum.')">Finalize and lock</button>
+      </div>
+    </form>
+  </section>
+  <script>
+    (() => {
+      const form = document.getElementById('sessionNoteForm');
+      if (!form) return;
+      const status = document.getElementById('autosaveStatus');
+      const templateSelect = form.elements.template;
+      const templateSections = {
+        individual: ['presenting_concerns', 'client_observations', 'discussion_summary', 'interventions', 'client_response', 'progress', 'risk_safety', 'recommendations', 'action_plan', 'follow_up'],
+        initial_assessment: ['presenting_concerns', 'client_observations', 'discussion_summary', 'risk_safety', 'recommendations', 'subjective', 'objective', 'assessment', 'plan', 'follow_up'],
+        follow_up: ['discussion_summary', 'interventions', 'client_response', 'progress', 'recommendations', 'action_plan', 'follow_up'],
+        crisis_intervention: ['presenting_concerns', 'client_observations', 'discussion_summary', 'interventions', 'client_response', 'risk_safety', 'recommendations', 'action_plan', 'plan', 'follow_up'],
+        soap: ['subjective', 'objective', 'assessment', 'plan', 'action_plan', 'follow_up']
+      };
+      const updateTemplateSections = () => {
+        const visibleSections = templateSections[templateSelect.value] || templateSections.individual;
+        form.querySelectorAll('[data-note-section]').forEach((section) => {
+          section.hidden = !visibleSections.includes(section.dataset.noteSection);
+        });
+      };
+      templateSelect.addEventListener('change', updateTemplateSections);
+      updateTemplateSections();
+      let saveTimer;
+      let saving = false;
+      const hasNoteText = () => [...form.querySelectorAll('textarea')].some((field) => field.value.trim());
+      const saveDraft = async () => {
+        if (!hasNoteText() || saving) return;
+        saving = true;
+        status.textContent = 'Saving draft…';
+        const body = new URLSearchParams(new FormData(form));
+        body.set('action', 'save_draft');
+        try {
+          const response = await fetch(window.location.href, {
+            method: 'POST',
+            headers: {'X-Requested-With': 'XMLHttpRequest'},
+            body,
+            credentials: 'same-origin'
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error((result.errors || [result.error || 'Could not save this draft.']).join(' '));
+          if (result.url) {
+            window.location.assign(result.url);
+            return;
+          }
+          status.textContent = `Saved at ${new Date(result.updated_at).toLocaleTimeString()}`;
+        } catch (error) {
+          status.textContent = error.message;
+          status.classList.add('text-danger');
+        } finally {
+          saving = false;
+        }
+      };
+      form.addEventListener('input', () => {
+        if (!status) return;
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(saveDraft, 1200);
+      });
+      form.addEventListener('change', () => {
+        if (!status) return;
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(saveDraft, 1200);
+      });
+      form.addEventListener('submit', () => clearTimeout(saveTimer));
+    })();
+  </script>
+{% else %}
+  <section class="card-panel mb-4" id="printableNote">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 border-bottom pb-3 mb-3">
+      <div><h4 class="h5 fw-bold mb-1">{{ note.get_template_display }}</h4><div class="text-secondary small">{{ note.get_delivery_mode_display }} · Created {{ note.created_at|date:'M j, Y g:i A' }} · Finalized {{ note.finalized_at|date:'M j, Y g:i A' }}</div></div>
+      <span class="badge text-bg-success">Finalized</span>
+    </div>
+    {% for section in note_sections %}
+      {% if section.value %}<section class="note-section"><h4>{{ section.label }}</h4><div class="note-content">{{ section.value }}</div></section>{% endif %}
+    {% endfor %}
+    {% if note.scheduled_follow_up %}<div class="small text-secondary mt-3">Follow-up scheduled for {{ note.scheduled_follow_up.due_at|date:'M j, Y g:i A' }}.</div>{% endif %}
+  </section>
+
+  <section class="card-panel mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3"><div><h4 class="h5 fw-bold mb-1">Dated addenda</h4><p class="text-secondary small mb-0">Addenda preserve the finalized note unchanged.</p></div></div>
+    {% if addenda %}
+      {% for addendum in addenda %}<article class="note-section"><div class="small text-secondary mb-2">{{ addendum.created_at|date:'M j, Y g:i A' }} · {{ addendum.created_by.display_title }}</div><div class="note-content">{{ addendum.content }}</div></article>{% endfor %}
+    {% else %}<p class="text-secondary">No addenda.</p>{% endif %}
+    <form method="post" action="{% url 'professional_portal:session_note_addendum' note.id %}" class="no-print">
+      {% csrf_token %}
+      <label class="form-label fw-semibold" for="addendumContent">Add a dated correction or update</label>
+      <textarea class="form-control mb-2" id="addendumContent" name="content" rows="3" maxlength="10000" required></textarea>
+      <button class="btn btn-outline-primary" type="submit">Add dated addendum</button>
+    </form>
+  </section>
+
+  <section class="card-panel no-print">
+    <h4 class="h6 fw-bold">Access and change history</h4>
+    {% if audit_rows %}
+      <ul class="list-unstyled mb-0">{% for row in audit_rows %}<li class="small py-1">{{ row.get_action_display }} · {{ row.actor.display_title }} · {{ row.created_at|date:'M j, Y g:i A' }}</li>{% endfor %}</ul>
+    {% else %}<p class="text-secondary small mb-0">No audit entries.</p>{% endif %}
+  </section>
+  <script>
+    (() => {
+      const form = document.getElementById('sessionNoteExportForm');
+      if (!form) return;
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const button = form.querySelector('button');
+        button.disabled = true;
+        try {
+          const response = await fetch(form.action, {
+            method: 'POST',
+            headers: {'X-Requested-With': 'XMLHttpRequest'},
+            body: new FormData(form),
+            credentials: 'same-origin'
+          });
+          if (!response.ok) throw new Error('Export could not be recorded. Please try again.');
+          window.print();
+        } catch (error) {
+          window.alert(error.message);
+        } finally {
+          button.disabled = false;
+        }
+      });
+    })();
+  </script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,75 @@
+{% extends 'pro/base.html' %}
+{% block title %}Session Notes{% endblock %}
+{% block page_title %}Session Notes{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
+  <div>
+    <h3 class="fw-bold mb-1">Session notes</h3>
+    <p class="text-secondary mb-0">Confidential clinical records for your assigned clients.</p>
+  </div>
+  <a class="btn btn-primary" href="{% url 'professional_portal:follow_ups' %}"><i class="bi bi-calendar2-check me-1"></i>View follow-ups</a>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl"><section class="card-panel h-100"><div class="text-secondary small">Total notes</div><div class="fs-3 fw-bold">{{ total_notes }}</div></section></div>
+  <div class="col-6 col-xl"><section class="card-panel h-100"><div class="text-secondary small">Pending documentation</div><div class="fs-3 fw-bold">{{ pending_count }}</div></section></div>
+  <div class="col-6 col-xl"><section class="card-panel h-100"><div class="text-secondary small">Drafts</div><div class="fs-3 fw-bold">{{ draft_count }}</div></section></div>
+  <div class="col-6 col-xl"><section class="card-panel h-100"><div class="text-secondary small">Finalized</div><div class="fs-3 fw-bold">{{ finalized_count }}</div></section></div>
+  <div class="col-6 col-xl"><section class="card-panel h-100"><div class="text-secondary small">Sessions held today</div><div class="fs-3 fw-bold">{{ sessions_today }}</div></section></div>
+  <div class="col-6 col-xl"><section class="card-panel h-100"><div class="text-secondary small">Follow-ups required</div><div class="fs-3 fw-bold">{{ follow_up_count }}</div></section></div>
+</div>
+
+<section class="card-panel mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div><h4 class="h5 fw-bold mb-1">All notes</h4><p class="text-secondary small mb-0">Search by client name or assigned client ID.</p></div>
+  </div>
+  <form method="get" class="row g-2 align-items-end mb-3">
+    <div class="col-12 col-md-4"><label class="form-label small" for="notesQuery">Search</label><input id="notesQuery" class="form-control" type="search" name="q" value="{{ query }}" placeholder="Client name or ID"></div>
+    <div class="col-6 col-md-2"><label class="form-label small" for="notesStatus">Status</label><select id="notesStatus" class="form-select" name="status"><option value="">All statuses</option><option value="draft" {% if status_filter == 'draft' %}selected{% endif %}>Draft</option><option value="finalized" {% if status_filter == 'finalized' %}selected{% endif %}>Finalized</option></select></div>
+    <div class="col-6 col-md-2"><label class="form-label small" for="notesClient">Client ID</label><input id="notesClient" class="form-control" type="number" min="1" name="client" value="{{ client_filter }}" placeholder="ID"></div>
+    <div class="col-6 col-md-2"><label class="form-label small" for="dateFrom">From</label><input id="dateFrom" class="form-control" type="date" name="date_from" value="{{ date_from }}"></div>
+    <div class="col-6 col-md-2"><label class="form-label small" for="dateTo">To</label><input id="dateTo" class="form-control" type="date" name="date_to" value="{{ date_to }}"></div>
+    <div class="col-12 d-flex gap-2"><button class="btn btn-primary" type="submit">Apply filters</button><a class="btn btn-outline-secondary" href="{% url 'professional_portal:session_notes' %}">Clear</a></div>
+  </form>
+
+  {% if notes %}
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead><tr><th>Client</th><th>Session date</th><th>Session type</th><th>Session status</th><th>Note status</th><th>Counsellor</th><th>Last updated</th><th></th></tr></thead>
+        <tbody>
+          {% for note in notes %}
+            <tr>
+              <td><strong>{{ note.client.display_title }}</strong><small class="d-block text-secondary">Client ID {{ note.client_id }}</small></td>
+              <td>{% if note.session %}{{ note.session.session_date|date:'M j, Y' }}{% else %}Not linked{% endif %}</td>
+              <td>{{ note.get_template_display }} · {{ note.get_delivery_mode_display }}</td>
+              <td>{% if note.session %}{{ note.session.get_status_display }}{% else %}&mdash;{% endif %}</td>
+              <td><span class="badge {% if note.draft %}text-bg-warning{% else %}text-bg-success{% endif %}">{% if note.draft %}Draft{% else %}Finalized{% endif %}</span></td>
+              <td>{{ note.therapist.name }}</td>
+              <td>{{ note.updated_at|date:'M j, Y g:i A' }}</td>
+              <td><a class="btn btn-sm btn-outline-primary" href="{% url 'professional_portal:session_note_detail' note.id %}">Open</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="text-center py-4"><i class="bi bi-journal-text fs-2 text-secondary"></i><p class="fw-semibold mt-2 mb-1">No notes match these filters</p><p class="text-secondary mb-0">Completed sessions awaiting documentation appear below.</p></div>
+  {% endif %}
+</section>
+
+<section class="card-panel">
+  <div class="mb-3"><h4 class="h5 fw-bold mb-1">Completed sessions without a note</h4><p class="text-secondary small mb-0">Only completed individual appointments assigned to you are listed.</p></div>
+  {% if pending_sessions %}
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead><tr><th>Client</th><th>Session date</th><th>Duration</th><th></th></tr></thead>
+        <tbody>{% for session in pending_sessions %}
+          <tr><td><strong>{{ session.user.display_title }}</strong><small class="d-block text-secondary">Client ID {{ session.user_id }}</small></td><td>{{ session.session_date|date:'M j, Y' }}</td><td>{{ session.duration_minutes|default:'—' }}{% if session.duration_minutes %} min{% endif %}</td><td><a class="btn btn-sm btn-primary" href="{% url 'professional_portal:session_note_create' session.id %}">Create note</a></td></tr>
+        {% endfor %}</tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="text-secondary mb-0">No completed sessions are waiting for documentation.</p>
+  {% endif %}
+</section>
+{% endblock %}

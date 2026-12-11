@@ -683,6 +683,41 @@ class GroupCounsellingTests(TestCase):
             'meet.example.test/private-room',
         )
 
+    def test_user_cannot_register_again_after_canceling(self):
+        self.client.force_login(self.member)
+        registration_url = reverse('community:group_counselling_register', args=[self.session.id])
+        cancel_url = reverse('community:group_counselling_cancel', args=[self.session.id])
+
+        self.client.post(registration_url)
+        self.client.post(registration_url)
+        registration = GroupCounsellingRegistration.objects.get(
+            session=self.session,
+            participant=self.member,
+        )
+        self.assertEqual(registration.status, 'registered')
+        self.assertEqual(
+            GroupCounsellingRegistration.objects.filter(
+                session=self.session,
+                participant=self.member,
+            ).count(),
+            1,
+        )
+
+        self.client.post(cancel_url)
+        registration.refresh_from_db()
+        self.assertEqual(registration.status, 'cancelled')
+
+        self.client.post(registration_url)
+        registration.refresh_from_db()
+        self.assertEqual(registration.status, 'cancelled')
+        self.assertEqual(
+            GroupCounsellingRegistration.objects.filter(
+                session=self.session,
+                participant=self.member,
+            ).count(),
+            1,
+        )
+
     def test_registration_deadline_closes_signups_and_hides_sessions_after_thirty_minutes(self):
         now = timezone.now()
         self.session.registration_deadline = now - timedelta(minutes=15)

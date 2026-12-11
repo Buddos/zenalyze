@@ -706,6 +706,9 @@ def register_group_counselling_view(request, session_id):
         if registration and registration.status in ('attended', 'absent'):
             messages.error(request, 'Your attendance has already been recorded.')
             return redirect('community:group_counselling_detail', session_id=session.id)
+        if registration:
+            messages.error(request, 'You have already registered for this group session and cannot register again.')
+            return redirect('community:group_counselling_detail', session_id=session.id)
 
         if session.is_full:
             messages.error(request, 'This group is full. Please choose another session.')
@@ -730,33 +733,14 @@ def register_group_counselling_view(request, session_id):
             return redirect('community:group_counselling_detail', session_id=session.id)
         anonymous_to_participants = request.POST.get('anonymous_to_participants') in ('1', 'true', 'on')
 
-        if registration:
-            registration.status = 'registered'
-            registration.admitted_at = None
-            registration.room_joined_at = None
-            registration.start_reminder_sent_at = None
-            registration.attendee_name = attendee_name
-            registration.attendee_email = attendee_email
-            registration.anonymous_to_participants = anonymous_to_participants
-            registration.save(update_fields=[
-                'status',
-                'admitted_at',
-                'room_joined_at',
-                'start_reminder_sent_at',
-                'attendee_name',
-                'attendee_email',
-                'anonymous_to_participants',
-                'updated_at',
-            ])
-        else:
-            GroupCounsellingRegistration.objects.create(
-                session=session,
-                participant=request.user,
-                status='registered',
-                attendee_name=attendee_name,
-                attendee_email=attendee_email,
-                anonymous_to_participants=anonymous_to_participants,
-            )
+        GroupCounsellingRegistration.objects.create(
+            session=session,
+            participant=request.user,
+            status='registered',
+            attendee_name=attendee_name,
+            attendee_email=attendee_email,
+            anonymous_to_participants=anonymous_to_participants,
+        )
 
         registration_link = (
             reverse('community:group_counselling_room', args=[session.id])

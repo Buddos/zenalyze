@@ -221,6 +221,59 @@ class TherapySession(models.Model):
         return f"{self.user.username} with {self.therapist.name} on {self.session_date}"
 
 
+class TherapistConversation(models.Model):
+    client = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='counsellor_conversations',
+    )
+    therapist = models.ForeignKey(
+        Therapist,
+        on_delete=models.CASCADE,
+        related_name='client_conversations',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    client_rate_started_at = models.DateTimeField(null=True, blank=True)
+    client_rate_count = models.PositiveSmallIntegerField(default=0)
+    therapist_rate_started_at = models.DateTimeField(null=True, blank=True)
+    therapist_rate_count = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ['-updated_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=('client', 'therapist'),
+                name='unique_client_therapist_conversation',
+            ),
+        ]
+
+    def __str__(self):
+        return f'Counselling conversation #{self.pk}'
+
+
+class TherapistMessage(models.Model):
+    conversation = models.ForeignKey(
+        TherapistConversation,
+        on_delete=models.CASCADE,
+        related_name='messages',
+    )
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='counsellor_messages',
+    )
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+    def __str__(self):
+        return f'Message #{self.pk} in conversation #{self.conversation_id}'
+
+
 class TherapyRoomSignal(models.Model):
     session = models.ForeignKey(TherapySession, on_delete=models.CASCADE, related_name='room_signals')
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='therapy_room_signals')
@@ -347,6 +400,18 @@ class UserConsent(models.Model):
 
 
 class SessionNote(models.Model):
+    TEMPLATE_CHOICES = [
+        ('individual', 'Individual counselling'),
+        ('initial_assessment', 'Initial assessment'),
+        ('follow_up', 'Follow-up session'),
+        ('crisis_intervention', 'Crisis intervention'),
+        ('soap', 'SOAP note'),
+    ]
+    DELIVERY_MODE_CHOICES = [
+        ('online', 'Online'),
+        ('in_person', 'In person'),
+    ]
+
     therapist = models.ForeignKey(Therapist, on_delete=models.CASCADE, related_name='session_notes')
     client = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -361,7 +426,10 @@ class SessionNote(models.Model):
         related_name='session_notes',
     )
     encrypted_content = models.TextField(blank=True)
+    template = models.CharField(max_length=32, choices=TEMPLATE_CHOICES, default='individual')
+    delivery_mode = models.CharField(max_length=12, choices=DELIVERY_MODE_CHOICES, default='online')
     draft = models.BooleanField(default=True)
+    finalized_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -374,6 +442,9 @@ class SessionNoteAudit(models.Model):
         ('read', 'Read'),
         ('create', 'Create'),
         ('update', 'Update'),
+        ('finalize', 'Finalize'),
+        ('addendum', 'Addendum'),
+        ('export', 'Export / print'),
     ]
     note = models.ForeignKey(SessionNote, on_delete=models.CASCADE, related_name='audit_rows')
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
@@ -383,6 +454,16 @@ class SessionNoteAudit(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class SessionNoteAddendum(models.Model):
+    note = models.ForeignKey(SessionNote, on_delete=models.CASCADE, related_name='addenda')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    encrypted_content = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
 
 
 class FollowUp(models.Model):
@@ -399,8 +480,16 @@ class FollowUp(models.Model):
         blank=True,
         related_name='follow_ups',
     )
+    source_note = models.OneToOneField(
+        SessionNote,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='scheduled_follow_up',
+    )
     due_at = models.DateTimeField()
     outcome = models.TextField(blank=True)
     is_completed = models.BooleanField(default=False)
     completed_at = models.DateTimeField(null=True, blank=True)
+    reminder_sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

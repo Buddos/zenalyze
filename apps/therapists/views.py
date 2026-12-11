@@ -4,23 +4,36 @@ import json
 from django.contrib import messages
 from django.contrib.auth import authenticate, get_user_model, login
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Sum
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.accounts.models import UserActivityLog
 from apps.notifications.models import Notification
 
 from .models import (
     Therapist,
+    TherapistConversation,
+    TherapistMessage,
     TherapyPaymentTransaction,
     TherapyRoomSignal,
     TherapySession,
     WalletTransaction,
+)
+from .messaging import (
+    MESSAGE_MAX_LENGTH,
+    MessageRateLimitExceeded,
+    consume_message_rate_limit,
+    create_conversation_message,
+    mark_messages_read,
+    serialize_messages,
 )
 from .payments import (
     create_booking_with_payment,
@@ -35,9 +48,22 @@ from .payments import (
 @login_required
 def therapists_view(request):
     therapists = list(
-        Therapist.objects.filter(is_active=True, name__iexact='Dr.Dashing Njugu')
+        Therapist.objects.filter(
+            is_verified=True,
+            user__isnull=False,
+            user__is_active=True,
+            user__role='therapist',
+        )
+        .select_related('user')
         .order_by('-is_featured', 'display_order', 'name')
     )
+    for therapist in therapists:
+        image = therapist.profile_image.strip()
+        therapist.directory_profile_image = (
+            image
+            if not image.startswith('//') and (image.startswith('/') or image.startswith('https://'))
+            else ''
+        )
     user_sessions = (
         TherapySession.objects.filter(user=request.user)
         .select_related('therapist', 'payment_transaction')
@@ -48,6 +74,86 @@ def therapists_view(request):
         'active_nav': 'therapists',
         'therapists': therapists,
         'user_sessions': user_sessions,
+        'message_counsellor_id': request.GET.get('message_counsellor', ''),
+    })
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def client_conversation_api(request, therapist_id):
+    if request.user.role != 'user':
+        raise PermissionDenied('Only client accounts can start counsellor enquiries.')
+    therapist = get_object_or_404(
+        Therapist.objects.select_related('user'),
+        id=therapist_id,
+        is_verified=True,
+        user__is_active=True,
+        user__role='therapist',
+    )
+    conversation = TherapistConversation.objects.filter(
+        client=request.user,
+        therapist=therapist,
+    ).first()
+
+    if request.method == 'GET':
+        message_rows = []
+        if conversation:
+            mark_messages_read(conversation, request.user)
+            message_rows = serialize_messages(conversation, request.user)
+            notification_link = (
+                f"{reverse('therapists:therapists')}?message_counsellor={therapist.id}"
+            )
+            Notification.objects.filter(
+                user=request.user,
+                type='message',
+                link=notification_link,
+                is_read=False,
+            ).update(is_read=True, read_at=timezone.now())
+            cache.delete(f'ctx_notifs_{request.user.id}')
+        profile_image = therapist.profile_image.strip()
+        if profile_image.startswith('//') or not (
+            profile_image.startswith('/') or profile_image.startswith('https://')
+        ):
+            profile_image = ''
+        return JsonResponse({
+            'conversation_id': conversation.id if conversation else None,
+            'client_id': request.user.id,
+            'counsellor': {
+                'id': therapist.id,
+                'name': therapist.name,
+                'verified': therapist.is_verified,
+                'specialisation': therapist.specialization or 'General counselling',
+                'experience_years': therapist.experience_years,
+                'languages': therapist.languages_spoken,
+                'available': therapist.is_active,
+                'profile_image': profile_image,
+            },
+            'messages': message_rows,
+        })
+
+    body = request.POST.get('message', '').strip()
+    if not body:
+        return JsonResponse({'error': 'Write a message before sending.'}, status=400)
+    if len(body) > MESSAGE_MAX_LENGTH:
+        return JsonResponse({
+            'error': f'Messages must be {MESSAGE_MAX_LENGTH} characters or fewer.'
+        }, status=400)
+    if consume_message_rate_limit(request.user.id):
+        return JsonResponse({'error': 'You are sending messages too quickly. Please wait a moment.'}, status=429)
+
+    with transaction.atomic():
+        conversation, _ = TherapistConversation.objects.get_or_create(
+            client=request.user,
+            therapist=therapist,
+        )
+        try:
+            message = create_conversation_message(conversation, request.user, body)
+        except MessageRateLimitExceeded:
+            return JsonResponse({'error': 'You have reached the conversation message limit. Please wait a minute.'}, status=429)
+    return JsonResponse({
+        'conversation_id': conversation.id,
+        'message': serialize_messages(conversation, request.user, limit=1)[0],
+        'status': 'sent',
     })
 
 
@@ -74,7 +180,14 @@ def my_appointments_view(request):
 @require_POST
 def book_session_view(request):
     therapist_id = request.POST.get('therapist_id')
-    therapist = get_object_or_404(Therapist, id=therapist_id, is_active=True)
+    therapist = get_object_or_404(
+        Therapist,
+        id=therapist_id,
+        is_active=True,
+        is_verified=True,
+        user__is_active=True,
+        user__role='therapist',
+    )
     session_date = request.POST.get('session_date', '').strip()
     session_time = request.POST.get('session_time', '').strip() or None
     notes = request.POST.get('notes', '').strip()

@@ -10,7 +10,7 @@
   {% if follow_ups %}
     <div class="table-responsive">
       <table class="table align-middle mb-0">
-        <thead><tr><th>Client</th><th>Due</th><th>Session</th><th>Status</th><th>Outcome</th></tr></thead>
+        <thead><tr><th>Client</th><th>Due</th><th>Session</th><th>Status</th><th>Action plan</th><th>Related note</th><th></th></tr></thead>
         <tbody>
           {% for item in follow_ups %}
             <tr>
@@ -19,6 +19,8 @@
               <td>{% if item.session %}{{ item.session.session_date|date:'M j, Y' }}{% else %}<span class="text-secondary">&mdash;</span>{% endif %}</td>
               <td><span class="badge {% if item.is_completed %}text-bg-success{% else %}text-bg-primary{% endif %}">{% if item.is_completed %}Completed{% else %}Scheduled{% endif %}</span></td>
               <td>{% if item.outcome %}{{ item.outcome }}{% else %}&mdash;{% endif %}</td>
+              <td>{% if item.source_note %}<a href="{% url 'professional_portal:session_note_detail' item.source_note.id %}">Open note</a>{% else %}&mdash;{% endif %}</td>
+              <td>{% if not item.is_completed %}<form method="post" action="{% url 'professional_portal:follow_up_complete' item.id %}">{% csrf_token %}<button class="btn btn-sm btn-outline-success" type="submit">Mark complete</button></form>{% endif %}</td>
             </tr>
           {% endfor %}
         </tbody>

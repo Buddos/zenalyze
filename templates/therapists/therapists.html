@@ -95,6 +95,30 @@
         border-radius: 16px;
         padding: 14px 16px;
     }
+    .message-thread-window {
+        height: min(52vh, 480px);
+        min-height: 260px;
+        overflow-y: auto;
+        background: var(--hover-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 14px;
+        padding: 1rem;
+    }
+    .message-bubble {
+        max-width: 82%;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+    .therapist-avatar img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        border-radius: inherit;
+    }
+    @media (max-width: 575px) {
+        .message-thread-window { height: 45vh; min-height: 220px; }
+        .message-bubble { max-width: 92%; }
+    }
 </style>
 {% endblock %}
 
@@ -181,7 +205,11 @@
             <div>
                 <div class="d-flex justify-content-between align-items-start mb-3">
                     <div class="therapist-avatar">
+                        {% if therapist.directory_profile_image %}
+                        <img src="{{ therapist.directory_profile_image }}" alt="{{ therapist.name }}" referrerpolicy="no-referrer">
+                        {% else %}
                         {{ therapist.name|slice:":1"|upper }}
+                        {% endif %}
                     </div>
                     {% if therapist.is_verified %}
                     <span class="verified-badge"><i class="bi bi-patch-check-fill"></i> Verified</span>
@@ -198,6 +226,10 @@
                 <div class="small text-secondary mb-3">
                     <i class="bi bi-translate me-1"></i> {{ therapist.languages_spoken }}
                 </div>
+                <div class="small mb-3 {% if therapist.is_active %}text-success{% else %}text-secondary{% endif %}">
+                    <i class="bi bi-circle-fill me-1" style="font-size:.55rem"></i>
+                    {% if therapist.is_active %}Available for enquiries{% else %}Not currently taking enquiries{% endif %}
+                </div>
 
                 {% if therapist.is_paid_professional %}
                 <div class="fee-box d-flex align-items-center gap-2">
@@ -207,12 +239,27 @@
                 {% endif %}
             </div>
 
-            <div class="pt-3 border-top d-flex gap-2" style="border-color: var(--border-color) !important;">
+            <div class="pt-3 border-top d-flex flex-wrap gap-2" style="border-color: var(--border-color) !important;">
+                <button type="button"
+                        class="btn btn-sm btn-outline-primary flex-grow-1 rounded-pill py-2 fw-bold"
+                        data-message-counsellor
+                        data-counsellor-id="{{ therapist.id }}"
+                        data-counsellor-name="{{ therapist.name }}"
+                        data-counsellor-specialisation="{{ therapist.specialization|default:'General counselling' }}"
+                        data-counsellor-available="{{ therapist.is_active|yesno:'true,false' }}">
+                    <i class="bi bi-chat-dots me-1"></i> Message
+                </button>
+                {% if therapist.is_active %}
                 <button type="button"
                         class="btn btn-sm btn-primary flex-grow-1 rounded-pill py-2 fw-bold"
                         onclick="openBookingModal('{{ therapist.id }}', '{{ therapist.name|escapejs }}')">
-                    <i class="bi bi-calendar-check me-1"></i> Request an Appointment
+                    <i class="bi bi-calendar-check me-1"></i> Book Session
                 </button>
+                {% else %}
+                <button type="button" class="btn btn-sm btn-secondary flex-grow-1 rounded-pill py-2 fw-bold" disabled title="This counsellor is not currently taking bookings">
+                    <i class="bi bi-calendar-x me-1"></i> Book Session
+                </button>
+                {% endif %}
                 {% if therapist.whatsapp %}
                 <a href="https://wa.me/{{ therapist.whatsapp }}" target="_blank" class="btn btn-sm btn-outline-success rounded-pill px-3" title="WhatsApp">
                     <i class="bi bi-whatsapp"></i>
@@ -270,6 +317,52 @@
         </div>
     </div>
 </div>
+
+<div class="modal fade" id="counsellorMessageModal" tabindex="-1" aria-labelledby="messageModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+        <div class="modal-content rounded-4 border" style="background: var(--card-bg); border-color: var(--border-color) !important;">
+            <div class="modal-header border-0 pb-2">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="therapist-avatar" id="messageCounsellorAvatar" style="width:48px;height:48px;font-size:1.2rem">?</div>
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0" id="messageModalTitle">Counsellor</h5>
+                        <div class="small text-secondary" id="messageCounsellorSpecialisation"></div>
+                        <div class="small text-success"><i class="bi bi-patch-check-fill me-1"></i>Verified counsellor</div>
+                        <div class="small" id="messageCounsellorAvailability" aria-live="polite"></div>
+                    </div>
+                </div>
+                <button type="button" class="btn-close ms-2" data-bs-dismiss="modal" aria-label="Close conversation"></button>
+            </div>
+            <div class="modal-body pt-0">
+                <div class="alert alert-warning small py-2 mb-3">
+                    <i class="bi bi-info-circle me-1"></i>
+                    Messages are for enquiries, not emergency support. For urgent help, use
+                    <a href="{% url 'core:crisis_help' %}">crisis support</a>.
+                </div>
+                <div class="message-thread-window mb-3" id="counsellorMessageThread" aria-live="polite" aria-label="Conversation messages">
+                    <div class="text-center text-secondary py-5" id="messageLoadingState">Loading conversation…</div>
+                </div>
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <small class="text-secondary">Your conversation is private to you and this counsellor.</small>
+                    <button class="btn btn-link btn-sm p-0 text-decoration-none" type="button" id="useSuggestedMessage">Use an introduction</button>
+                </div>
+                <form id="counsellorMessageForm">
+                    {% csrf_token %}
+                    <label class="visually-hidden" for="counsellorMessageInput">Your message</label>
+                    <div class="input-group">
+                        <textarea class="form-control" id="counsellorMessageInput" name="message" rows="2" maxlength="2000" placeholder="Write a message to the counsellor…" required></textarea>
+                        <button class="btn btn-primary px-3" id="counsellorMessageSend" type="submit"><i class="bi bi-send me-1"></i>Send</button>
+                    </div>
+                    <div class="d-flex justify-content-between mt-1">
+                        <small class="text-secondary">Do not include financial, journal, or mood data unless you choose to share it.</small>
+                        <small class="text-secondary" id="messageCharacterCount">0/2000</small>
+                    </div>
+                    <div class="small text-danger mt-2" id="counsellorMessageError" role="alert" hidden></div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -279,5 +372,173 @@
         document.getElementById('modalTherapistName').textContent = name;
         bootstrap.Modal.getOrCreateInstance(document.getElementById('bookingModal')).show();
     }
+
+    (() => {
+        const modalElement = document.getElementById('counsellorMessageModal');
+        const thread = document.getElementById('counsellorMessageThread');
+        const form = document.getElementById('counsellorMessageForm');
+        const input = document.getElementById('counsellorMessageInput');
+        const sendButton = document.getElementById('counsellorMessageSend');
+        const errorElement = document.getElementById('counsellorMessageError');
+        const characterCount = document.getElementById('messageCharacterCount');
+        const csrfToken = form.elements.csrfmiddlewaretoken.value;
+        const endpointTemplate = "{% url 'therapists:conversation_api' 0 %}";
+        let currentCounsellorId = null;
+        let pollTimer = null;
+        let requestPending = false;
+
+        const endpoint = (id) => endpointTemplate.replace('/0/', `/${encodeURIComponent(id)}/`);
+        const showError = (text) => {
+            errorElement.textContent = text || '';
+            errorElement.hidden = !text;
+        };
+        const addMessage = (message) => {
+            const row = document.createElement('article');
+            row.className = `d-flex flex-column mb-3 ${message.is_mine ? 'align-items-end' : 'align-items-start'}`;
+            const meta = document.createElement('div');
+            meta.className = 'small text-secondary mb-1';
+            const sentAt = new Date(message.created_at);
+            meta.textContent = `${message.sender_name} · ${sentAt.toLocaleString()}${message.is_mine ? (message.read ? ' · Seen' : ' · Sent') : ''}`;
+            const bubble = document.createElement('div');
+            bubble.className = `message-bubble rounded-3 px-3 py-2 ${message.is_mine ? 'bg-primary text-white' : 'bg-body-tertiary'}`;
+            bubble.textContent = message.body;
+            row.append(meta, bubble);
+            thread.append(row);
+        };
+        const renderThread = (data) => {
+            thread.replaceChildren();
+            if (!data.messages.length) {
+                const empty = document.createElement('div');
+                empty.className = 'text-center text-secondary py-5';
+                empty.textContent = 'No messages yet. Send an introduction to start the conversation.';
+                thread.append(empty);
+                return;
+            }
+            data.messages.forEach(addMessage);
+            thread.scrollTop = thread.scrollHeight;
+        };
+        const updateCounsellor = (counsellor) => {
+            document.getElementById('messageModalTitle').textContent = counsellor.name;
+            document.getElementById('messageCounsellorSpecialisation').textContent =
+                `${counsellor.specialisation} · ${counsellor.experience_years} years · ${counsellor.languages}`;
+            const availability = document.getElementById('messageCounsellorAvailability');
+            availability.textContent = counsellor.available
+                ? 'Available for enquiries'
+                : 'Not currently taking enquiries. You may still leave a message; replies may take longer.';
+            availability.className = counsellor.available ? 'small text-success' : 'small text-secondary';
+            const avatar = document.getElementById('messageCounsellorAvatar');
+            avatar.replaceChildren();
+            if (counsellor.profile_image) {
+                const image = document.createElement('img');
+                image.src = counsellor.profile_image;
+                image.alt = counsellor.name;
+                image.referrerPolicy = 'no-referrer';
+                avatar.append(image);
+            } else {
+                avatar.textContent = counsellor.name.slice(0, 1).toUpperCase();
+            }
+        };
+        const loadConversation = async (initial = false) => {
+            if (!currentCounsellorId || requestPending) return;
+            requestPending = true;
+            if (initial) {
+                thread.replaceChildren();
+                const loading = document.createElement('div');
+                loading.className = 'text-center text-secondary py-5';
+                loading.textContent = 'Loading conversation…';
+                thread.append(loading);
+            }
+            try {
+                const response = await fetch(endpoint(currentCounsellorId), {
+                    headers: {'X-Requested-With': 'XMLHttpRequest'},
+                    credentials: 'same-origin'
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Conversation could not be loaded.');
+                updateCounsellor(data.counsellor);
+                renderThread(data);
+                showError('');
+            } catch (error) {
+                if (initial) {
+                    thread.replaceChildren();
+                    const failed = document.createElement('div');
+                    failed.className = 'text-center text-secondary py-5';
+                    failed.textContent = 'Conversation could not be loaded. Check your connection and try again.';
+                    thread.append(failed);
+                }
+                showError(error.message);
+            } finally {
+                requestPending = false;
+            }
+        };
+        const openConversation = (id) => {
+            currentCounsellorId = id;
+            input.value = '';
+            characterCount.textContent = '0/2000';
+            showError('');
+            bootstrap.Modal.getOrCreateInstance(modalElement).show();
+            loadConversation(true);
+            if (pollTimer) window.clearInterval(pollTimer);
+            pollTimer = window.setInterval(() => loadConversation(false), 7000);
+        };
+
+        document.querySelectorAll('[data-message-counsellor]').forEach((button) => {
+            button.addEventListener('click', () => openConversation(button.dataset.counsellorId));
+        });
+        modalElement.addEventListener('hidden.bs.modal', () => {
+            if (pollTimer) window.clearInterval(pollTimer);
+            pollTimer = null;
+        });
+        document.getElementById('useSuggestedMessage').addEventListener('click', () => {
+            input.value = 'Hello, I found your profile on Zenalyze and would like to learn more about your counselling services. Are you available for an introductory consultation?';
+            characterCount.textContent = `${input.value.length}/2000`;
+            input.focus();
+        });
+        input.addEventListener('input', () => {
+            characterCount.textContent = `${input.value.length}/2000`;
+        });
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const body = input.value.trim();
+            if (!body || !currentCounsellorId || sendButton.disabled) return;
+            if (body.length > 2000) {
+                showError('Messages must be 2,000 characters or fewer.');
+                return;
+            }
+            sendButton.disabled = true;
+            showError('');
+            try {
+                const response = await fetch(endpoint(currentCounsellorId), {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': csrfToken,
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: new FormData(form),
+                    credentials: 'same-origin'
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Message could not be sent.');
+                input.value = '';
+                characterCount.textContent = '0/2000';
+                await loadConversation(false);
+            } catch (error) {
+                showError(error.message);
+            } finally {
+                sendButton.disabled = false;
+                input.focus();
+            }
+        });
+
+        const requestedCounsellorId = new URLSearchParams(window.location.search).get('message_counsellor');
+        if (requestedCounsellorId) {
+            const availableCard = [...document.querySelectorAll('[data-message-counsellor]')]
+                .find((button) => button.dataset.counsellorId === requestedCounsellorId);
+            if (availableCard) {
+                openConversation(requestedCounsellorId);
+                window.history.replaceState({}, '', window.location.pathname);
+            }
+        }
+    })();
 </script>
 {% endblock %}

@@ -1,9 +1,21 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.notifications.models import Notification
-from apps.therapists.models import ProfessionalAvailability, Therapist
+from apps.therapists.encryption import decrypt_note, encrypt_note
+from apps.therapists.models import (
+    FollowUp,
+    ProfessionalAvailability,
+    SessionNote,
+    SessionNoteAddendum,
+    SessionNoteAudit,
+    Therapist,
+    TherapistConversation,
+    TherapistMessage,
+    TherapySession,
+)
 
 
 User = get_user_model()
@@ -297,3 +309,379 @@ class TherapistAccountSettingsTests(TestCase):
         self.assertRedirects(settings_response, reverse('professional_portal:settings'))
         self.user.refresh_from_db()
         self.assertEqual(self.user.username, 'therapist.updated')
+
+
+class SessionNotePortalTests(TestCase):
+    def setUp(self):
+        self.therapist_user = User.objects.create_user(
+            username='session_note_therapist',
+            email='session-note-therapist@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+            full_name='Session Note Therapist',
+        )
+        self.therapist = Therapist.objects.create(
+            user=self.therapist_user,
+            name='Session Note Therapist',
+            is_active=True,
+        )
+        self.client_user = User.objects.create_user(
+            username='session_note_client',
+            email='session-note-client@example.test',
+            password='safe-test-pass-123',
+            full_name='Session Note Client',
+        )
+        self.session = TherapySession.objects.create(
+            user=self.client_user,
+            therapist=self.therapist,
+            session_date=timezone.localdate(),
+            status='completed',
+        )
+        self.client.force_login(self.therapist_user)
+
+    def _note_data(self, **overrides):
+        data = {
+            'template': 'individual',
+            'delivery_mode': 'online',
+            'presenting_concerns': 'Client reports anxiety related to exams.',
+            'client_observations': '',
+            'discussion_summary': 'Discussed triggers and support options.',
+            'interventions': '',
+            'client_response': '',
+            'progress': '',
+            'risk_safety': '',
+            'recommendations': '',
+            'action_plan': 'Practice grounding before study sessions.',
+            'subjective': '',
+            'objective': '',
+            'assessment': '',
+            'plan': '',
+            'follow_up_date': (timezone.localdate() + timezone.timedelta(days=7)).isoformat(),
+        }
+        data.update(overrides)
+        return data
+
+    def test_completed_session_autosaves_encrypted_draft_and_finalization_locks_it(self):
+        create_response = self.client.post(
+            reverse('professional_portal:session_note_create', args=[self.session.id]),
+            self._note_data(action='save_draft'),
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+
+        self.assertEqual(create_response.status_code, 200)
+        self.assertEqual(create_response.json()['status'], 'created')
+        note = SessionNote.objects.get(session=self.session, therapist=self.therapist)
+        self.assertTrue(note.draft)
+        self.assertNotIn('anxiety related', note.encrypted_content)
+        self.assertIn('anxiety related', decrypt_note(note.encrypted_content))
+        self.assertTrue(SessionNoteAudit.objects.filter(note=note, action='create').exists())
+
+        finalize_response = self.client.post(
+            reverse('professional_portal:session_note_detail', args=[note.id]),
+            self._note_data(action='finalize'),
+        )
+
+        self.assertRedirects(
+            finalize_response,
+            reverse('professional_portal:session_note_detail', args=[note.id]),
+        )
+        note.refresh_from_db()
+        self.assertFalse(note.draft)
+        self.assertIsNotNone(note.finalized_at)
+        finalized_content = note.encrypted_content
+        self.assertTrue(SessionNoteAudit.objects.filter(note=note, action='finalize').exists())
+        follow_up = FollowUp.objects.get(source_note=note)
+        self.assertEqual(follow_up.client, self.client_user)
+        self.assertEqual(follow_up.outcome, 'Follow-up scheduled; see the linked session note.')
+
+        self.client.post(
+            reverse('professional_portal:session_note_detail', args=[note.id]),
+            self._note_data(action='save_draft', discussion_summary='Attempted edit after finalization.'),
+        )
+        note.refresh_from_db()
+        self.assertEqual(note.encrypted_content, finalized_content)
+        self.assertNotIn('Attempted edit', decrypt_note(note.encrypted_content))
+
+        addendum_text = 'Correction: follow-up date confirmed with the client.'
+        self.client.post(
+            reverse('professional_portal:session_note_addendum', args=[note.id]),
+            {'content': addendum_text},
+        )
+        addendum = SessionNoteAddendum.objects.get(note=note)
+        self.assertNotIn(addendum_text, addendum.encrypted_content)
+        self.assertEqual(decrypt_note(addendum.encrypted_content), addendum_text)
+        note.refresh_from_db()
+        self.assertEqual(note.encrypted_content, finalized_content)
+        self.assertTrue(SessionNoteAudit.objects.filter(note=note, action='addendum').exists())
+
+        detail_response = self.client.get(
+            reverse('professional_portal:session_note_detail', args=[note.id]),
+        )
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertContains(detail_response, 'Client reports anxiety related to exams.')
+        self.assertContains(detail_response, addendum_text)
+        self.assertTrue(SessionNoteAudit.objects.filter(note=note, action='read').exists())
+        export_response = self.client.post(
+            reverse('professional_portal:session_note_export', args=[note.id]),
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(export_response.status_code, 200)
+        self.assertTrue(SessionNoteAudit.objects.filter(note=note, action='export').exists())
+
+        follow_up.due_at = timezone.now() - timezone.timedelta(minutes=1)
+        follow_up.save(update_fields=['due_at'])
+        reminder_response = self.client.get(reverse('professional_portal:notifications_feed'))
+        self.assertEqual(reminder_response.status_code, 200)
+        reminder = Notification.objects.get(
+            user=self.therapist_user,
+            title='Counsellor follow-up due',
+        )
+        self.assertEqual(reminder.link, reverse('professional_portal:follow_ups'))
+        self.assertNotIn('grounding', reminder.message)
+        self.client.get(reverse('professional_portal:notifications_feed'))
+        self.assertEqual(Notification.objects.filter(
+            user=self.therapist_user,
+            title='Counsellor follow-up due',
+        ).count(), 1)
+
+        follow_up_response = self.client.post(
+            reverse('professional_portal:follow_up_complete', args=[follow_up.id]),
+        )
+        self.assertRedirects(follow_up_response, reverse('professional_portal:follow_ups'))
+        follow_up.refresh_from_db()
+        self.assertTrue(follow_up.is_completed)
+        self.assertIsNotNone(follow_up.completed_at)
+
+    def test_notes_are_limited_to_assigned_counsellor_and_deny_platform_admin(self):
+        other_user = User.objects.create_user(
+            username='session_note_other_therapist',
+            email='session-note-other@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+        )
+        other_therapist = Therapist.objects.create(
+            user=other_user,
+            name='Other Session Note Therapist',
+            is_active=True,
+        )
+        other_note = SessionNote.objects.create(
+            therapist=other_therapist,
+            client=self.client_user,
+            encrypted_content=encrypt_note('confidential'),
+        )
+
+        forbidden_note_response = self.client.get(
+            reverse('professional_portal:session_note_detail', args=[other_note.id]),
+        )
+        self.assertEqual(forbidden_note_response.status_code, 404)
+
+        other_session = TherapySession.objects.create(
+            user=self.client_user,
+            therapist=other_therapist,
+            session_date=timezone.localdate(),
+            status='completed',
+        )
+        forbidden_create_response = self.client.get(
+            reverse('professional_portal:session_note_create', args=[other_session.id]),
+        )
+        self.assertEqual(forbidden_create_response.status_code, 404)
+
+        admin_user = User.objects.create_user(
+            username='session_note_platform_admin',
+            email='session-note-admin@example.test',
+            password='safe-test-pass-123',
+            role='admin',
+        )
+        self.client.force_login(admin_user)
+        admin_response = self.client.get(reverse('professional_portal:session_notes'))
+        self.assertEqual(admin_response.status_code, 403)
+
+    def test_notes_overview_lists_only_the_assigned_counsellors_records(self):
+        own_note = SessionNote.objects.create(
+            therapist=self.therapist,
+            client=self.client_user,
+            session=self.session,
+            encrypted_content=encrypt_note('private clinical note'),
+        )
+        other_user = User.objects.create_user(
+            username='session_note_hidden_therapist',
+            email='session-note-hidden@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+        )
+        other_therapist = Therapist.objects.create(
+            user=other_user,
+            name='Hidden Therapist',
+            is_active=True,
+        )
+        SessionNote.objects.create(
+            therapist=other_therapist,
+            client=self.client_user,
+            encrypted_content=encrypt_note('another private note'),
+        )
+
+        response = self.client.get(reverse('professional_portal:session_notes'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, f'Client ID {self.client_user.id}')
+        self.assertNotContains(response, 'another private note')
+        self.assertEqual(list(response.context['notes']), [own_note])
+
+
+class CounsellorInboxTests(TestCase):
+    def setUp(self):
+        self.client_user = User.objects.create_user(
+            username='messaging_client',
+            email='messaging-client@example.test',
+            password='safe-test-pass-123',
+            full_name='Messaging Client',
+            role='user',
+        )
+        self.therapist_user = User.objects.create_user(
+            username='messaging_counsellor',
+            email='messaging-counsellor@example.test',
+            password='safe-test-pass-123',
+            full_name='Messaging Counsellor',
+            role='therapist',
+        )
+        self.therapist = Therapist.objects.create(
+            user=self.therapist_user,
+            name='Messaging Counsellor',
+            specialization='Stress and anxiety',
+            is_verified=True,
+            is_active=True,
+        )
+        self.api_url = reverse('therapists:conversation_api', args=[self.therapist.id])
+
+    def test_user_enquiry_reuses_conversation_and_counsellor_can_reply(self):
+        self.client.force_login(self.client_user)
+        empty_response = self.client.get(self.api_url)
+        self.assertEqual(empty_response.status_code, 200)
+        self.assertIsNone(empty_response.json()['conversation_id'])
+        self.assertEqual(TherapistConversation.objects.count(), 0)
+
+        first_message = '<b>Hello, I would like to ask about counselling.</b>'
+        for body in (first_message, 'Are you available for an introduction?'):
+            response = self.client.post(self.api_url, {'message': body})
+            self.assertEqual(response.status_code, 200)
+
+        conversation = TherapistConversation.objects.get(
+            client=self.client_user,
+            therapist=self.therapist,
+        )
+        self.assertEqual(TherapistConversation.objects.count(), 1)
+        self.assertEqual(TherapistMessage.objects.filter(conversation=conversation).count(), 2)
+        self.assertEqual(
+            Notification.objects.filter(user=self.therapist_user, type='message').count(),
+            2,
+        )
+
+        self.client.force_login(self.therapist_user)
+        inbox_response = self.client.get(reverse('professional_portal:messages'))
+        self.assertEqual(inbox_response.status_code, 200)
+        self.assertEqual(inbox_response.context['unread_message_count'], 2)
+        self.assertContains(inbox_response, self.client_user.display_title)
+        self.assertContains(inbox_response, 'Are you available')
+
+        thread_url = reverse('professional_portal:messages_thread', args=[conversation.id])
+        thread_response = self.client.get(thread_url)
+        self.assertEqual(thread_response.status_code, 200)
+        self.assertContains(thread_response, '&lt;b&gt;Hello')
+        self.assertEqual(
+            TherapistMessage.objects.filter(conversation=conversation, read_at__isnull=True).count(),
+            0,
+        )
+        self.assertEqual(thread_response.context['unread_message_count'], 0)
+
+        reply_response = self.client.post(thread_url, {'message': 'Yes, I can arrange an introduction.'})
+        self.assertRedirects(reply_response, thread_url)
+        client_notification = Notification.objects.get(
+            user=self.client_user,
+            title='Messaging Counsellor replied',
+        )
+        self.assertEqual(
+            client_notification.link,
+            f"{reverse('therapists:therapists')}?message_counsellor={self.therapist.id}",
+        )
+
+        self.client.force_login(self.client_user)
+        history_response = self.client.get(self.api_url)
+        self.assertEqual(len(history_response.json()['messages']), 3)
+        client_notification.refresh_from_db()
+        self.assertTrue(client_notification.is_read)
+
+    def test_conversation_access_is_participant_scoped_and_unavailable_status_is_visible(self):
+        self.client.force_login(self.client_user)
+        self.client.post(self.api_url, {'message': 'A private first message.'})
+        conversation = TherapistConversation.objects.get(client=self.client_user)
+
+        other_client = User.objects.create_user(
+            username='another_messaging_client',
+            email='another-messaging-client@example.test',
+            password='safe-test-pass-123',
+            role='user',
+        )
+        self.client.force_login(other_client)
+        other_history = self.client.get(self.api_url)
+        self.assertIsNone(other_history.json()['conversation_id'])
+        self.assertEqual(other_history.json()['messages'], [])
+
+        other_therapist_user = User.objects.create_user(
+            username='another_messaging_counsellor',
+            email='another-messaging-counsellor@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+        )
+        Therapist.objects.create(
+            user=other_therapist_user,
+            name='Another Counsellor',
+            is_verified=True,
+            is_active=True,
+        )
+        self.client.force_login(other_therapist_user)
+        unauthorized_thread = self.client.get(
+            reverse('professional_portal:messages_thread', args=[conversation.id]),
+        )
+        self.assertEqual(unauthorized_thread.status_code, 404)
+
+        self.therapist.is_active = False
+        self.therapist.save(update_fields=['is_active'])
+        self.client.force_login(self.client_user)
+        availability = self.client.get(self.api_url).json()['counsellor']['available']
+        self.assertFalse(availability)
+        queued_message = self.client.post(self.api_url, {'message': 'I understand you may reply later.'})
+        self.assertEqual(queued_message.status_code, 200)
+
+        self.client.force_login(self.therapist_user)
+        self.assertEqual(
+            self.client.get(reverse('professional_portal:messages')).status_code,
+            200,
+        )
+
+    def test_unverified_counsellors_cannot_receive_enquiries_and_thread_rate_limit_applies(self):
+        unverified_user = User.objects.create_user(
+            username='unverified_messaging_counsellor',
+            email='unverified-messaging@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+        )
+        unverified = Therapist.objects.create(
+            user=unverified_user,
+            name='Unverified Counsellor',
+            is_verified=False,
+            is_active=True,
+        )
+        self.client.force_login(self.client_user)
+        self.assertEqual(
+            self.client.get(reverse('therapists:conversation_api', args=[unverified.id])).status_code,
+            404,
+        )
+
+        self.client.post(self.api_url, {'message': 'One short enquiry.'})
+        conversation = TherapistConversation.objects.get(client=self.client_user, therapist=self.therapist)
+        conversation.client_rate_started_at = timezone.now()
+        conversation.client_rate_count = 20
+        conversation.save(update_fields=['client_rate_started_at', 'client_rate_count'])
+        limited_response = self.client.post(self.api_url, {'message': 'One more enquiry.'})
+        self.assertEqual(limited_response.status_code, 429)
+        self.assertEqual(TherapistMessage.objects.count(), 1)
