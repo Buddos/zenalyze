@@ -1,7 +1,7 @@
 {% extends "base_dashboard.html" %}
 
-{% block title %}Zen AI Wellness & Financial Companion - Zenalyze{% endblock %}
-{% block topbar_title %}Zen AI Companion{% endblock %}
+{% block title %}Zena AI Assistant - Zenalyze{% endblock %}
+{% block topbar_title %}Zena AI Assistant{% endblock %}
 {% block topbar_subtitle %}Your intelligent guide for emotional well-being, financial clarity, and daily mindfulness{% endblock %}
 
 {% block extra_css %}
@@ -181,12 +181,12 @@
         </div>
         <div>
             <div class="d-flex align-items-center gap-2">
-                <h5 class="fw-bold mb-0 text-primary">Zen AI Companion</h5>
+                <h5 class="fw-bold mb-0 text-primary">Zena AI Assistant</h5>
                 <span class="ai-badge-pulse">
                     <span class="ai-pulse-dot"></span> Live Assistant
                 </span>
             </div>
-            <p class="text-secondary small mb-0">Powered by Zen AI • Tracking mood, financial wellness, and guided growth</p>
+            <p class="text-secondary small mb-0">Your companion for wellbeing, reflection, and financial clarity</p>
         </div>
     </div>
 
@@ -225,7 +225,7 @@
     <div class="ai-frame-toolbar d-none" id="fullscreenToolbar">
         <div class="d-flex align-items-center gap-2">
             <i class="bi bi-robot text-primary fs-5"></i>
-            <span class="fw-bold text-primary small">Zen AI Companion</span>
+            <span class="fw-bold text-primary small">Zena AI Assistant</span>
             <span class="badge bg-success bg-opacity-10 text-success small">Connected</span>
         </div>
         <div class="d-flex align-items-center gap-2">
@@ -237,17 +237,18 @@
     <!-- Loading Overlay -->
     <div class="loading-overlay" id="aiLoadingOverlay">
         <div class="ai-loader-ring"></div>
-        <h6 class="fw-bold mb-1 text-primary">Connecting to Zen AI...</h6>
-        <p class="text-secondary small mb-3">Initializing your secure conversational assistant</p>
+        <h6 class="fw-bold mb-1 text-primary">Connecting to Zena...</h6>
+        <p class="text-secondary small mb-3">Starting your assistant</p>
     </div>
 
     <!-- The Lovable AI Chatbot Interface -->
-    <iframe 
+    <iframe
         src="https://zen-ai-34.lovable.app" 
         class="ai-iframe-element" 
         id="aiCompanionFrame"
-        allow="microphone; camera; clipboard-read; clipboard-write; autoplay; fullscreen"
-        sandbox="allow-same-origin allow-scripts allow-forms allow-modals allow-downloads"
+        title="Zena AI Assistant"
+        referrerpolicy="no-referrer"
+        sandbox="allow-same-origin allow-scripts allow-forms"
         onload="onAiFrameLoaded()">
     </iframe>
 </div>
@@ -255,7 +256,7 @@
 <!-- Copy Toast Notification -->
 <div class="toast-copy" id="promptToast">
     <i class="bi bi-check-circle-fill text-success"></i>
-    <span id="promptToastText">Prompt copied! Paste it into Zen AI chat below.</span>
+    <span id="promptToastText">Prompt copied! Paste it into Zena AI below.</span>
 </div>
 {% endblock %}
 

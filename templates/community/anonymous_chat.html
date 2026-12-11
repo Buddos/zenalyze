@@ -2,7 +2,7 @@
 
 {% block title %}Anonymous Peer Match - Zenalyze{% endblock %}
 {% block topbar_title %}Anonymous Peer Support{% endblock %}
-{% block topbar_subtitle %}Connect anonymously with someone facing the exact same struggles as you{% endblock %}
+{% block topbar_subtitle %}Choose a topic and connect privately with a peer{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -193,9 +193,10 @@
         overflow: hidden;
         display: flex;
         flex-direction: column;
-        height: calc(100vh - 220px);
+        width: 100%;
+        height: min(900px, calc(100vh - 170px));
         min-height: 600px;
-        max-width: 860px;
+        max-width: 1200px;
         margin: 0 auto;
         box-shadow: 0 15px 50px rgba(0, 0, 0, 0.06);
         position: relative;
@@ -322,6 +323,29 @@
     .typing-dots span:nth-child(3) {
         animation-delay: 0.4s;
     }
+    .anon-peer-activity {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #22c55e;
+        vertical-align: middle;
+        margin-right: 0.35rem;
+    }
+    .anon-peer-activity.typing {
+        animation: typingBeat 0.9s ease-in-out infinite;
+    }
+    @keyframes typingBeat {
+        0%, 100% { transform: scale(0.85); box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.35); }
+        50% { transform: scale(1.2); box-shadow: 0 0 0 7px rgba(34, 197, 94, 0); }
+    }
+    .anon-encryption-state {
+        font-size: 0.76rem;
+        color: var(--text-secondary);
+    }
+    .anon-encryption-state.ready {
+        color: #15803d;
+    }
     @keyframes typingBounce {
         0%, 60%, 100% {
             transform: translateY(0);
@@ -374,6 +398,29 @@
         color: white;
         border-radius: 24px;
     }
+
+    @media (max-width: 767.98px) {
+        .active-chat-box {
+            height: calc(100dvh - 150px);
+            min-height: min(560px, calc(100dvh - 150px));
+            border-radius: 18px;
+        }
+        .active-chat-header {
+            padding: 0.9rem;
+            align-items: flex-start;
+            gap: 0.5rem;
+        }
+        .active-chat-header > .d-flex:last-child {
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+        .active-chat-msgs {
+            padding: 1rem 0.75rem;
+        }
+        .anon-chat-footer {
+            padding: 0.75rem;
+        }
+    }
 </style>
 {% endblock %}
 
@@ -382,27 +429,30 @@
 <div class="anon-hero-card">
     <div class="d-flex align-items-center gap-3 mb-2">
         <span class="badge bg-success bg-opacity-25 text-success p-2 px-3" style="border-radius: 50px; font-weight: 600;">
-            <i class="bi bi-shield-check me-1"></i> Private & Anonymous Matching
+        <i class="bi bi-shield-check me-1"></i> Anonymous Peer Matching
         </span>
     </div>
     <h3 class="fw-bold mb-1">Mutual Struggle Peer Matching</h3>
     <p class="text-white-50 mb-0" style="max-width: 650px;">
-        Pick what is weighing on you right now. Zenalyze instantly pairs you with a peer who is walking through the exact same challenge.
+        Choose one or more topics that feel relevant. We look for a peer with at least one shared topic; you do not need to have identical experiences.
     </p>
 
     <div class="privacy-pill-group">
         <div class="privacy-pill">
-            <i class="bi bi-shuffle text-warning"></i> Same-Issue Matchmaker
+            <i class="bi bi-shuffle text-warning"></i> Shared-topic matching
         </div>
         <div class="privacy-pill">
-            <i class="bi bi-eye-slash-fill text-info"></i> Zero Profile Identifiers
+            <i class="bi bi-eye-slash-fill text-info"></i> Temporary alias
         </div>
         <div class="privacy-pill">
-            <i class="bi bi-lock-fill text-success"></i> Isolated 1-on-1 Room
+            <i class="bi bi-lock-fill text-success"></i> End-to-end encrypted
         </div>
         <div class="privacy-pill">
-            <i class="bi bi-eraser-fill text-danger"></i> Auto-Wipe upon Exit
+            <i class="bi bi-eraser-fill text-danger"></i> Messages cleared when chat ends
         </div>
+    </div>
+    <div class="alert alert-success border-0 rounded-4 small mt-3 mb-0" role="note">
+        <strong>Your privacy matters.</strong> Your messages are encrypted, and your profile details are hidden from your peer. Share only what feels comfortable. You can leave, block, or report at any time. For more support, <a href="{% url 'therapists:therapists' %}">find a counsellor</a> or visit <a href="{% url 'wellness:crisis_help' %}">crisis support</a>.
     </div>
 </div>
 
@@ -411,8 +461,8 @@
 <div class="card p-4 border-0 mb-4" style="background: var(--card-bg); border-radius: 24px; box-shadow: 0 4px 25px rgba(0,0,0,0.03);">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
         <div>
-            <h5 class="fw-bold text-primary mb-1">What are you going through right now?</h5>
-            <p class="text-secondary small mb-0">Select your current challenge to match with someone who truly relates.</p>
+            <h5 class="fw-bold text-primary mb-1">What would you like support with?</h5>
+            <p class="text-secondary small mb-0">Select one or more challenges. Your choices are used for matching and are not displayed to your peer.</p>
         </div>
         <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#manualCodeBox" style="border-radius: 10px;">
             <i class="bi bi-key me-1"></i> Join With Room Code
@@ -436,30 +486,38 @@
     <!-- Topic Selection Form -->
     <form method="POST" action="{% url 'community:match_anon_chat' %}" id="matchForm">
         {% csrf_token %}
-        <input type="hidden" name="topic" id="selectedTopicInput" value="Anxiety & Panic">
+        <input type="hidden" name="topic" id="selectedTopicInput" value="">
 
         <div class="topic-selector-grid">
             {% for t in anon_topics %}
-            <div class="topic-card-option {% if forloop.first %}selected{% endif %}" onclick="selectTopic('{{ t.id }}', this)">
+            <label class="topic-card-option">
+                <input class="topic-checkbox visually-hidden" type="checkbox" name="topics" value="{{ t.id }}" onchange="selectTopic(this)">
                 <div class="topic-icon">{{ t.icon }}</div>
                 <div class="topic-label">{{ t.label }}</div>
                 <div class="topic-desc">{{ t.desc }}</div>
-            </div>
+                <span class="topic-primary-label small fw-semibold text-primary d-none">Main topic</span>
+            </label>
             {% endfor %}
         </div>
 
-        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 pt-3 border-top" style="border-color: var(--border-color) !important;">
-            <div class="d-flex align-items-center gap-2">
-                <span class="text-secondary small">Selected issue:</span>
-                <span class="badge bg-primary px-3 py-2" id="selectedTopicBadge" style="border-radius: 50px; font-size: 0.88rem;">
-                    🧠 Anxiety & Panic
-                </span>
+        <div class="row g-3 pt-3 border-top" style="border-color: var(--border-color) !important;">
+            <div class="col-md-6">
+                <label class="form-label fw-semibold" for="supportPreference">What kind of support feels helpful?</label>
+                <select class="form-select" id="supportPreference" name="support_preference">
+                    {% for value, label in anon_support_preferences.items %}
+                    <option value="{{ value }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <div class="form-text">We prioritize compatible preferences, while staying open to a supportive conversation.</div>
             </div>
-
-            <button type="submit" class="btn btn-primary px-4 py-3 d-flex align-items-center gap-2" style="border-radius: 14px; font-weight: 700; font-size: 1rem; box-shadow: 0 4px 15px rgba(102, 126, 234, 0.35);">
-                <i class="bi bi-lightning-charge-fill"></i> Find My Peer Match
-            </button>
+            <div class="col-md-6 d-flex flex-column justify-content-end align-items-md-end gap-2">
+                <span class="text-secondary small" id="selectedTopicSummary" aria-live="polite">No topics selected</span>
+                <button type="submit" class="btn btn-primary px-4 py-3 d-flex align-items-center gap-2" style="border-radius: 14px; font-weight: 700; font-size: 1rem; box-shadow: 0 4px 15px rgba(102, 126, 234, 0.35);">
+                    <i class="bi bi-lightning-charge-fill"></i> Find a peer
+                </button>
+            </div>
         </div>
+        <div class="small text-danger mt-2 d-none" id="topicSelectionError" role="alert">Choose at least one topic to find a match.</div>
     </form>
 </div>
 
@@ -475,9 +533,9 @@
         </div>
     </div>
 
-    <h4 class="fw-bold text-primary mb-2">Searching for Your Peer Match</h4>
+    <h4 class="fw-bold text-primary mb-2">Looking for a peer who shares a topic</h4>
     <p class="text-secondary mb-3" style="max-width: 480px; margin: 0 auto; line-height: 1.6;">
-        Looking for a fellow member facing: <br>
+        Your main topic: <br>
         <span class="badge bg-primary px-3 py-2 mt-2" style="border-radius: 50px; font-size: 0.95rem;">
             {{ active_session.topic|default:"General Support" }}
         </span>
@@ -518,18 +576,28 @@
             </div>
             <div>
                 <div class="d-flex align-items-center gap-2">
-                    <h6 class="fw-bold mb-0 text-primary">Matched Anonymous Peer</h6>
-                    <span class="badge bg-success bg-opacity-10 text-success small" style="font-size: 0.72rem;">
-                        <i class="bi bi-check-circle-fill me-1"></i> Connected
+                    <h6 class="fw-bold mb-0 text-primary">Your anonymous peer</h6>
+                    <span class="badge bg-success bg-opacity-10 text-success small" style="font-size: 0.72rem;" id="anonPeerStatusBadge">
+                        <span class="anon-peer-activity" id="anonPeerActivity"></span><span id="anonPeerStatusText">Connected</span>
                     </span>
                 </div>
                 <div class="small text-secondary">
-                    Facing: <strong>{{ active_session.topic|default:"Mutual Support" }}</strong> • Room: {{ active_session.session_code }}
+                    One-to-one support chat
                 </div>
+                <div class="anon-encryption-state" id="anonEncryptionState" role="status">Setting up secure encryption…</div>
             </div>
         </div>
 
         <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#reportPeerModal" style="border-radius:10px;">
+                <i class="bi bi-flag me-1"></i> Report
+            </button>
+            <form method="POST" action="{% url 'community:block_anon_peer' active_session.session_code %}" onsubmit="return confirm('Block this peer, end the conversation and wipe its messages?')">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-outline-danger" style="border-radius:10px;">
+                    <i class="bi bi-person-slash me-1"></i> Block
+                </button>
+            </form>
             <form method="POST" action="{% url 'community:end_anon_chat' active_session.session_code %}">
                 {% csrf_token %}
                 <input type="hidden" name="purge" value="1">
@@ -540,13 +608,13 @@
         </div>
     </div>
 
-    <!-- Match Celebration & Topic Banner -->
+    <!-- Match Celebration -->
     <div class="match-reveal-banner" id="matchRevealBanner">
         <div class="d-flex align-items-center gap-2">
             <span style="font-size: 1.5rem;">✨</span>
             <div>
-                <div class="fw-bold text-success small">Mutual Match Found!</div>
-                <div class="text-secondary small">You both connected over: <strong>{{ active_session.topic }}</strong>. You are in a safe, judgement-free zone.</div>
+                <div class="fw-bold text-success small">You’re connected</div>
+                <div class="text-secondary small">A peer is here for a supportive conversation. Your selected topics are not shown to them.</div>
             </div>
         </div>
         <button class="btn btn-sm text-secondary" onclick="document.getElementById('matchRevealBanner').remove()"><i class="bi bi-x-lg"></i></button>
@@ -554,34 +622,18 @@
 
     <!-- Chat Messages Stream -->
     <div class="active-chat-msgs" id="anonChatMsgs">
-        {% for msg in messages %}
-        <div class="anon-msg-row {% if msg.user == request.user %}mine{% else %}theirs{% endif %}" data-id="{{ msg.id }}">
-            <div class="anon-avatar">
-                <i class="bi bi-incognito"></i>
-            </div>
-            <div>
-                <div style="font-size: 0.72rem; color: var(--text-secondary); margin-bottom: 2px;" class="{% if msg.user == request.user %}text-end{% endif %}">
-                    {% if msg.user == request.user %}You{% else %}Peer{% endif %} • {{ msg.created_at|date:"g:i A" }}
-                </div>
-                <div class="anon-msg-bubble">
-                    {{ msg.message_text }}
-                </div>
-            </div>
-        </div>
-        {% empty %}
         <div class="text-center py-5 my-auto text-secondary" id="anonEmptyState">
             <div style="font-size: 2.75rem;" class="mb-2">🌱</div>
             <h6 class="fw-bold text-primary">Your Shared Space is Ready</h6>
-            <p class="small text-secondary mb-3">Both of you understand what this struggle feels like. Say hello to break the ice.</p>
+            <p class="small text-secondary mb-3">Start whenever you feel ready. You can share at your own pace.</p>
         </div>
-        {% endfor %}
         <!-- 3-Dot Typing Indicator -->
         <div class="anon-msg-row theirs d-none" id="anonTypingIndicator">
             <div class="anon-avatar">
                 <i class="bi bi-incognito"></i>
             </div>
             <div>
-                <div style="font-size: 0.72rem; color: var(--text-secondary); margin-bottom: 2px;">Peer is typing</div>
+                <div style="font-size: 0.72rem; color: var(--text-secondary); margin-bottom: 2px;">Your peer is typing…</div>
                 <div class="anon-msg-bubble">
                     <div class="typing-dots" aria-label="Peer is typing">
                         <span></span><span></span><span></span>
@@ -623,10 +675,11 @@
                     spellcheck="false"
                     required 
                     style="border-radius: 14px 0 0 14px; padding: 0.8rem 1.25rem;">
-                <button class="btn btn-primary" type="submit" id="anonSendBtn" style="border-radius: 0 14px 14px 0; padding: 0.8rem 1.5rem;">
+                <button class="btn btn-primary" type="submit" id="anonSendBtn" disabled style="border-radius: 0 14px 14px 0; padding: 0.8rem 1.5rem;">
                     <i class="bi bi-send-fill" id="anonSendIcon"></i>
                 </button>
             </div>
+            <div class="small text-danger mt-2" id="anonSendError" role="alert" aria-live="polite"></div>
         </form>
     </div>
 
@@ -635,7 +688,7 @@
         <div style="font-size: 3.5rem;" class="mb-2">🛡️</div>
         <h4 class="fw-bold mb-2">Private Session Concluded</h4>
         <p class="text-white-50 mb-4" style="max-width: 480px;">
-            This conversation has concluded. To protect your privacy, no chat records are saved on your profile and all connections for this room are closed.
+            This conversation has ended and its messages have been cleared. You can start a new conversation whenever you’re ready.
         </p>
         <div class="d-flex gap-2">
             <a href="{% url 'community:anonymous_chat' %}" class="btn btn-primary" style="border-radius: 12px; padding: 0.6rem 1.4rem;">
@@ -647,22 +700,63 @@
         </div>
     </div>
 </div>
+<div class="modal fade" id="reportPeerModal" tabindex="-1" aria-labelledby="reportPeerLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{% url 'community:report_anon_peer' active_session.session_code %}">
+                {% csrf_token %}
+                <div class="modal-header"><h5 class="modal-title" id="reportPeerLabel">Report anonymous peer</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <label class="form-label" for="anonReportReason">Reason</label>
+                    <select class="form-select mb-3" name="reason" id="anonReportReason" required>
+                        <option value="">Select a reason</option><option value="harassment">Harassment or bullying</option><option value="unsafe_content">Unsafe or harmful content</option><option value="personal_information">Sharing personal information</option><option value="other">Other</option>
+                    </select>
+                    <label class="form-label" for="anonReportDetails">Details (optional)</label>
+                    <textarea class="form-control" name="details" id="anonReportDetails" rows="3" maxlength="2000"></textarea>
+                    <p class="small text-secondary mt-2 mb-0">Reporting ends the chat and clears its messages. Only the reason and details you submit are sent with your report.</p>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger">Submit report &amp; leave</button></div>
+            </form>
+        </div>
+    </div>
+</div>
 {% endif %}
 {% endblock %}
 
 {% block extra_js %}
 <script>
     // Topic Selection in Lobby
-    function selectTopic(topicId, card) {
-        document.querySelectorAll('.topic-card-option').forEach(el => el.classList.remove('selected'));
-        card.classList.add('selected');
-        document.getElementById('selectedTopicInput').value = topicId;
-
-        const badge = document.getElementById('selectedTopicBadge');
-        if (badge) {
-            badge.textContent = card.querySelector('.topic-label').textContent;
+    function selectTopic(input) {
+        const cards = [...document.querySelectorAll('.topic-card-option')];
+        const selected = cards.filter(card => card.querySelector('.topic-checkbox').checked);
+        const mainTopic = document.getElementById('selectedTopicInput');
+        if (input.checked && !mainTopic.value) mainTopic.value = input.value;
+        if (!input.checked && mainTopic.value === input.value) {
+            mainTopic.value = selected[0]?.querySelector('.topic-checkbox').value || '';
+        }
+        cards.forEach(card => {
+            const checkbox = card.querySelector('.topic-checkbox');
+            const isMain = checkbox.value === mainTopic.value && checkbox.checked;
+            card.classList.toggle('selected', checkbox.checked);
+            card.querySelector('.topic-primary-label').classList.toggle('d-none', !isMain);
+        });
+        const summary = document.getElementById('selectedTopicSummary');
+        if (summary) {
+            summary.textContent = selected.length
+                ? `${selected.length} topic${selected.length === 1 ? '' : 's'} selected`
+                : 'No topics selected';
         }
     }
+
+    document.getElementById('matchForm')?.addEventListener('submit', event => {
+        const error = document.getElementById('topicSelectionError');
+        if (!document.querySelector('.topic-checkbox:checked')) {
+            event.preventDefault();
+            error.classList.remove('d-none');
+        } else {
+            error.classList.add('d-none');
+        }
+    });
 
     function copyRoomCode(code) {
         navigator.clipboard.writeText(code).then(() => {
@@ -677,6 +771,7 @@
     const sendAnonUrl = "{% url 'community:send_anon_message' active_session.session_code %}";
     const typingAnonUrl = "{% url 'community:typing_anon_chat' active_session.session_code %}";
     const pollAnonUrl = "{% url 'community:poll_anon_messages' active_session.session_code %}";
+    const anonKeyExchangeUrl = "{% url 'community:anon_chat_keys' active_session.session_code %}";
     const anonChatPageUrl = "{% url 'community:anonymous_chat' %}";
     let lastAnonMsgId = 0;
     let anonPollTimer = null;
@@ -685,6 +780,182 @@
     let sessionEnded = false;
     let peerConnected = {% if active_session.participant2 %}true{% else %}false{% endif %};
     let secondsElapsed = 0;
+    let sharedEncryptionKey = null;
+    let privateEncryptionKey = null;
+    let peerPublicKey = '';
+    let encryptionReady = false;
+    let encryptionInitialization = null;
+    const encryptionStorageKey = `zenalyze-anon-key-${sessionCode}`;
+    const csrfToken = '{{ csrf_token }}';
+    let encryptionInput = document.getElementById('anonInput');
+    let encryptionSendButton = document.getElementById('anonSendBtn');
+
+    function setEncryptionState(message, ready = false) {
+        encryptionReady = ready;
+        const state = document.getElementById('anonEncryptionState');
+        if (state) {
+            state.textContent = message;
+            state.classList.toggle('ready', ready);
+        }
+        if (encryptionSendButton) encryptionSendButton.disabled = !ready;
+        if (encryptionInput) encryptionInput.disabled = !ready;
+    }
+
+    function bytesToBase64(bytes) {
+        let binary = '';
+        bytes.forEach(byte => { binary += String.fromCharCode(byte); });
+        return btoa(binary);
+    }
+
+    function base64ToBytes(value) {
+        return Uint8Array.from(atob(value), character => character.charCodeAt(0));
+    }
+
+    async function derivePeerEncryptionKey(publicKey) {
+        if (!publicKey || !privateEncryptionKey) return false;
+        if (peerPublicKey && peerPublicKey !== publicKey) {
+            throw new Error('The peer encryption key changed. Leave and start a new chat to protect your messages.');
+        }
+        const peerKey = await crypto.subtle.importKey(
+            'raw',
+            base64ToBytes(publicKey),
+            { name: 'ECDH', namedCurve: 'P-256' },
+            false,
+            [],
+        );
+        sharedEncryptionKey = await crypto.subtle.deriveKey(
+            { name: 'ECDH', public: peerKey },
+            privateEncryptionKey,
+            { name: 'AES-GCM', length: 256 },
+            false,
+            ['encrypt', 'decrypt'],
+        );
+        peerPublicKey = publicKey;
+        setEncryptionState('End-to-end encrypted • private key stays in this browser', true);
+        return true;
+    }
+
+    async function initializeAnonEncryption() {
+        if (!peerConnected || sessionEnded) return;
+        if (encryptionInitialization) return encryptionInitialization;
+        encryptionInitialization = (async () => {
+            try {
+                if (!window.isSecureContext || !window.crypto?.subtle) {
+                    throw new Error('Secure encryption is unavailable in this browser. Use a secure connection to chat.');
+                }
+                const keyResponse = await fetch(anonKeyExchangeUrl, {
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    headers: { Accept: 'application/json' },
+                });
+                const serverKeys = await keyResponse.json();
+                if (!keyResponse.ok) throw new Error(serverKeys.message || 'Could not set up secure chat.');
+
+                const storedKey = sessionStorage.getItem(encryptionStorageKey);
+                let keyBundle = storedKey ? JSON.parse(storedKey) : null;
+                if (serverKeys.own_public_key && !keyBundle) {
+                    throw new Error('This browser does not have this chat’s private key. Leave and start a new chat to continue securely.');
+                }
+
+                if (keyBundle && serverKeys.own_public_key &&
+                    keyBundle.publicKey !== serverKeys.own_public_key) {
+                    throw new Error('This chat’s encryption key does not match this browser. Leave and start a new chat.');
+                }
+                if (!keyBundle) {
+                    const pair = await crypto.subtle.generateKey(
+                        { name: 'ECDH', namedCurve: 'P-256' },
+                        true,
+                        ['deriveKey'],
+                    );
+                    keyBundle = {
+                        publicKey: bytesToBase64(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))),
+                        privateKey: await crypto.subtle.exportKey('jwk', pair.privateKey),
+                    };
+                    sessionStorage.setItem(encryptionStorageKey, JSON.stringify(keyBundle));
+                }
+
+                privateEncryptionKey = await crypto.subtle.importKey(
+                    'jwk',
+                    keyBundle.privateKey,
+                    { name: 'ECDH', namedCurve: 'P-256' },
+                    false,
+                    ['deriveKey'],
+                );
+                if (!serverKeys.own_public_key) {
+                    const saveResponse = await fetch(anonKeyExchangeUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            Accept: 'application/json',
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': csrfToken,
+                        },
+                        body: JSON.stringify({ public_key: keyBundle.publicKey }),
+                    });
+                    const savedKeys = await saveResponse.json();
+                    if (!saveResponse.ok) throw new Error(savedKeys.message || 'Could not register this browser’s encryption key.');
+                    serverKeys.peer_public_key = savedKeys.peer_public_key;
+                }
+
+                if (serverKeys.peer_public_key) {
+                    await derivePeerEncryptionKey(serverKeys.peer_public_key);
+                } else {
+                    setEncryptionState('Securing your conversation…');
+                }
+            } catch (error) {
+                setEncryptionState(error.message || 'Secure chat could not be initialized.');
+            } finally {
+                encryptionInitialization = null;
+            }
+        })();
+        return encryptionInitialization;
+    }
+
+    async function encryptAnonMessage(text) {
+        if (!encryptionReady || !sharedEncryptionKey) {
+            throw new Error('Secure chat is still being set up. Please wait a moment.');
+        }
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const encrypted = await crypto.subtle.encrypt(
+            { name: 'AES-GCM', iv },
+            sharedEncryptionKey,
+            new TextEncoder().encode(text),
+        );
+        return JSON.stringify({
+            version: 1,
+            iv: bytesToBase64(iv),
+            ciphertext: bytesToBase64(new Uint8Array(encrypted)),
+        });
+    }
+
+    async function decryptAnonMessage(envelopeText) {
+        if (!encryptionReady || !sharedEncryptionKey) {
+            throw new Error('Secure chat is still being set up.');
+        }
+        const envelope = JSON.parse(envelopeText);
+        if (envelope.version !== 1) throw new Error('Unsupported encrypted message format.');
+        const decrypted = await crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv: base64ToBytes(envelope.iv) },
+            sharedEncryptionKey,
+            base64ToBytes(envelope.ciphertext),
+        );
+        return new TextDecoder().decode(decrypted);
+    }
+
+    function clearLocalChatKey() {
+        try {
+            sessionStorage.removeItem(encryptionStorageKey);
+        } catch (_) {}
+    }
+
+    document.addEventListener('submit', event => {
+        const form = event.target;
+        if (form instanceof HTMLFormElement &&
+            form.action.includes(`/anonymous-chat/${sessionCode}/`) &&
+            /\/(end|block|report)\/$/.test(new URL(form.action).pathname)) {
+            clearLocalChatKey();
+        }
+    });
 
     // Searching timer for waiting screen
     const searchTimerEl = document.getElementById('searchTimer');
@@ -806,7 +1077,9 @@
         }).catch(() => {});
     }
 
-    if (anonInput) {
+    function bindAnonInputEvents() {
+        if (!anonInput || anonInput.dataset.typingBound) return;
+        anonInput.dataset.typingBound = 'true';
         anonInput.addEventListener('input', () => {
             if (anonInput.value.trim().length > 0) {
                 sendTypingSignal(true);
@@ -818,52 +1091,70 @@
         });
         anonInput.addEventListener('blur', () => sendTypingSignal(false));
     }
+    bindAnonInputEvents();
 
     function setPeerTypingVisible(isVisible) {
         const indicator = document.getElementById('anonTypingIndicator');
-        if (!indicator) return;
-        const wasHidden = indicator.classList.contains('d-none');
-        indicator.classList.toggle('d-none', !isVisible);
-        if (isVisible && wasHidden) {
-            scrollAnonToBottom(true);
+        const activity = document.getElementById('anonPeerActivity');
+        const statusText = document.getElementById('anonPeerStatusText');
+        if (activity) activity.classList.toggle('typing', isVisible);
+        if (statusText) statusText.textContent = isVisible ? 'Typing…' : 'Connected';
+        if (indicator) {
+            const wasHidden = indicator.classList.contains('d-none');
+            indicator.classList.toggle('d-none', !isVisible);
+            if (isVisible && wasHidden) scrollAnonToBottom(true);
         }
     }
 
-    function sendAnonMessage(e) {
+    async function sendAnonMessage(e) {
         e.preventDefault();
         const text = anonInput.value.trim();
         if (!text) return;
+        if (!encryptionReady) return;
 
         const btn = document.getElementById('anonSendBtn');
         const icon = document.getElementById('anonSendIcon');
+        const error = document.getElementById('anonSendError');
+        if (/\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b/.test(text) ||
+            /(?:\+?\d[\s().-]*){9,15}/.test(text)) {
+            error.textContent = 'For your privacy, keep contact details out of the conversation.';
+            return;
+        }
+        error.textContent = '';
         btn.disabled = true;
         icon.className = 'spinner-border spinner-border-sm';
 
-        fetch(sendAnonUrl, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-                'X-CSRFToken': '{{ csrf_token }}',
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ message: text })
-        })
-        .then(r => r.json())
-        .then(data => {
+        try {
+            const ciphertext = await encryptAnonMessage(text);
+            const response = await fetch(sendAnonUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'X-CSRFToken': csrfToken,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ ciphertext })
+            });
+            const data = await response.json();
+            if (!response.ok || data.status !== 'ok') {
+                throw new Error(data.message || 'Your message could not be sent.');
+            }
             if (data.status === 'ok' && data.message) {
                 anonInput.value = '';
+                sendTypingSignal(false);
                 if (data.message.id > lastAnonMsgId) {
                     lastAnonMsgId = data.message.id;
                 }
-                appendAnonMessage(data.message, true);
+                appendAnonMessage({ ...data.message, is_mine: true, text }, true);
             }
-        })
-        .catch(err => console.error(err))
-        .finally(() => {
-            btn.disabled = false;
+        } catch (sendError) {
+            error.textContent = sendError.message || 'Your encrypted message could not be sent. Please try again.';
+            console.error('Anonymous message send failed.', sendError);
+        } finally {
+            btn.disabled = !encryptionReady;
             icon.className = 'bi bi-send-fill';
             anonInput.focus();
-        });
+        }
     }
 
     function pollAnonMessages() {
@@ -885,7 +1176,7 @@
             }
             return r.json();
         })
-        .then(data => {
+        .then(async data => {
             if (!data) return;
 
             // Session ended handling
@@ -904,12 +1195,35 @@
                 return;
             }
 
-            // Append incoming messages
+            if (data.peer_public_key && !encryptionReady) {
+                try {
+                    await derivePeerEncryptionKey(data.peer_public_key);
+                } catch (encryptionError) {
+                    setEncryptionState(encryptionError.message || 'Secure chat could not be established.');
+                    if (anonPollTimer) clearInterval(anonPollTimer);
+                    anonPollTimer = null;
+                    return;
+                }
+            }
+
             if (data.messages && data.messages.length > 0) {
-                data.messages.forEach(m => {
-                    if (m.id > lastAnonMsgId) lastAnonMsgId = m.id;
-                    appendAnonMessage(m, true);
-                });
+                if (!encryptionReady) {
+                    await initializeAnonEncryption();
+                    if (!encryptionReady) return;
+                }
+                for (const m of data.messages) {
+                    try {
+                        const text = await decryptAnonMessage(m.ciphertext);
+                        if (m.id > lastAnonMsgId) lastAnonMsgId = m.id;
+                        appendAnonMessage({ ...m, text }, true);
+                    } catch (decryptionError) {
+                        console.error('Anonymous message could not be decrypted.', decryptionError);
+                        setEncryptionState('An encrypted message could not be verified. Leave and start a new chat.', false);
+                        if (anonPollTimer) clearInterval(anonPollTimer);
+                        anonPollTimer = null;
+                        return;
+                    }
+                }
             }
             setPeerTypingVisible(Boolean(data.peer_typing));
         })
@@ -918,6 +1232,9 @@
 
     function showEndedOverlay() {
         sessionEnded = true;
+        clearLocalChatKey();
+        sharedEncryptionKey = null;
+        privateEncryptionKey = null;
         if (searchTimer) {
             clearInterval(searchTimer);
             searchTimer = null;
@@ -949,14 +1266,20 @@
 
             const page = new DOMParser().parseFromString(await response.text(), 'text/html');
             const matchedChat = page.querySelector('#activeChatBox');
+            const reportModal = page.querySelector('#reportPeerModal');
             const waitingCard = document.querySelector('.radar-search-card');
             if (!matchedChat || !waitingCard) {
                 throw new Error('The matched chat view was not available.');
             }
 
             waitingCard.replaceWith(matchedChat);
+            if (reportModal) document.body.append(reportModal);
             anonBox = document.getElementById('anonChatMsgs');
             anonInput = document.getElementById('anonInput');
+            encryptionInput = anonInput;
+            encryptionSendButton = document.getElementById('anonSendBtn');
+            setEncryptionState('Setting up secure encryption…');
+            bindAnonInputEvents();
             document.querySelectorAll('.anon-msg-row[data-id]').forEach((element) => {
                 const id = Number.parseInt(element.getAttribute('data-id'), 10);
                 if (id > lastAnonMsgId) lastAnonMsgId = id;
@@ -965,6 +1288,7 @@
             peerConnected = true;
             playMatchChime();
             scrollAnonToBottom();
+            initializeAnonEncryption();
         } catch (error) {
             console.warn('Matched chat background sync failed; it will retry.', error);
         } finally {
@@ -973,6 +1297,7 @@
     }
 
     // Poll every 2.5 seconds
+    if (peerConnected) initializeAnonEncryption();
     anonPollTimer = setInterval(pollAnonMessages, 2500);
 
     document.addEventListener('visibilitychange', () => {

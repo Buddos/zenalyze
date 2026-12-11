@@ -1,0 +1,17 @@
+{% extends "base_dashboard.html" %}
+{% block title %}Find the Right Support - Zenalyze{% endblock %}
+{% block topbar_title %}Find the Right Support{% endblock %}
+{% block topbar_subtitle %}Choose the kind of connection that feels right for you{% endblock %}
+{% block content %}
+<div class="mb-4">
+    <h2 class="fw-bold">How would you like support today?</h2>
+    <p class="text-secondary">This guide helps you explore options. It does not diagnose you or decide what care you need.</p>
+</div>
+<div class="row g-3">
+    <div class="col-md-6"><article class="card h-100 border rounded-4 p-4"><i class="bi bi-chat-heart fs-2 text-primary"></i><h4 class="fw-bold mt-3">Share an experience</h4><p class="text-secondary">Join community discussions, post publicly or anonymously, and encourage peers.</p><a class="btn btn-outline-primary mt-auto" href="{% url 'community:community' %}">Explore Peer Support</a></article></div>
+    <div class="col-md-6"><article class="card h-100 border rounded-4 p-4"><i class="bi bi-incognito fs-2 text-primary"></i><h4 class="fw-bold mt-3">Talk privately with a peer</h4><p class="text-secondary">Use topic matching and an anonymous alias. Peer matches are not counsellors.</p><a class="btn btn-outline-primary mt-auto" href="{% url 'community:anonymous_chat' %}">Start Anonymous Chat</a></article></div>
+    <div class="col-md-6"><article class="card h-100 border rounded-4 p-4"><i class="bi bi-people fs-2 text-primary"></i><h4 class="fw-bold mt-3">Join a facilitated group</h4><p class="text-secondary">Browse scheduled sessions led by active, verified professionals.</p><a class="btn btn-outline-primary mt-auto" href="{% url 'community:group_counselling' %}">Browse Group Counselling</a></article></div>
+    <div class="col-md-6"><article class="card h-100 border rounded-4 p-4"><i class="bi bi-person-badge fs-2 text-primary"></i><h4 class="fw-bold mt-3">Speak with a counsellor</h4><p class="text-secondary">Find an individual counsellor and request an appointment.</p><a class="btn btn-outline-primary mt-auto" href="{% url 'therapists:index' %}">Find a Counsellor</a></article></div>
+</div>
+<div class="alert alert-danger rounded-4 mt-4"><strong>Need urgent help?</strong> If you may be in immediate danger, use <a href="{% url 'wellness:crisis_help' %}">crisis support resources</a> or contact local emergency services. Peer support is not crisis care.</div>
+{% endblock %}

@@ -7,6 +7,15 @@ from django.utils import timezone
 
 
 class Therapist(models.Model):
+    PROFESSIONAL_TYPE_CHOICES = [
+        ('school_counsellor', 'School Counsellor'),
+        ('volunteer_counsellor', 'Volunteer Counsellor'),
+        ('paid_therapist', 'Paid Therapist'),
+        ('university_counsellor', 'University Counsellor'),
+        ('independent_therapist', 'Independent Therapist'),
+        ('platform_verified_professional', 'Platform-Verified Professional'),
+        ('institution_administrator', 'Institution Administrator'),
+    ]
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -35,6 +44,20 @@ class Therapist(models.Model):
     is_verified = models.BooleanField(default=False)
     is_featured = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
+    professional_type = models.CharField(
+        max_length=40,
+        choices=PROFESSIONAL_TYPE_CHOICES,
+        default='independent_therapist',
+    )
+    institution_name = models.CharField(max_length=255, blank=True)
+    verification_verified_at = models.DateTimeField(null=True, blank=True)
+    verification_verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='verified_professionals',
+    )
     display_order = models.IntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -45,8 +68,21 @@ class Therapist(models.Model):
     def __str__(self):
         return self.name
 
+    @property
+    def is_paid_professional(self):
+        return (
+            self.professional_type in (
+                'paid_therapist',
+                'independent_therapist',
+                'platform_verified_professional',
+            )
+            and self.consultation_fee > Decimal('0.00')
+        )
+
     def calculate_fee_split(self, gross_amount=None):
         """Return (gross_amount, platform_fee_amount, therapist_net_amount) in KES."""
+        if not self.is_paid_professional:
+            return Decimal('0.00'), Decimal('0.00'), Decimal('0.00')
         gross = Decimal(gross_amount if gross_amount is not None else self.consultation_fee or 0)
         gross = gross.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
         if gross <= Decimal('0.00'):
@@ -88,8 +124,14 @@ class TherapistWallet(models.Model):
 class TherapySession(models.Model):
     STATUS_CHOICES = [
         ('scheduled', 'Scheduled'),
+        ('pending', 'Pending'),
+        ('confirmed', 'Confirmed'),
+        ('in_progress', 'In Progress'),
         ('completed', 'Completed'),
+        ('rejected', 'Rejected'),
         ('cancelled', 'Cancelled'),
+        ('missed', 'Missed'),
+        ('rescheduled', 'Rescheduled'),
     ]
     PAYMENT_STATUS_CHOICES = [
         ('unpaid', 'Unpaid'),
@@ -97,6 +139,7 @@ class TherapySession(models.Model):
         ('paid', 'Paid (Escrow)'),
         ('released', 'Paid & Released'),
         ('refunded', 'Refunded'),
+        ('not_required', 'Payment Not Required'),
     ]
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='therapy_sessions')
@@ -112,6 +155,22 @@ class TherapySession(models.Model):
     therapist_notified_at = models.DateTimeField(null=True, blank=True)
     room_code = models.CharField(max_length=32, unique=True, null=True, blank=True)
     room_ended_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(blank=True)
+    cancellation_reason = models.TextField(blank=True)
+    reschedule_reason = models.TextField(blank=True)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    admitted_at = models.DateTimeField(null=True, blank=True)
+    attendance_status = models.CharField(
+        max_length=20,
+        choices=[
+            ('not_recorded', 'Not recorded'),
+            ('present', 'Present'),
+            ('absent', 'Absent'),
+            ('partial', 'Partial'),
+        ],
+        default='not_recorded',
+    )
+    actual_duration_minutes = models.PositiveIntegerField(null=True, blank=True)
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -126,6 +185,15 @@ class TherapySession(models.Model):
     @property
     def room_url(self):
         return f'/therapy/room/{self.room_code}/' if self.room_code else ''
+
+    @property
+    def room_link_available(self):
+        return bool(
+            self.room_code
+            and self.status in ('scheduled', 'confirmed', 'in_progress', 'rescheduled')
+            and self.payment_status in ('paid', 'released', 'not_required')
+            and self.room_ended_at is None
+        )
 
     @property
     def scheduled_start_dt(self):
@@ -238,3 +306,101 @@ class TherapyResource(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class ProfessionalAvailability(models.Model):
+    therapist = models.OneToOneField(
+        Therapist,
+        on_delete=models.CASCADE,
+        related_name='availability',
+    )
+    working_hours = models.JSONField(default=dict, blank=True)
+    breaks = models.JSONField(default=list, blank=True)
+    blocked_dates = models.JSONField(default=list, blank=True)
+    session_duration_minutes = models.PositiveIntegerField(default=50)
+    daily_limit = models.PositiveIntegerField(default=8)
+    advance_window_days = models.PositiveIntegerField(default=30)
+    allows_virtual = models.BooleanField(default=True)
+    allows_physical = models.BooleanField(default=True)
+    physical_locations = models.JSONField(default=list, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class UserConsent(models.Model):
+    client = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='professional_consents',
+    )
+    therapist = models.ForeignKey(
+        Therapist,
+        on_delete=models.CASCADE,
+        related_name='client_consents',
+    )
+    consent_type = models.CharField(max_length=50)
+    is_active = models.BooleanField(default=True)
+    granted_at = models.DateTimeField(auto_now_add=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        unique_together = ('client', 'therapist', 'consent_type')
+
+
+class SessionNote(models.Model):
+    therapist = models.ForeignKey(Therapist, on_delete=models.CASCADE, related_name='session_notes')
+    client = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='professional_session_notes',
+    )
+    session = models.ForeignKey(
+        TherapySession,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='session_notes',
+    )
+    encrypted_content = models.TextField(blank=True)
+    draft = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+
+
+class SessionNoteAudit(models.Model):
+    ACTION_CHOICES = [
+        ('read', 'Read'),
+        ('create', 'Create'),
+        ('update', 'Update'),
+    ]
+    note = models.ForeignKey(SessionNote, on_delete=models.CASCADE, related_name='audit_rows')
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    action = models.CharField(max_length=10, choices=ACTION_CHOICES)
+    ip_address = models.CharField(max_length=45, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+class FollowUp(models.Model):
+    therapist = models.ForeignKey(Therapist, on_delete=models.CASCADE, related_name='follow_ups')
+    client = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='professional_follow_ups',
+    )
+    session = models.ForeignKey(
+        TherapySession,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='follow_ups',
+    )
+    due_at = models.DateTimeField()
+    outcome = models.TextField(blank=True)
+    is_completed = models.BooleanField(default=False)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)

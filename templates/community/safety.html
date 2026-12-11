@@ -1,0 +1,27 @@
+{% extends "base_dashboard.html" %}
+{% block title %}Peer Support Safety - Zenalyze{% endblock %}
+{% block topbar_title %}Safety &amp; Blocked Users{% endblock %}
+{% block topbar_subtitle %}Manage your Peer Support connections{% endblock %}
+{% block content %}
+<div class="card border rounded-4 p-4">
+    <h3 class="fw-bold">Community guidelines</h3>
+    <ul class="text-secondary">
+        <li>Be kind, respectful and supportive. Do not harass, threaten or shame others.</li>
+        <li>Peer Support is not professional counselling, diagnosis or crisis care.</li>
+        <li>Protect privacy: avoid posting contact details or identifying information about yourself or others.</li>
+        <li>Share only content you have permission to post. Harmful content may be reported to moderators.</li>
+        <li>Use Report for concerning posts and Block to stop unwanted interactions.</li>
+    </ul>
+    <p class="small text-danger mb-4">If you may be in immediate danger, visit <a href="{% url 'wellness:crisis_help' %}">crisis support</a> or contact local emergency services. Anonymous aliases do not guarantee anonymity from Zenalyze.</p>
+    <h3 class="fw-bold">Blocked users</h3>
+    <p class="text-secondary">Blocked users are hidden from your Peer Support feed and live community list, and are excluded from anonymous matching.</p>
+    {% for block in blocked_users %}
+    <div class="d-flex justify-content-between align-items-center gap-3 border-top py-3">
+        <span>{{ block.blocked_user.display_title|default:block.blocked_user.username }}</span>
+        <form method="post" action="{% url 'community:unblock_user' block.blocked_user_id %}">{% csrf_token %}<button class="btn btn-sm btn-outline-secondary">Unblock</button></form>
+    </div>
+    {% empty %}
+    <p class="mb-0 text-secondary">You have not blocked anyone.</p>
+    {% endfor %}
+</div>
+{% endblock %}

@@ -137,7 +137,7 @@
                                 </td>
                                 <td class="text-end">
                                     {% if session.status != 'completed' %}
-                                    {% if session.room_code %}
+                                    {% if session.room_link_available %}
                                     <a href="{% url 'therapists:room' session.room_code %}" class="btn btn-sm btn-outline-primary rounded-pill px-3 me-1">
                                         <i class="bi bi-camera-video-fill me-1"></i> Join Room
                                     </a>

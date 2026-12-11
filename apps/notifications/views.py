@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date
 import json
 
 from django.contrib import messages
@@ -13,17 +13,33 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from .models import Notification, UserReminder
+from .services import dispatch_group_session_reminders, dispatch_group_session_start_reminders
 
 
 @login_required
 def notifications_view(request):
     user = request.user
+    dispatch_group_session_reminders()
+    now_local = timezone.localtime()
     notifications = Notification.objects.filter(
         Q(user=user) | Q(is_global=True)
     ).order_by('-created_at')[:40]
 
     reminders = list(
-        UserReminder.objects.filter(user=user, is_active=True).order_by('reminder_date', 'reminder_time', '-created_at')
+        UserReminder.objects.filter(user=user, is_active=True).filter(
+            Q(reminder_type='custom')
+            | Q(is_recurring=True)
+            | Q(reminder_date__isnull=True)
+            | Q(reminder_date__gt=now_local.date())
+            | Q(
+                reminder_date=now_local.date(),
+                reminder_time__isnull=True,
+            )
+            | Q(
+                reminder_date=now_local.date(),
+                reminder_time__gt=now_local.time(),
+            )
+        ).order_by('reminder_date', 'reminder_time', '-created_at')
     )
     reminders_payload = [
         {
@@ -171,7 +187,9 @@ def _dispatch_due_reminders(user):
 def live_pulse_api(request):
     """Realtime polling endpoint for platform notifications and WhatsApp-style community chat alerts."""
     user = request.user
+    dispatch_group_session_reminders()
     due_triggered = _dispatch_due_reminders(user)
+    due_triggered.extend(dispatch_group_session_start_reminders(user))
     unread_qs = Notification.objects.filter(
         Q(user=user) | Q(is_global=True),
         is_read=False,

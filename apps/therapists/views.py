@@ -18,7 +18,6 @@ from apps.notifications.models import Notification
 from .models import (
     Therapist,
     TherapyPaymentTransaction,
-    TherapyResource,
     TherapyRoomSignal,
     TherapySession,
     WalletTransaction,
@@ -35,21 +34,39 @@ from .payments import (
 
 @login_required
 def therapists_view(request):
-    therapists = list(Therapist.objects.filter(is_active=True).order_by('-is_featured', 'display_order', 'name'))
+    therapists = list(
+        Therapist.objects.filter(is_active=True, name__iexact='Dr.Dashing Njugu')
+        .order_by('-is_featured', 'display_order', 'name')
+    )
     user_sessions = (
         TherapySession.objects.filter(user=request.user)
         .select_related('therapist', 'payment_transaction')
         .order_by('-session_date', '-created_at')
     )
-    resources = TherapyResource.objects.filter(is_active=True)[:6]
-    has_therapist_wallet = hasattr(request.user, 'therapist_profile') and getattr(request.user.therapist_profile, 'is_verified', False)
 
     return render(request, 'therapists/therapists.html', {
         'active_nav': 'therapists',
         'therapists': therapists,
         'user_sessions': user_sessions,
-        'resources': resources,
-        'has_therapist_wallet': has_therapist_wallet,
+    })
+
+
+@login_required
+def my_appointments_view(request):
+    sessions = (
+        TherapySession.objects.filter(user=request.user)
+        .select_related('therapist', 'payment_transaction')
+        .order_by('-session_date', '-session_time', '-created_at')
+    )
+    for session in sessions:
+        session.room_state = session.room_access_state()
+        session.has_room_link = (
+            session.room_link_available and session.room_state != 'ended'
+        )
+        session.can_join_room = session.has_room_link and session.room_state == 'live'
+    return render(request, 'therapists/my_appointments.html', {
+        'active_nav': 'my_appointments',
+        'sessions': sessions,
     })
 
 
@@ -70,7 +87,7 @@ def book_session_view(request):
         messages.error(request, 'Please select a preferred session date.')
         return redirect('therapists:therapists')
 
-    if therapist.consultation_fee > Decimal('0.00') and provider in ('payhero', 'daraja'):
+    if therapist.is_paid_professional and provider in ('payhero', 'daraja'):
         if not normalize_kenyan_phone(phone_number):
             messages.error(request, 'Enter a valid Kenyan M-Pesa number (e.g. 0712345678 or 254712345678) to complete booking payment.')
             return redirect('therapists:therapists')
@@ -152,8 +169,8 @@ def complete_session_view(request, session_id):
         messages.info(request, f'Session #{session.id} funds were already released.')
 
     if request.POST.get('next') == 'portal':
-        return redirect('therapists:portal_dashboard')
-    redirect_url = '/therapy/wallet/'
+        return redirect('/pro/appointments/')
+    redirect_url = '/pro/appointments/'
     if getattr(request.user, 'is_admin_user', False):
         redirect_url = f'/therapy/wallet/?therapist_id={session.therapist_id}'
     return redirect(redirect_url)
@@ -163,14 +180,21 @@ def complete_session_view(request, session_id):
 @require_POST
 def request_payout_view(request):
     therapist = _resolve_therapist_for_wallet(request)
-    if not therapist:
-        return HttpResponseForbidden('Therapist or admin access required.')
+    if (
+        not therapist
+        or not therapist.is_verified
+        or not therapist.is_active
+        or not therapist.is_paid_professional
+    ):
+        return HttpResponseForbidden('Verified, active paid professional account required.')
 
     wallet = get_or_create_therapist_wallet(therapist)
     try:
         amount = Decimal((request.POST.get('amount') or '0').strip())
     except (InvalidOperation, ValueError):
         messages.error(request, 'Enter a valid payout amount.')
+        if request.POST.get('next') == 'portal_earnings':
+            return redirect('/pro/earnings/')
         return redirect(f'/therapy/wallet/?therapist_id={therapist.id}')
 
     payout_phone = (request.POST.get('payout_phone') or '').strip()
@@ -183,11 +207,13 @@ def request_payout_view(request):
     except ValueError as exc:
         messages.error(request, str(exc))
 
+    if request.POST.get('next') == 'portal_earnings':
+        return redirect('/pro/earnings/')
     if request.POST.get('next') == 'portal':
-        return redirect('therapists:portal_dashboard')
+        return redirect('/pro/appointments/')
     if getattr(request.user, 'is_admin_user', False):
         return redirect(f'/therapy/wallet/?therapist_id={therapist.id}')
-    return redirect('therapists:wallet')
+    return redirect('/pro/appointments/')
 
 
 @csrf_exempt
@@ -216,7 +242,7 @@ def therapist_register_view(request):
     if request.user.is_authenticated and (
         hasattr(request.user, 'therapist_profile') and request.user.therapist_profile.is_verified
     ):
-        return redirect('therapists:portal_dashboard')
+        return redirect('/pro/')
     return redirect('/auth/register/?role=therapist')
 
 
@@ -224,7 +250,7 @@ def therapist_login_view(request):
     if request.user.is_authenticated and (
         hasattr(request.user, 'therapist_profile') and request.user.therapist_profile.is_verified
     ):
-        return redirect('therapists:portal_dashboard')
+        return redirect('/pro/')
     return redirect('/auth/login/?role=therapist')
 
 
@@ -289,21 +315,22 @@ def therapist_profile_update_view(request):
         therapist.bio = bio
     therapist.is_active = is_active
 
-    try:
-        fee = Decimal((request.POST.get('consultation_fee') or str(therapist.consultation_fee)).strip())
-        if fee >= Decimal('0.00'):
-            therapist.consultation_fee = fee
-    except (InvalidOperation, ValueError):
-        pass
+    if therapist.is_paid_professional:
+        try:
+            fee = Decimal((request.POST.get('consultation_fee') or str(therapist.consultation_fee)).strip())
+            if fee > Decimal('0.00'):
+                therapist.consultation_fee = fee
+        except (InvalidOperation, ValueError):
+            pass
 
     therapist.save()
-    if payout_phone:
+    if payout_phone and therapist.is_paid_professional:
         wallet = get_or_create_therapist_wallet(therapist)
         wallet.payout_phone = normalize_kenyan_phone(payout_phone) or payout_phone[:30]
         wallet.save(update_fields=['payout_phone'])
 
     messages.success(request, 'Therapist profile & fee settings updated.')
-    return redirect('therapists:portal_dashboard')
+    return redirect('/pro/')
 
 
 def _is_room_participant(user, session):
@@ -327,6 +354,11 @@ def therapy_room_view(request, room_code):
     seconds_remaining = max(0, int((session.scheduled_end_dt - now).total_seconds()))
     is_therapist = bool(session.therapist.user_id and session.therapist.user_id == request.user.id)
     peer_name = session.user.display_title if is_therapist else session.therapist.name
+    dashboard_url = (
+        reverse('professional_portal:overview')
+        if is_therapist
+        else reverse('wellness:dashboard')
+    )
 
     return render(request, 'therapists/therapy_room.html', {
         'session': session,
@@ -334,6 +366,7 @@ def therapy_room_view(request, room_code):
         'seconds_until_start': seconds_until_start,
         'seconds_remaining': seconds_remaining,
         'is_therapist': is_therapist,
+        'dashboard_url': dashboard_url,
         'peer_name': peer_name,
         'my_name': request.user.display_title,
     })

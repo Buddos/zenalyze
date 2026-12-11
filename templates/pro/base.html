@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="{{ current_theme|default:'light' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{% block title %}Counsellor Portal{% endblock %} | Zenalyze</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <style>
+    {{ theme_css|safe }}
+    :root{--ink:var(--text-primary,#172033);--muted:var(--text-secondary,#68748a);--line:var(--border-color,#e8edf4);--accent:#6864d9;--sidebar:#111827;--sidebar-text:#aeb7c7;--content:var(--bg-primary,#f5f7fb)}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg-primary,var(--content));color:var(--text-primary,var(--ink));font-family:Inter,"Segoe UI",sans-serif;overflow-x:hidden}
+    .portal-shell{min-height:100vh}
+    .sidebar{position:fixed;inset:0 auto 0 0;width:270px;background:var(--sidebar);z-index:1040;display:flex;flex-direction:column;transition:width .25s,transform .25s;box-shadow:8px 0 24px rgba(15,23,42,.08)}
+    .sidebar-brand{height:72px;padding:0 18px;display:flex;align-items:center;border-bottom:1px solid rgba(255,255,255,.08);color:#fff}
+    .brand-mark{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#8177ed,#5c52c7);display:grid;place-items:center;font-weight:800;flex:0 0 auto}
+    .brand-copy{margin-left:11px;min-width:0}.brand-copy strong,.brand-copy span{display:block;white-space:nowrap}.brand-copy strong{font-size:14px}.brand-copy span{font-size:11px;color:#94a3b8;margin-top:2px}
+    .sidebar-toggle{margin-left:auto;color:#aeb7c7;border:0;background:transparent;width:32px;height:32px;border-radius:8px}
+    .sidebar-nav{padding:14px 10px;flex:1;overflow-y:auto}
+    .sidebar-nav a{height:44px;margin:2px 0;padding:0 12px;display:flex;align-items:center;gap:12px;border-radius:9px;color:var(--sidebar-text);text-decoration:none;font-size:13px;font-weight:600}
+    .sidebar-nav a i{font-size:17px;width:20px;text-align:center}.sidebar-nav a:hover{background:rgba(255,255,255,.07);color:#fff}.sidebar-nav a.active{background:rgba(129,119,237,.18);color:#c8c4ff}
+    .sidebar-footer{padding:12px;border-top:1px solid rgba(255,255,255,.08)}
+    .sidebar-user{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;padding:8px;border-radius:10px}.sidebar-user:hover{background:rgba(255,255,255,.07)}
+    .topbar{position:sticky;top:0;height:72px;margin-left:270px;padding:0 24px;background:var(--card-bg,rgba(255,255,255,.96));border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;z-index:1030;transition:margin-left .25s}
+    .topbar-left{display:flex;align-items:center;gap:12px}.mobile-menu{display:none;border:0;background:transparent;font-size:22px;color:var(--ink)}
+    .topbar-title{font-weight:750;font-size:17px}.topbar-subtitle{font-size:12px;color:var(--muted)}
+    .top-actions{display:flex;align-items:center;gap:8px}.icon-btn{width:40px;height:40px;border:1px solid var(--line);background:var(--card-bg,#fff);border-radius:50%;display:grid;place-items:center;position:relative;color:var(--text-primary,var(--ink))}
+    .badge-dot{position:absolute;right:-2px;top:-3px;background:#e5323b;color:#fff;border-radius:999px;font-size:9px;min-width:17px;padding:1px 4px}
+    .profile-avatar{width:40px;height:40px;border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);background:#eceafb;color:#5d54c7;display:grid;place-items:center;font-weight:800;overflow:hidden}.profile-avatar img{width:100%;height:100%;object-fit:cover}
+    main{margin-left:270px;padding:24px;min-height:calc(100vh - 72px);transition:margin-left .25s}.content-wrap{max-width:1280px;margin:0 auto}
+    .card-panel{background:var(--card-bg,#fff);color:var(--text-primary,var(--ink));border:1px solid var(--line);border-radius:16px;padding:18px}
+    .portal-shell.collapsed .sidebar{width:76px}.portal-shell.collapsed .brand-copy,.portal-shell.collapsed .nav-label,.portal-shell.collapsed .footer-copy,.portal-shell.collapsed .sidebar-nav a .nav-label{display:none}.portal-shell.collapsed .sidebar-nav a{justify-content:center;padding:0}.portal-shell.collapsed .topbar,.portal-shell.collapsed main{margin-left:76px}.portal-shell.collapsed .sidebar-brand{justify-content:center;padding:0}.portal-shell.collapsed .sidebar-toggle{margin-left:4px}
+    .sidebar-overlay{display:none}
+    .dropdown-menu{border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.14)}
+    .professional-menu{width:min(340px,calc(100vw - 20px));padding:8px}
+    .professional-menu-header{display:flex;align-items:center;gap:12px;padding:12px;border-bottom:1px solid var(--line)}
+    .professional-menu-header .profile-avatar{flex:0 0 auto}
+    .professional-menu-identity{min-width:0}.professional-menu-identity strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+    .professional-menu-identity small{display:block;color:var(--muted);font-size:12px}
+    .verification-badge{display:inline-flex!important;align-items:center;gap:4px;margin-top:5px;padding:3px 7px;border-radius:999px;background:rgba(16,185,129,.12);color:#059669!important;font-size:10px!important;font-weight:700}
+    .professional-menu-section{padding:10px 12px 5px;color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+    .professional-menu .dropdown-item{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;color:var(--text-primary,var(--ink));font-size:13px}
+    .professional-menu .dropdown-item i{width:17px;color:var(--muted);text-align:center}
+    .professional-menu .dropdown-item:hover{background:var(--hover-bg,#f3f4f6)}
+    .professional-menu .dropdown-divider{margin:6px 4px}
+    .portal-notification-menu{width:min(380px,calc(100vw - 24px));padding:0;max-height:min(480px,calc(100vh - 100px));overflow:hidden}
+    .portal-notification-list{max-height:350px;overflow-y:auto}
+    .portal-notification-item{display:block;width:100%;text-align:left;background:var(--card-bg,#fff);border:0;border-bottom:1px solid var(--line);padding:12px 15px;color:var(--text-primary,var(--ink))}
+    .portal-notification-item strong{display:block;font-size:13px}.portal-notification-item span{display:block;margin-top:3px;color:var(--muted);font-size:12px}
+    .portal-notification-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}.portal-notification-link{font-size:12px;font-weight:600;color:var(--accent);text-decoration:none}.portal-notification-link:hover{text-decoration:underline}.portal-notification-read{padding:0;border:0;background:transparent;color:var(--muted);font-size:11px;text-decoration:underline}
+    .content-wrap .text-secondary,.content-wrap .text-muted{color:var(--text-secondary,var(--muted))!important}
+    .content-wrap .border,.content-wrap .border-top,.content-wrap .border-bottom{border-color:var(--border-color,var(--line))!important}
+    .portal-notification-state{padding:24px 16px;text-align:center;color:var(--muted);font-size:13px}
+    @media(max-width:992px){
+      .sidebar{width:270px;transform:translateX(-100%)}.portal-shell.mobile-open .sidebar{transform:translateX(0)}.portal-shell.mobile-open .sidebar-overlay{display:block;position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:1035}.topbar{margin-left:0;height:64px;padding:0 14px}.mobile-menu{display:grid;place-items:center}.topbar-subtitle{display:none}main{margin-left:0;padding:14px}.portal-shell.collapsed .topbar,.portal-shell.collapsed main{margin-left:0}.portal-shell.collapsed .sidebar{width:270px}.portal-shell.collapsed .brand-copy,.portal-shell.collapsed .nav-label,.portal-shell.collapsed .footer-copy{display:block}.portal-shell.collapsed .sidebar-nav a{justify-content:flex-start;padding:0 12px}.portal-shell.collapsed .sidebar-brand{justify-content:flex-start;padding:0 18px}.portal-shell.collapsed .sidebar-toggle{margin-left:auto}
+    }
+    @media(max-width:576px){.topbar{padding:0 10px}.topbar-title{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.top-actions{gap:3px;flex-shrink:0}.top-actions .icon-btn,.top-actions .profile-avatar{width:34px;height:34px}main{padding:10px}.card-panel{padding:14px;border-radius:12px}.profile-avatar{width:36px;height:36px}}
+  </style>
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+  <div class="portal-shell" id="portalShell">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark">Z</div>
+        <div class="brand-copy"><strong>Zenalyze</strong><span>Counsellor Portal</span></div>
+        <button class="sidebar-toggle" id="desktopCollapse" type="button" aria-label="Collapse sidebar" title="Collapse sidebar"><i class="bi bi-layout-sidebar"></i></button>
+      </div>
+      <nav class="sidebar-nav" aria-label="Counsellor Portal navigation">
+        <a class="{% if active_nav == 'overview' %}active{% endif %}" href="{% url 'professional_portal:overview' %}" title="Dashboard"><i class="bi bi-grid"></i><span class="nav-label">Dashboard</span></a>
+        <a class="{% if active_nav == 'appointments' %}active{% endif %}" href="{% url 'professional_portal:appointments' %}" title="Appointments"><i class="bi bi-calendar-check"></i><span class="nav-label">Appointments</span></a>
+        <a class="{% if active_nav == 'clients' %}active{% endif %}" href="{% url 'professional_portal:clients' %}" title="Clients"><i class="bi bi-people"></i><span class="nav-label">Clients</span></a>
+        <a class="{% if active_nav == 'messages' %}active{% endif %}" href="{% url 'professional_portal:messages' %}" title="Messages"><i class="bi bi-chat-dots"></i><span class="nav-label">Messages</span></a>
+        <a class="{% if active_nav == 'notes' %}active{% endif %}" href="{% url 'professional_portal:session_notes' %}" title="Session Notes"><i class="bi bi-journal-text"></i><span class="nav-label">Session Notes</span></a>
+        <a class="{% if active_nav == 'groups' %}active{% endif %}" href="{% url 'professional_portal:groups' %}" title="Group Counselling"><i class="bi bi-person-workspace"></i><span class="nav-label">Group Counselling</span></a>
+        <a class="{% if active_nav == 'availability' %}active{% endif %}" href="{% url 'professional_portal:availability' %}" title="Availability"><i class="bi bi-clock"></i><span class="nav-label">Availability</span></a>
+        <a class="{% if active_nav == 'follow_ups' %}active{% endif %}" href="{% url 'professional_portal:follow_ups' %}" title="Follow-ups"><i class="bi bi-arrow-repeat"></i><span class="nav-label">Follow-ups</span></a>
+        <a class="{% if active_nav == 'referrals' %}active{% endif %}" href="{% url 'professional_portal:referrals' %}" title="Referrals"><i class="bi bi-arrow-left-right"></i><span class="nav-label">Referrals</span></a>
+        <a class="{% if active_nav == 'resources' %}active{% endif %}" href="{% url 'professional_portal:resources' %}" title="Resources"><i class="bi bi-folder2-open"></i><span class="nav-label">Resources</span></a>
+        <a class="{% if active_nav == 'reports' %}active{% endif %}" href="{% url 'professional_portal:reports' %}" title="Reports"><i class="bi bi-file-earmark-bar-graph"></i><span class="nav-label">Reports</span></a>
+        <a class="{% if active_nav == 'insights' %}active{% endif %}" href="{% url 'professional_portal:insights' %}" title="Insights"><i class="bi bi-graph-up"></i><span class="nav-label">Insights</span></a>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="sidebar-user">
+          <div class="profile-avatar">{% if user.avatar_display_url %}<img src="{{ user.avatar_display_url }}" alt="">{% else %}{{ user.display_title|slice:":1"|upper }}{% endif %}</div>
+          <div class="footer-copy" style="min-width:0">
+            <strong class="d-block text-truncate" style="font-size:12px">{{ user.display_title }}</strong>
+            <small class="d-block text-truncate" style="color:#94a3b8">{{ user.email }}</small>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="mobile-menu" id="mobileMenu" type="button" aria-label="Open sidebar"><i class="bi bi-list"></i></button>
+        <div><div class="topbar-title">Counsellor Portal</div><div class="topbar-subtitle">{% block page_title %}Dashboard{% endblock %}</div></div>
+      </div>
+      <div class="top-actions">
+        <a class="icon-btn" href="{% url 'professional_portal:clients' %}" aria-label="Search clients" title="Search clients"><i class="bi bi-search"></i></a>
+        <a class="icon-btn" href="{% url 'professional_portal:appointments' %}" aria-label="Appointments calendar" title="Appointments"><i class="bi bi-calendar3"></i></a>
+        <div class="dropdown">
+          <button class="icon-btn notifications" id="portalNotificationButton" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-label="Notifications">
+            <i class="bi bi-bell"></i><span class="badge-dot" id="portalNotificationCount" {% if not unread_notif_count %}hidden{% endif %}>{{ unread_notif_count }}</span>
+          </button>
+          <div class="dropdown-menu dropdown-menu-end portal-notification-menu" aria-labelledby="portalNotificationButton">
+            <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
+              <strong>Notifications</strong>
+              <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="portalMarkAllRead" hidden>Mark all as read</button>
+            </div>
+            <div class="portal-notification-list" id="portalNotificationList" aria-live="polite">
+              <div class="portal-notification-state">Open to check notifications.</div>
+            </div>
+            <a class="d-block text-center py-2 small border-top text-decoration-none" href="{% url 'professional_portal:notifications' %}">View all notifications</a>
+          </div>
+        </div>
+        <div class="dropdown">
+          <button class="profile-avatar dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Open professional account menu">
+            {% if user.avatar_display_url %}<img src="{{ user.avatar_display_url }}" alt="Profile">{% else %}{{ user.display_title|slice:":1"|upper }}{% endif %}
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end professional-menu">
+            <li class="professional-menu-header">
+              <div class="profile-avatar">
+                {% if user.avatar_display_url %}<img src="{{ user.avatar_display_url }}" alt="">{% else %}{{ user.display_title|slice:":1"|upper }}{% endif %}
+              </div>
+              <div class="professional-menu-identity">
+                <strong>{{ therapist.name|default:user.display_title }}</strong>
+                <small>Professional Counsellor</small>
+                {% if therapist.is_verified %}<small class="verification-badge"><i class="bi bi-patch-check-fill"></i>Verified Professional</small>{% endif %}
+              </div>
+            </li>
+            <li class="professional-menu-section">My Professional Account</li>
+            <li><a class="dropdown-item" href="{% url 'professional_portal:profile' %}"><i class="bi bi-person-vcard"></i>Professional Profile</a></li>
+            <li><a class="dropdown-item" href="{% url 'professional_portal:profile' %}#credentials"><i class="bi bi-award"></i>Qualifications &amp; Credentials</a></li>
+            <li><a class="dropdown-item" href="{% url 'professional_portal:availability' %}"><i class="bi bi-calendar-week"></i>Availability &amp; Schedule</a></li>
+            <li><a class="dropdown-item" href="{% url 'professional_portal:earnings' %}"><i class="bi bi-wallet2"></i>Earnings &amp; Payouts</a></li>
+            <li class="professional-menu-section">Account Preferences</li>
+            <li><a class="dropdown-item" href="{% url 'professional_portal:settings' %}"><i class="bi bi-gear"></i>Account Settings</a></li>
+            <li><a class="dropdown-item" href="{% url 'professional_portal:settings' %}#notifications"><i class="bi bi-bell"></i>Notification Preferences</a></li>
+            <li><a class="dropdown-item" href="{% url 'professional_portal:settings' %}#privacy-security"><i class="bi bi-shield-lock"></i>Privacy &amp; Security</a></li>
+            <li><a class="dropdown-item" href="{% url 'professional_portal:settings' %}#appearance"><i class="bi bi-palette"></i>Appearance &amp; Theme</a></li>
+            <li><a class="dropdown-item" href="{% url 'core:help' %}"><i class="bi bi-question-circle"></i>Help &amp; Support</a></li>
+            <li><a class="dropdown-item" href="{% url 'core:terms' %}"><i class="bi bi-file-earmark-text"></i>Terms &amp; Professional Guidelines</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item text-danger" href="{% url 'accounts:logout' %}"><i class="bi bi-box-arrow-right text-danger"></i>Sign Out</a></li>
+          </ul>
+        </div>
+      </div>
+    </header>
+    <main><div class="content-wrap">
+      {% if messages %}<div class="mb-3">{% for message in messages %}<div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show" role="alert">{{ message }}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button></div>{% endfor %}</div>{% endif %}
+      {% block content %}{% endblock %}
+    </div></main>
+  </div>
+  <form class="d-none" aria-hidden="true">{% csrf_token %}</form>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    const shell=document.getElementById('portalShell');
+    document.getElementById('mobileMenu').onclick=()=>shell.classList.toggle('mobile-open');
+    document.getElementById('sidebarOverlay').onclick=()=>shell.classList.remove('mobile-open');
+    document.getElementById('desktopCollapse').onclick=()=>{
+      if(window.innerWidth<=992){shell.classList.toggle('mobile-open');return}
+      shell.classList.toggle('collapsed');
+      localStorage.setItem('proSidebarCollapsed',shell.classList.contains('collapsed')?'1':'0');
+    };
+    if(window.innerWidth>992&&localStorage.getItem('proSidebarCollapsed')==='1')shell.classList.add('collapsed');
+
+    (() => {
+      const list=document.getElementById('portalNotificationList');
+      const badge=document.getElementById('portalNotificationCount');
+      const markAll=document.getElementById('portalMarkAllRead');
+      const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+      const feedUrl="{% url 'professional_portal:notifications_feed' %}";
+      const markAllUrl="{% url 'professional_portal:notifications_read_all' %}";
+      const itemUrlTemplate="{% url 'professional_portal:notification_read' 0 %}";
+      const setCount=count=>{badge.textContent=count;badge.hidden=count<1;markAll.hidden=count<1};
+      const showState=text=>{list.replaceChildren();const state=document.createElement('div');state.className='portal-notification-state';state.textContent=text;list.appendChild(state)};
+      let loading=false,audioContext=null,pendingBeep=false;
+      const playReminderBeep=async()=>{
+        const AudioContext=window.AudioContext||window.webkitAudioContext;
+        if(!AudioContext)return;
+        audioContext=audioContext||new AudioContext();
+        if(audioContext.state!=='running'){pendingBeep=true;return}
+        pendingBeep=false;
+        const oscillator=audioContext.createOscillator(),gain=audioContext.createGain();
+        oscillator.frequency.value=880;gain.gain.setValueAtTime(.0001,audioContext.currentTime);
+        gain.gain.exponentialRampToValueAtTime(.16,audioContext.currentTime+.02);
+        gain.gain.exponentialRampToValueAtTime(.0001,audioContext.currentTime+.28);
+        oscillator.connect(gain);gain.connect(audioContext.destination);
+        oscillator.start();oscillator.stop(audioContext.currentTime+.3);
+      };
+      document.addEventListener('pointerdown',async()=>{
+        const AudioContext=window.AudioContext||window.webkitAudioContext;
+        if(!AudioContext)return;
+        try{
+          audioContext=audioContext||new AudioContext();
+          if(audioContext.state!=='running')await audioContext.resume();
+          if(pendingBeep&&audioContext.state==='running')playReminderBeep();
+        }catch(error){console.warn('Reminder audio is unavailable.',error)}
+      });
+      const loadNotifications=async(showLoading=false)=>{
+        if(loading)return;
+        loading=true;
+        if(showLoading)list.innerHTML='<div class="portal-notification-state">Loading notifications…</div>';
+        try{
+          const response=await fetch(feedUrl,{credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}});
+          if(!response.ok)throw new Error('Unable to load notifications.');
+          const data=await response.json();setCount(data.unread_count);
+          if(Array.isArray(data.due_reminders)&&data.due_reminders.length)playReminderBeep();
+          list.replaceChildren();
+          if(!data.notifications.length){showState('You’re all caught up.');return}
+          data.notifications.forEach(notification=>{
+            const item=document.createElement('article');item.className='portal-notification-item';item.dataset.notificationId=notification.id;
+            const title=document.createElement('strong');title.textContent=notification.title;
+            const message=document.createElement('span');message.textContent=notification.message||'';
+            item.append(title,message);
+            const actions=document.createElement('div');actions.className='portal-notification-actions';
+            if(notification.link){
+              try{
+                const target=new URL(notification.link,window.location.origin);
+                if(target.origin===window.location.origin){
+                  const link=document.createElement('a');link.className='portal-notification-link';link.href=target.href;link.textContent='Open';
+                  actions.appendChild(link);
+                }
+              }catch(error){console.warn('A notification link is unavailable.',error)}
+            }
+            const markRead=document.createElement('button');markRead.type='button';markRead.className='portal-notification-read';markRead.dataset.markNotificationId=notification.id;markRead.textContent='Mark as read';
+            actions.appendChild(markRead);item.appendChild(actions);list.appendChild(item);
+          });
+        }catch(error){if(showLoading||!list.querySelector('[data-notification-id]'))showState(error.message||'Notifications could not be loaded.')}
+        finally{loading=false}
+      };
+      document.getElementById('portalNotificationButton').addEventListener('shown.bs.dropdown',()=>loadNotifications(true));
+      loadNotifications();
+      window.setInterval(()=>loadNotifications(),15000);
+      list.addEventListener('click',async event=>{
+        const button=event.target.closest('[data-mark-notification-id]');if(!button)return;
+        const item=button.closest('[data-notification-id]');
+        button.disabled=true;
+        try{
+          const response=await fetch(itemUrlTemplate.replace('/0/','/'+button.dataset.markNotificationId+'/'),{
+            method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':csrf,'X-Requested-With':'XMLHttpRequest'}
+          });
+          if(!response.ok)throw new Error('This notification could not be marked as read.');
+          const data=await response.json();item.remove();setCount(data.unread_count);
+          if(!list.querySelector('[data-notification-id]'))showState('You’re all caught up.');
+        }catch(error){button.disabled=false;button.textContent='Retry marking as read';console.error(error)}
+      });
+      markAll.addEventListener('click',async()=>{
+        markAll.disabled=true;
+        try{
+          const response=await fetch(markAllUrl,{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':csrf,'X-Requested-With':'XMLHttpRequest'}});
+          if(!response.ok)throw new Error('Notifications could not be marked as read.');
+          const data=await response.json();setCount(data.unread_count);showState('You’re all caught up.');
+        }catch(error){showState(error.message||'Notifications could not be marked as read.')}
+        finally{markAll.disabled=false}
+      });
+    })();
+  </script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,56 @@
+{% extends "pro/base.html" %}
+{% block title %}Notifications{% endblock %}
+{% block page_title %}Notifications{% endblock %}
+{% block extra_css %}
+<style>
+  .notification-message{display:flex;gap:14px;align-items:flex-start}
+  .notification-icon{width:42px;height:42px;flex:0 0 auto;display:grid;place-items:center;border-radius:12px;background:rgba(104,100,217,.1);color:#6864d9;font-size:18px}
+  .notification-body{min-width:0;flex:1}
+  .notification-date{font-size:12px;color:var(--text-secondary,#68748a)}
+</style>
+{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h1 class="h3 fw-bold mb-1">Notifications</h1>
+    <p class="text-secondary mb-0">Review updates about your appointments and group sessions.</p>
+  </div>
+  {% if notifications %}
+  <form method="post" action="{% url 'professional_portal:notifications_read_all' %}">
+    {% csrf_token %}
+    <button class="btn btn-outline-secondary btn-sm" type="submit">Mark all as read</button>
+  </form>
+  {% endif %}
+</div>
+{% if notifications %}
+<div class="d-grid gap-3">
+  {% for notification in notifications %}
+  <article class="card-panel">
+    <div class="notification-message">
+      <div class="notification-icon"><i class="bi {{ notification.icon_class }}" aria-hidden="true"></i></div>
+      <div class="notification-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+          <strong>{{ notification.title }}</strong>
+          <time class="notification-date" datetime="{{ notification.created_at|date:'c' }}">{{ notification.created_at|date:"M j, Y · g:i A" }}</time>
+        </div>
+        {% if notification.message %}<p class="text-secondary mt-2 mb-0">{{ notification.message }}</p>{% endif %}
+        <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
+          {% if notification.portal_link %}<a class="btn btn-outline-primary btn-sm" href="{{ notification.portal_link }}">Open</a>{% endif %}
+          <form method="post" action="{% url 'professional_portal:notification_read' notification.id %}">
+            {% csrf_token %}
+            <button class="btn btn-link btn-sm px-0 text-decoration-none" type="submit">Mark as read</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card-panel text-center py-5">
+  <i class="bi bi-bell-slash fs-2 text-secondary" aria-hidden="true"></i>
+  <h2 class="h5 mt-3">You’re all caught up</h2>
+  <p class="text-secondary mb-0">New counselor notifications will appear here.</p>
+</div>
+{% endif %}
+{% endblock %}

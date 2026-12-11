@@ -42,14 +42,18 @@ class ActiveUserMiddleware:
                 if entry and entry.is_currently_suspended():
                     path = request.path_info or request.path
                     if not path.startswith(_SUSPENSION_EXEMPT_PREFIXES):
+                        accept_header = request.headers.get('Accept', '').lower()
                         is_api = (
-                            request.headers.get('X-Requested-With') == 'XMLHttpRequest'
-                            or 'application/json' in request.headers.get('Accept', '')
+                            'application/json' in accept_header
                             or '/api/' in path
                             or '/send/' in path
                             or '/messages/' in path
                             or '/online-users/' in path
                             or '/poll/' in path
+                            or (
+                                request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+                                and 'text/html' not in accept_header
+                            )
                         )
                         if is_api:
                             return JsonResponse({

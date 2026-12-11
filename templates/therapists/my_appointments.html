@@ -1,0 +1,72 @@
+{% extends 'base_dashboard.html' %}
+
+{% block title %}My Appointments - Zenalyze{% endblock %}
+{% block topbar_title %}My Appointments{% endblock %}
+{% block topbar_subtitle %}View your upcoming and past counselling sessions{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h2 class="fw-bold mb-1">My Appointments</h2>
+            <p class="text-muted mb-0">Your counselling bookings and session history.</p>
+        </div>
+        <a href="{% url 'therapists:therapists' %}" class="btn btn-primary rounded-pill px-4">
+            <i class="bi bi-search me-1"></i> Find a Counsellor
+        </a>
+    </div>
+
+    <div class="card border rounded-4 shadow-sm" style="background:var(--card-bg);">
+        <div class="card-body p-0">
+            {% if sessions %}
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th class="px-3 px-md-4 py-3">Counsellor</th>
+                            <th class="py-3">Date &amp; time</th>
+                            <th class="py-3">Status</th>
+                            <th class="py-3">Payment</th>
+                            <th class="text-end px-3 px-md-4 py-3">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for session in sessions %}
+                        <tr>
+                            <td class="px-3 px-md-4">
+                                <div class="fw-semibold">{{ session.therapist.name }}</div>
+                                <small class="text-muted">{{ session.therapist.specialization|default:"Counselling" }}</small>
+                            </td>
+                            <td>
+                                <div>{{ session.session_date|date:"M j, Y" }}</div>
+                                <small class="text-muted">{% if session.session_time %}{{ session.session_time|time:"g:i A" }} · {{ session.duration_minutes }} min{% else %}Time to be confirmed{% endif %}</small>
+                            </td>
+                            <td><span class="badge rounded-pill bg-light text-dark">{{ session.get_status_display }}</span></td>
+                            <td><span class="small">{{ session.get_payment_status_display }}</span></td>
+                            <td class="text-end px-3 px-md-4">
+                                {% if session.has_room_link %}
+                                <a href="{% url 'professional_portal:client_session_room' session.room_code %}" class="btn btn-sm {% if session.can_join_room %}btn-success{% else %}btn-outline-primary{% endif %} rounded-pill px-3">
+                                    <i class="bi bi-camera-video me-1"></i> {% if session.can_join_room %}Join session{% else %}Session room{% endif %}
+                                </a>
+                                {% if not session.can_join_room %}<div class="small text-muted mt-1">Opens at the scheduled time</div>{% endif %}
+                                {% else %}
+                                <span class="small text-muted">—</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="text-center p-4 p-md-5">
+                <i class="bi bi-calendar2-week display-5 text-primary d-block mb-3"></i>
+                <h5 class="fw-bold">No appointments yet</h5>
+                <p class="text-muted mb-3">When you book a counsellor, your appointment will appear here.</p>
+                <a href="{% url 'therapists:therapists' %}" class="btn btn-primary rounded-pill px-4">Browse Counsellors</a>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

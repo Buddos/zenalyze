@@ -1,0 +1,35 @@
+{% extends 'pro/base.html' %}
+{% block title %}Follow-ups{% endblock %}
+{% block page_title %}Follow-ups{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h3 class="fw-bold mb-1">Follow-ups</h3>
+  <p class="text-secondary mb-0">Track scheduled check-ins with your clients.</p>
+</div>
+<section class="card-panel">
+  {% if follow_ups %}
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead><tr><th>Client</th><th>Due</th><th>Session</th><th>Status</th><th>Outcome</th></tr></thead>
+        <tbody>
+          {% for item in follow_ups %}
+            <tr>
+              <td>{{ item.client.display_title }}</td>
+              <td>{{ item.due_at|date:'M j, Y g:i A' }}</td>
+              <td>{% if item.session %}{{ item.session.session_date|date:'M j, Y' }}{% else %}<span class="text-secondary">&mdash;</span>{% endif %}</td>
+              <td><span class="badge {% if item.is_completed %}text-bg-success{% else %}text-bg-primary{% endif %}">{% if item.is_completed %}Completed{% else %}Scheduled{% endif %}</span></td>
+              <td>{% if item.outcome %}{{ item.outcome }}{% else %}&mdash;{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="text-center py-4">
+      <i class="bi bi-calendar2-check fs-2 text-secondary"></i>
+      <p class="fw-semibold mt-2 mb-1">No follow-ups scheduled</p>
+      <p class="text-secondary mb-0">Follow-ups linked to your sessions will appear here.</p>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

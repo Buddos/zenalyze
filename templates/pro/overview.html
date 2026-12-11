@@ -1,0 +1,30 @@
+{% extends 'pro/base.html' %}
+{% block title %}Overview{% endblock %}
+{% block page_title %}Overview{% endblock %}
+{% block extra_css %}
+<style>
+  .overview-grid{display:grid;grid-template-columns:repeat(5,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+  .overview-bottom{display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:16px}
+  @media(max-width:1100px){.overview-grid{grid-template-columns:repeat(3,minmax(150px,1fr))}}
+  @media(max-width:760px){.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-bottom{grid-template-columns:1fr}.card-panel{overflow:hidden}}
+  @media(max-width:420px){.overview-grid{grid-template-columns:1fr 1fr}.card-panel{padding:12px}.overview-grid strong{font-size:1.25rem!important}}
+</style>
+{% endblock %}
+{% block content %}
+<h3 class="fw-bold mb-1">Welcome, {{ therapist.name }}</h3>
+<p class="text-secondary mb-3">Therapist Portal overview</p>
+<div class="overview-grid">
+  <div class="card-panel"><div class="text-secondary">Today's appointments</div><strong class="fs-3">{{ today|length }}</strong></div>
+  <div class="card-panel"><div class="text-secondary">Pending requests</div><strong class="fs-3">{{ pending|length }}</strong></div>
+  <div class="card-panel"><div class="text-secondary">Unread messages</div><strong class="fs-3">{{ unread_messages }}</strong></div>
+  <div class="card-panel"><div class="text-secondary">Upcoming</div><strong class="fs-3">{{ upcoming|length }}</strong></div>
+  <div class="card-panel"><div class="text-secondary">Available Balance</div><strong class="fs-5 d-block">KES {{ wallet.available_balance|default:"0"|floatformat:2 }}</strong></div>
+</div>
+<div class="overview-bottom">
+  <div class="card-panel"><h5>Today's appointments</h5>{% for session in today %}<div class="border-bottom py-2">{{ session.session_time|default:"Time flexible" }} · {{ session.user.display_title }} · {{ session.get_status_display }}</div>{% empty %}<p class="text-secondary mb-0">No appointments today.</p>{% endfor %}</div>
+  <div>
+    <div class="card-panel mb-3"><h5>Next Session</h5>{% for session in upcoming|slice:":1" %}<div><strong>{{ session.session_date|date:"M d, Y" }}</strong><div>{{ session.session_time|default:"Flexible" }} · {{ session.user.display_title }}</div>{% if session.room_link_available %}<a class="btn btn-primary btn-sm mt-3" href="{% url 'professional_portal:counselor_session_room' session.room_code %}">Open Consultation Room</a>{% endif %}</div>{% empty %}<p class="text-secondary mb-0">No upcoming sessions.</p>{% endfor %}</div>
+    <div class="card-panel"><h5>Notifications</h5>{% for notification in therapist_notifications|slice:":5" %}<div class="border-bottom py-2">{{ notification.title }}</div>{% empty %}<p class="text-secondary mb-0">No notifications.</p>{% endfor %}</div>
+  </div>
+</div>
+{% endblock %}

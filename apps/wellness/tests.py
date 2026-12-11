@@ -214,7 +214,7 @@ class FinancialPlannerTests(TestCase):
         self.assertEqual(response.context['total_savings'], Decimal('20.00'))
         self.assertEqual(response.context['net_balance'], Decimal('50.00'))
 
-    def test_financial_insights_analyze_user_transactions_and_savings(self):
+    def test_financial_insights_page_uses_api_data_and_period_filters(self):
         today = timezone.localdate()
         previous_month = today.replace(day=1) - timedelta(days=1)
         FinancialEntry.objects.create(
@@ -246,16 +246,68 @@ class FinancialPlannerTests(TestCase):
         )
         old_expense.save(update_fields=['created_at'])
 
+        selected_period = previous_month.strftime('%Y-%m')
+        response = self.client.get(
+            reverse('wellness:financial_insights'),
+            {'currency': 'USD', 'period': selected_period},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['display_currency'], 'USD')
+        self.assertEqual(response.context['selected_period']['value'], selected_period)
+        self.assertContains(response, 'Budget &amp; Insights')
+        self.assertContains(response, '/api/financial-ai/overview/')
+        self.assertContains(response, 'financial-insights.js')
+        self.assertContains(response, 'Loading your financial overview')
+        self.assertNotContains(response, '1000.00')
+        self.assertNotContains(response, 'private memo')
+        self.assertContains(response, 'Recorded cash-flow trends')
+        self.assertContains(response, 'Three-month financial forecast')
+        self.assertContains(response, 'Unusual expense patterns')
+
+    def test_sidebar_links_to_budget_insights_and_financial_planner(self):
+        response = self.client.get(reverse('wellness:financial_insights'))
+        insights_url = reverse('wellness:financial_insights')
+
+        self.assertContains(response, f'href="{insights_url}" class="nav-link active"')
+        self.assertContains(response, 'Budget &amp; Insights')
+        self.assertContains(response, reverse('wellness:financial'))
+
+    def test_financial_insights_page_does_not_render_financial_calculations_before_api_response(self):
+        FinancialEntry.objects.create(
+            user=self.user,
+            amount=Decimal('3000.00'),
+            category='Income',
+            currency='KES',
+        )
+        FinancialEntry.objects.create(
+            user=self.user,
+            amount=Decimal('600.00'),
+            category='Food',
+            currency='KES',
+        )
+        FinancialEntry.objects.create(
+            user=self.user,
+            amount=Decimal('200.00'),
+            category='Savings',
+            currency='KES',
+        )
+
         response = self.client.get(reverse('wellness:financial_insights'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context['month_income'], Decimal('1000.00'))
-        self.assertEqual(response.context['month_expenses'], Decimal('350.00'))
-        self.assertEqual(response.context['month_savings'], Decimal('150.00'))
-        self.assertEqual(response.context['remaining'], Decimal('500.00'))
-        self.assertEqual(response.context['previous_expenses'], Decimal('200.00'))
-        self.assertContains(response, 'Financial Insights')
-        self.assertContains(response, 'Six-month cash flow')
+        self.assertContains(response, 'Loading your financial overview')
+        self.assertContains(response, 'data-overview-url="/api/financial-ai/overview/"')
+        self.assertNotContains(response, 'KSh 3,000.00')
+        self.assertNotContains(response, 'Estimated month-end balance:')
+
+    def test_empty_financial_insights_page_shows_loading_and_api_empty_states(self):
+        response = self.client.get(reverse('wellness:financial_insights'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Loading your financial overview')
+        self.assertContains(response, 'id="spendingEmpty"')
+        self.assertNotContains(response, 'KSh 0.00')
 
     def test_delete_button_removes_owned_transaction_and_keeps_currency(self):
         entry = FinancialEntry.objects.create(

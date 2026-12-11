@@ -6,6 +6,11 @@ from .models import (
     TherapyResource,
     TherapySession,
     WalletTransaction,
+    ProfessionalAvailability,
+    SessionNote,
+    SessionNoteAudit,
+    UserConsent,
+    FollowUp,
 )
 
 
@@ -13,9 +18,9 @@ from .models import (
 class TherapistAdmin(admin.ModelAdmin):
     list_display = (
         'name', 'specialization', 'email', 'phone', 'experience_years',
-        'consultation_fee', 'platform_fee_rate', 'is_verified', 'is_featured', 'is_active',
+        'professional_type', 'consultation_fee', 'platform_fee_rate', 'is_verified', 'is_featured', 'is_active',
     )
-    list_filter = ('is_verified', 'is_featured', 'is_active')
+    list_filter = ('professional_type', 'is_verified', 'is_featured', 'is_active')
     search_fields = ('name', 'specialization', 'email', 'phone', 'credentials')
 
 
@@ -54,3 +59,32 @@ class TherapyResourceAdmin(admin.ModelAdmin):
     list_display = ('title', 'category', 'resource_type', 'is_active', 'created_at')
     list_filter = ('category', 'resource_type', 'is_active')
     search_fields = ('title', 'description', 'url')
+
+
+@admin.register(ProfessionalAvailability)
+class ProfessionalAvailabilityAdmin(admin.ModelAdmin):
+    list_display = ('therapist', 'session_duration_minutes', 'daily_limit', 'allows_virtual', 'allows_physical')
+
+
+@admin.register(UserConsent)
+class UserConsentAdmin(admin.ModelAdmin):
+    list_display = ('client', 'therapist', 'consent_type', 'is_active', 'granted_at', 'revoked_at')
+    list_filter = ('consent_type', 'is_active')
+
+
+@admin.register(SessionNote)
+class SessionNoteAdmin(admin.ModelAdmin):
+    list_display = ('therapist', 'client', 'session', 'draft', 'created_at', 'updated_at')
+    readonly_fields = ('encrypted_content',)
+
+
+@admin.register(SessionNoteAudit)
+class SessionNoteAuditAdmin(admin.ModelAdmin):
+    list_display = ('note', 'actor', 'action', 'ip_address', 'created_at')
+    list_filter = ('action',)
+
+
+@admin.register(FollowUp)
+class FollowUpAdmin(admin.ModelAdmin):
+    list_display = ('therapist', 'client', 'due_at', 'is_completed', 'completed_at')
+    list_filter = ('is_completed',)

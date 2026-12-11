@@ -1,0 +1,11 @@
+{% extends 'pro/base.html' %}
+{% block title %}Appointments{% endblock %}
+{% block page_title %}Appointments{% endblock %}
+{% block content %}
+<h3 class="fw-bold mb-3">Appointments</h3>
+<div class="card-panel">
+  <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Client</th><th>Date</th><th>Time</th><th>Status</th><th>Payment</th><th></th></tr></thead><tbody>
+  {% for session in sessions %}<tr><td>{{ session.user.display_title }}</td><td>{{ session.session_date|date:"M d, Y" }}</td><td>{{ session.session_time|default:"Flexible" }}</td><td>{{ session.get_status_display }}</td><td>{{ session.get_payment_status_display }}</td><td>{% if session.has_room_link %}<a class="btn btn-sm btn-outline-primary" href="{% url 'professional_portal:counselor_session_room' session.room_code %}">{% if session.room_state == 'live' %}Join session{% else %}Room link{% endif %}</a>{% if session.room_state == 'upcoming' %}<div class="small text-muted">Opens at scheduled time</div>{% endif %}{% endif %}</td></tr>{% empty %}<tr><td colspan="6" class="text-secondary">No appointments.</td></tr>{% endfor %}
+  </tbody></table></div>
+</div>
+{% endblock %}

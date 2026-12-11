@@ -1,8 +1,8 @@
 {% extends "base_dashboard.html" %}
 
-{% block title %}Therapy & Professional Support - Zenalyze{% endblock %}
-{% block topbar_title %}Professional Therapy &amp; Counseling{% endblock %}
-{% block topbar_subtitle %}Book licensed counselors with escrow-protected payments and instant therapist alerts{% endblock %}
+{% block title %}Find a Counsellor - Zenalyze{% endblock %}
+{% block topbar_title %}Find a Counsellor{% endblock %}
+{% block topbar_subtitle %}School and volunteer counselling support{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -103,35 +103,22 @@
     <div class="row align-items-center g-3">
         <div class="col-lg-8">
             <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3 py-1 fw-bold mb-2">
-                <i class="bi bi-shield-check me-1"></i> Escrow-Protected Bookings &amp; Fair Split
+                <i class="bi bi-heart-pulse me-1"></i> Counselling Support
             </span>
-            <h2 class="fw-bold mb-2" style="color: var(--text-primary);">Professional Care, When You Need It</h2>
+            <h2 class="fw-bold mb-2" style="color: var(--text-primary);">Find a Counsellor</h2>
             <p class="text-secondary mb-3">
-                Book a vetted counselor and pay securely. Your fee goes into the therapist's escrow wallet
-                (88% therapist earnings, 12% Zenalyze platform fee) and your therapist is notified immediately.
+                Connect with our school counsellor for supportive, confidential guidance. Counselling sessions are currently offered at no cost.
             </p>
             <div class="d-flex flex-wrap gap-2">
                 <a href="#directorySection" class="btn btn-primary rounded-pill px-4 fw-bold">
-                    <i class="bi bi-search-heart me-1"></i> Find a Therapist
-                </a>
-                {% if has_therapist_wallet %}
-                <a href="{% url 'therapists:portal_dashboard' %}" class="btn btn-outline-primary rounded-pill px-4 fw-bold">
-                    <i class="bi bi-person-badge me-1"></i> Therapist Portal
-                </a>
-                {% else %}
-                <a href="{% url 'therapists:portal_login' %}" class="btn btn-outline-primary rounded-pill px-4 fw-bold">
-                    <i class="bi bi-person-badge me-1"></i> Therapist Sign In / Register
-                </a>
-                {% endif %}
-                <a href="{% url 'core:crisis_help' %}" class="btn btn-outline-danger rounded-pill px-4">
-                    Immediate Crisis Help
+                    <i class="bi bi-person-lines-fill me-1"></i> Meet your counsellor
                 </a>
             </div>
         </div>
         <div class="col-lg-4 d-flex flex-column gap-2">
-            <div class="trust-pill"><i class="bi bi-lock-fill text-success"></i> Funds held safely in escrow until session</div>
-            <div class="trust-pill"><i class="bi bi-bell-fill text-primary"></i> Instant therapist schedule notification</div>
-            <div class="trust-pill"><i class="bi bi-phone-fill text-info"></i> Fast &amp; secure M-Pesa checkout</div>
+            <div class="trust-pill"><i class="bi bi-person-check-fill text-success"></i> School counselling support</div>
+            <div class="trust-pill"><i class="bi bi-shield-lock-fill text-primary"></i> A respectful, confidential space</div>
+            <div class="trust-pill"><i class="bi bi-calendar-check-fill text-info"></i> Request an appointment online</div>
         </div>
     </div>
 </div>
@@ -139,7 +126,7 @@
 <!-- My Upcoming & Past Sessions -->
 <div class="mb-5">
     <div class="d-flex justify-content-between align-items-center mb-3">
-        <h4 class="fw-bold mb-0" style="color: var(--text-primary);"><i class="bi bi-calendar-event text-primary me-2"></i> My Therapy Sessions</h4>
+        <h4 class="fw-bold mb-0" style="color: var(--text-primary);"><i class="bi bi-calendar-event text-primary me-2"></i> My Counselling Sessions</h4>
     </div>
     {% if user_sessions %}
         {% for session in user_sessions %}
@@ -164,7 +151,7 @@
                 {% endif %}
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
-                {% if session.room_code and session.status != 'completed' and session.status != 'cancelled' %}
+                {% if session.room_link_available %}
                 <a href="{% url 'therapists:room' session.room_code %}" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold">
                     <i class="bi bi-camera-video-fill me-1"></i> Therapy Room
                 </a>
@@ -180,17 +167,16 @@
         {% endfor %}
     {% else %}
         <div class="card p-4 text-center text-secondary border rounded-4" style="background: var(--card-bg);">
-            <p class="mb-0 small">You don't have any therapy sessions booked yet. Select a licensed counselor below to book &amp; pay.</p>
+            <p class="mb-0 small">You don't have any counselling sessions yet. Choose a counsellor below to request an appointment.</p>
         </div>
     {% endif %}
 </div>
 
 <!-- Therapist Directory -->
 <div id="directorySection" class="mb-4">
-    <h4 class="fw-bold mb-3" style="color: var(--text-primary);"><i class="bi bi-person-badge text-primary me-2"></i> Licensed Counselors</h4>
+    <h4 class="fw-bold mb-3" style="color: var(--text-primary);"><i class="bi bi-person-badge text-primary me-2"></i> Meet your Counsellor</h4>
     <div class="therapists-grid">
         {% for therapist in therapists %}
-        {% with split=therapist.fee_split_preview %}
         <div class="therapist-card">
             <div>
                 <div class="d-flex justify-content-between align-items-start mb-3">
@@ -203,6 +189,7 @@
                 </div>
                 <h5 class="fw-bold mb-1" style="color: var(--text-primary);">{{ therapist.name }}</h5>
                 <div class="text-primary small fw-semibold mb-2">{{ therapist.specialization|default:"General Psychotherapy" }}</div>
+                <span class="badge rounded-pill bg-primary bg-opacity-10 text-primary mb-2">{{ therapist.get_professional_type_display }}</span>
                 <p class="text-secondary small mb-3" style="line-height: 1.5;">{{ therapist.bio|truncatewords:25 }}</p>
 
                 <div class="small text-secondary mb-1">
@@ -212,23 +199,19 @@
                     <i class="bi bi-translate me-1"></i> {{ therapist.languages_spoken }}
                 </div>
 
-                <div class="fee-box">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <span class="small text-secondary">Session Fee (50 min)</span>
-                        <span class="fw-bold text-success">KES {{ therapist.consultation_fee|floatformat:0 }}</span>
-                    </div>
-                    <div class="d-flex justify-content-between align-items-center mt-1" style="font-size: 0.72rem; color: var(--text-muted);">
-                        <span>Therapist Wallet ({{ 100|add:"0" }}% - {{ therapist.platform_fee_rate|floatformat:0 }}%): KES {{ split.therapist_net|floatformat:0 }}</span>
-                        <span>Zenalyze Fee: KES {{ split.platform_fee|floatformat:0 }}</span>
-                    </div>
+                {% if therapist.is_paid_professional %}
+                <div class="fee-box d-flex align-items-center gap-2">
+                    <i class="bi bi-heart-fill text-success"></i>
+                    <span class="fw-semibold text-success">Session fee: KES {{ therapist.consultation_fee|floatformat:0 }}</span>
                 </div>
+                {% endif %}
             </div>
 
             <div class="pt-3 border-top d-flex gap-2" style="border-color: var(--border-color) !important;">
                 <button type="button"
                         class="btn btn-sm btn-primary flex-grow-1 rounded-pill py-2 fw-bold"
-                        onclick="openBookingModal('{{ therapist.id }}', '{{ therapist.name|escapejs }}', '{{ split.gross }}', '{{ split.therapist_net }}', '{{ split.platform_fee }}', '{{ split.fee_rate }}')">
-                    <i class="bi bi-calendar-check me-1"></i> Book &amp; Pay Session
+                        onclick="openBookingModal('{{ therapist.id }}', '{{ therapist.name|escapejs }}')">
+                    <i class="bi bi-calendar-check me-1"></i> Request an Appointment
                 </button>
                 {% if therapist.whatsapp %}
                 <a href="https://wa.me/{{ therapist.whatsapp }}" target="_blank" class="btn btn-sm btn-outline-success rounded-pill px-3" title="WhatsApp">
@@ -237,21 +220,20 @@
                 {% endif %}
             </div>
         </div>
-        {% endwith %}
         {% empty %}
         <div class="col-12 text-center py-5 text-secondary">
-            <p>No therapists listed at this time.</p>
+            <p>The counsellor profile is not available right now. Please check back soon.</p>
         </div>
         {% endfor %}
     </div>
 </div>
 
-<!-- Booking & Payment Modal -->
+<!-- Appointment Request Modal -->
 <div class="modal fade" id="bookingModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content rounded-4 border" style="background: var(--card-bg); border-color: var(--border-color) !important;">
             <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title fw-bold" style="color: var(--text-primary);">Book &amp; Pay Therapy Session</h5>
+                <h5 class="modal-title fw-bold" style="color: var(--text-primary);">Request a Counselling Appointment</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form method="POST" action="{% url 'therapists:book_session' %}">
@@ -273,36 +255,6 @@
                         </div>
                     </div>
 
-                    <div class="mb-3">
-                        <label class="form-label text-secondary small fw-semibold">Payment Method</label>
-                        <select name="payment_provider" id="paymentProviderSelect" class="form-select rounded-3">
-                            <option value="payhero">M-Pesa Mobile Money</option>
-                            <option value="instant_checkout">Instant Escrow Checkout</option>
-                        </select>
-                    </div>
-
-                    <div class="mb-3" id="mpesaPhoneGroup">
-                        <label class="form-label text-secondary small fw-semibold">M-Pesa Phone Number</label>
-                        <input type="tel" name="payment_phone" id="paymentPhoneInput" class="form-control rounded-3" placeholder="e.g. 0712345678 or 254712345678">
-                        <div class="form-text small">Used for your M-Pesa payment prompt during checkout.</div>
-                    </div>
-
-                    <div class="checkout-breakdown mb-3">
-                        <div class="small fw-bold mb-2" style="color: var(--text-primary);">Transparent Fee Split</div>
-                        <div class="d-flex justify-content-between small text-secondary mb-1">
-                            <span>Therapist Wallet Credit (Escrow)</span>
-                            <strong id="modalNetAmount">KES 0.00</strong>
-                        </div>
-                        <div class="d-flex justify-content-between small text-secondary mb-2">
-                            <span>Zenalyze Platform Fee (<span id="modalFeeRate">12</span>%)</span>
-                            <span id="modalPlatformFee">KES 0.00</span>
-                        </div>
-                        <div class="d-flex justify-content-between border-top pt-2 fw-bold" style="color: var(--text-primary);">
-                            <span>Total Payable</span>
-                            <span class="text-success" id="modalGrossAmount">KES 0.00</span>
-                        </div>
-                    </div>
-
                     <div class="mb-2">
                         <label class="form-label text-secondary small fw-semibold">Session Goals / Notes (Confidential)</label>
                         <textarea name="notes" class="form-control rounded-3" rows="2" placeholder="What would you like to focus on in this session?"></textarea>
@@ -311,7 +263,7 @@
                 <div class="modal-footer border-0 pt-0">
                     <button type="button" class="btn btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Cancel</button>
                     <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">
-                        <i class="bi bi-lock-fill me-1"></i> Pay &amp; Confirm Booking
+                        <i class="bi bi-send-check me-1"></i> Send Appointment Request
                     </button>
                 </div>
             </form>
@@ -322,13 +274,9 @@
 
 {% block extra_js %}
 <script>
-    function openBookingModal(id, name, gross, net, platformFee, feeRate) {
+    function openBookingModal(id, name) {
         document.getElementById('modalTherapistId').value = id;
         document.getElementById('modalTherapistName').textContent = name;
-        document.getElementById('modalGrossAmount').textContent = `KES ${Number(gross || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-        document.getElementById('modalNetAmount').textContent = `KES ${Number(net || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-        document.getElementById('modalPlatformFee').textContent = `KES ${Number(platformFee || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-        document.getElementById('modalFeeRate').textContent = Number(feeRate || 12).toFixed(0);
         bootstrap.Modal.getOrCreateInstance(document.getElementById('bookingModal')).show();
     }
 </script>

@@ -1,0 +1,8 @@
+{% extends 'pro/base.html' %}
+{% block title %}Clients{% endblock %}
+{% block page_title %}Clients{% endblock %}
+{% block content %}
+<h3 class="fw-bold mb-3">Clients</h3>
+<form class="mb-3" method="get"><input class="form-control" name="q" value="{{ request.GET.q }}" placeholder="Search authorized clients"></form>
+<div class="card-panel">{% for client in clients %}<div class="border-bottom py-2"><a href="{% url 'professional_portal:client_detail' client.id %}">{{ client.display_title }}</a><small class="text-secondary d-block">{{ client.email }}</small></div>{% empty %}<p class="text-secondary mb-0">No authorized clients found.</p>{% endfor %}</div>
+{% endblock %}

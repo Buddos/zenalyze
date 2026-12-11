@@ -127,7 +127,7 @@
                 This temporary room is locked until <strong>{{ session.session_date|date:"M d, Y" }} {% if session.session_time %}{{ session.session_time|time:"g:i A" }}{% endif %}</strong>.
             </p>
             <div class="fs-3 fw-bold text-primary mb-4" id="upcomingCountdown"></div>
-            <a href="{% if is_therapist %}{% url 'therapists:portal_dashboard' %}{% else %}{% url 'therapists:therapists' %}{% endif %}" class="btn btn-outline-secondary rounded-pill px-4">
+            <a href="{{ dashboard_url }}" class="btn btn-outline-secondary rounded-pill px-4">
                 Back
             </a>
         </div>
@@ -138,8 +138,8 @@
             <p class="text-muted mb-4">
                 The {{ session.duration_minutes }}-minute therapy session has ended and this private room is now closed.
             </p>
-            <a href="{% if is_therapist %}{% url 'therapists:portal_dashboard' %}{% else %}{% url 'therapists:therapists' %}{% endif %}" class="btn btn-primary rounded-pill px-4">
-                Return to {% if is_therapist %}Therapist Portal{% else %}Therapists{% endif %}
+            <a href="{{ dashboard_url }}" class="btn btn-primary rounded-pill px-4">
+                Return to dashboard
             </a>
         </div>
         {% else %}
@@ -381,7 +381,7 @@
             pc.close();
             pc = null;
         }
-        window.location.reload();
+        window.location.assign('{{ dashboard_url|escapejs }}');
     }
 
     function appendChatBubble(senderName, text, isSelf) {

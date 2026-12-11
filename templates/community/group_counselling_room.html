@@ -1,0 +1,272 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ session.title }} · Group session</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            color-scheme: dark;
+            --page: #090f19;
+            --panel: #111b29;
+            --tile: #182537;
+            --border: #26364a;
+            --muted: #9cacc1;
+            --text: #f3f6fb;
+            --accent: #56b5e8;
+            --green: #39c991;
+            --red: #f05f6d;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; background: var(--page); color: var(--text); font: 14px/1.45 Inter, sans-serif; }
+        button, input { font: inherit; }
+        .meeting { min-height: 100vh; display: flex; flex-direction: column; }
+        .meeting-header { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 22px; background: #0e1724; border-bottom: 1px solid var(--border); }
+        .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+        .brand-mark { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 11px; background: #18395a; color: #86d6ff; font-weight: 700; }
+        .brand-copy { min-width: 0; }
+        .brand-copy strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .brand-copy span, .session-meta { color: var(--muted); font-size: 12px; }
+        .header-status { display: flex; align-items: center; gap: 18px; color: var(--muted); white-space: nowrap; }
+        .live-status { display: inline-flex; align-items: center; gap: 7px; }
+        .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #8d98a8; }
+        .status-dot.connected { background: var(--green); box-shadow: 0 0 10px #39c99188; }
+        .status-dot.problem { background: var(--red); }
+        .meeting-content { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 12px; padding: 14px; }
+        .stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+        .video-grid { flex: 1; min-height: 360px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); grid-auto-rows: minmax(180px, 1fr); gap: 10px; align-content: center; }
+        .video-tile { position: relative; min-height: 180px; overflow: hidden; border: 1px solid #293b51; border-radius: 13px; background: linear-gradient(140deg, #20354d, #111b29 70%); }
+        .video-tile video { width: 100%; height: 100%; min-height: 180px; display: block; object-fit: cover; }
+        .video-tile video.local-video { transform: scaleX(-1); }
+        .video-placeholder { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; color: #d3deeb; }
+        .avatar { width: 74px; height: 74px; display: grid; place-items: center; border: 1px solid #71849b55; border-radius: 50%; background: #31455d; color: #fff; font-size: 24px; font-weight: 600; }
+        .participant-label { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); overflow: hidden; padding: 5px 9px; border-radius: 7px; background: #050a11bd; color: #fff; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+        .mic-state { position: absolute; top: 10px; right: 10px; padding: 5px 7px; border-radius: 8px; background: #050a11bd; }
+        .room-message { max-width: 640px; margin: auto; padding: 28px; text-align: center; color: var(--muted); }
+        .room-message h1 { margin: 0 0 8px; color: var(--text); font-size: 23px; }
+        .room-message p { margin: 0 0 18px; }
+        .join-button, .primary-button { border: 0; border-radius: 9px; padding: 11px 17px; background: var(--accent); color: #071321; font-weight: 700; cursor: pointer; }
+        .display-name-form { max-width: 360px; margin: 0 auto; padding: 16px; border: 1px solid var(--border); border-radius: 11px; background: var(--panel); text-align: left; }
+        .display-name-form[hidden] { display: none; }
+        .display-name-form label { display: block; margin-bottom: 6px; color: var(--text); font-weight: 600; }
+        .display-name-form input { width: 100%; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: #0c1521; color: #fff; }
+        .display-name-help { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+        button:disabled { cursor: not-allowed; opacity: .48; }
+        .side-panel { min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 13px; background: var(--panel); }
+        .side-heading { display: flex; align-items: center; justify-content: space-between; padding: 17px 16px 10px; }
+        .side-heading h2 { margin: 0; font-size: 16px; }
+        .tabs { display: flex; border-bottom: 1px solid var(--border); padding: 0 8px; }
+        .tab { flex: 1; border: 0; border-bottom: 2px solid transparent; padding: 10px 4px; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; }
+        .tab[aria-selected="true"] { border-color: var(--accent); color: #fff; }
+        .side-content { min-height: 0; flex: 1; display: flex; flex-direction: column; }
+        .tab-panel { min-height: 0; flex: 1; display: none; flex-direction: column; }
+        .tab-panel.active { display: flex; }
+        .chat-messages { flex: 1; overflow-y: auto; padding: 14px; }
+        .chat-empty { padding: 24px 12px; color: var(--muted); text-align: center; }
+        .chat-message { margin-bottom: 14px; }
+        .chat-message-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; color: var(--muted); font-size: 11px; }
+        .chat-message-body { width: fit-content; max-width: 100%; overflow-wrap: anywhere; padding: 9px 11px; border: 1px solid #2a3c52; border-radius: 4px 12px 12px; background: #1a293b; }
+        .chat-message.mine .chat-message-body { margin-left: auto; border-radius: 12px 4px 12px 12px; background: #164462; }
+        .chat-form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--border); }
+        .chat-form input { min-width: 0; flex: 1; border: 1px solid var(--border); border-radius: 9px; padding: 10px 11px; outline: none; background: #0c1521; color: #fff; }
+        .chat-form input:focus { border-color: var(--accent); }
+        .send-button { width: 42px; border: 0; border-radius: 9px; background: var(--accent); color: #081522; font-size: 18px; cursor: pointer; }
+        .roster { overflow-y: auto; padding: 8px 14px; }
+        .roster-person { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #26364a88; }
+        .roster-avatar { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: #263b52; }
+        .roster-name { flex: 1; }
+        .roster-role { color: var(--muted); font-size: 11px; }
+        .waiting-room { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+        .waiting-room-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+        .waiting-room h3 { margin: 0; font-size: 13px; }
+        .waiting-person { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid #26364a88; }
+        .waiting-person span { color: var(--muted); font-size: 11px; }
+        .admit-button { border: 0; border-radius: 7px; padding: 6px 9px; background: var(--accent); color: #071321; font-weight: 700; cursor: pointer; font-size: 11px; }
+        .details { overflow-y: auto; padding: 16px; }
+        .detail-item { margin-bottom: 18px; }
+        .detail-label { display: block; margin-bottom: 3px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+        .resources { margin: 0; padding-left: 18px; }
+        .resources a { color: #91d8ff; overflow-wrap: anywhere; }
+        .privacy-note { margin: 15px 0 0; color: var(--muted); font-size: 11px; }
+        .controls-wrap { padding: 0 14px 14px; }
+        .controls { min-height: 68px; display: flex; justify-content: center; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 13px; background: #111b29; }
+        .control { min-width: 46px; height: 44px; border: 1px solid #34475f; border-radius: 10px; background: #1b2a3c; color: var(--text); cursor: pointer; }
+        .control[aria-pressed="true"] { background: #314157; }
+        .control.leave { min-width: 105px; border-color: transparent; background: #df4859; color: white; font-weight: 700; }
+        .control-text { padding: 0 11px; }
+        .error-banner { display: none; margin: 0 0 10px; padding: 10px 12px; border: 1px solid #82414a; border-radius: 9px; background: #3a1c24; color: #ffdce0; }
+        .error-banner.visible { display: block; }
+        .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+        @media (max-width: 880px) {
+            .meeting-content { grid-template-columns: minmax(0, 1fr) 300px; padding: 9px; gap: 9px; }
+            .video-grid { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+        }
+        @media (max-width: 680px) {
+            .meeting { min-height: 100dvh; }
+            .meeting-header { min-height: 56px; padding: 8px 12px; }
+            .header-status { gap: 8px; font-size: 11px; }
+            .session-meta { display: none; }
+            .meeting-content { grid-template-columns: 1fr; grid-template-rows: minmax(280px, 55dvh) minmax(240px, 1fr); }
+            .video-grid { min-height: 280px; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); grid-auto-rows: minmax(130px, 1fr); }
+            .video-tile, .video-tile video { min-height: 130px; }
+            .controls-wrap { padding: 0 9px 9px; }
+            .controls { gap: 6px; min-height: 60px; padding: 7px 4px; }
+            .control { min-width: 40px; height: 40px; }
+            .control.leave { min-width: 78px; }
+        }
+        @media (max-width: 390px) {
+            .control-text { width: 42px; padding: 0 3px; overflow: hidden; font-size: 11px; }
+        }
+    </style>
+</head>
+<body>
+<div class="meeting" id="groupMeeting"
+     data-token-url="{{ token_url }}"
+     data-room-state-url="{{ room_state_url }}"
+     data-admit-url="{{ admit_url }}"
+     data-return-url="{{ return_url }}"
+     data-room-state="{{ room_state }}"
+     data-role="{{ role }}"
+     data-anonymous="{{ is_anonymous_participant|yesno:'true,false' }}"
+     data-admitted="{{ admitted|yesno:'true,false' }}"
+     data-participant-name="{{ participant_name }}"
+     data-seconds-until-open="{{ seconds_until_open }}"
+     data-seconds-until-end="{{ seconds_until_end }}"
+     data-livekit-configured="{{ livekit_configured|yesno:'true,false' }}">
+    <header class="meeting-header">
+        <div class="brand">
+            <div class="brand-mark" aria-hidden="true">Z</div>
+            <div class="brand-copy">
+                <strong>{{ session.title }}</strong>
+                <span>{{ session.get_category_display }} · Facilitated by {{ facilitator_name }}</span>
+            </div>
+        </div>
+        <div class="header-status">
+            <span class="live-status"><span class="status-dot" id="connectionDot"></span><span id="connectionStatus">{% if room_state == 'upcoming' %}Room opens soon{% elif room_state == 'ended' %}Session ended{% elif role == 'participant' and not admitted %}Waiting for facilitator{% else %}Ready to join{% endif %}</span></span>
+            <span id="sessionTimer" aria-live="polite">{{ session.duration_minutes }} min</span>
+            <span class="session-meta"><span id="participantCount">0</span> here</span>
+        </div>
+    </header>
+
+    <main class="meeting-content">
+        <section class="stage" aria-label="Group video call">
+            <div class="error-banner" id="roomError" role="alert"></div>
+            <div class="video-grid" id="videoGrid" aria-live="polite">
+                <div class="room-message" id="roomMessage">
+                    {% if room_state == 'upcoming' %}
+                    <h1>We'll be ready soon</h1>
+                    <p>The private room opens 15 minutes before this scheduled session.</p>
+                    <p id="roomCountdown"></p>
+                    {% elif room_state == 'ended' %}
+                    <h1>Session ended</h1>
+                    <p>This group room is now closed.</p>
+                    {% elif role == 'participant' and not admitted %}
+                    <h1 id="roomMessageTitle">Waiting for the facilitator</h1>
+                    <p id="roomMessageText">Your registration is confirmed. The facilitator will admit you to the live room.</p>
+                    {% elif role == 'participant' and is_anonymous_participant %}
+                    <h1>Join your group session</h1>
+                    <p>Your anonymous display label will be used in the room.</p>
+                    {% elif not livekit_configured %}
+                    <h1>Video room unavailable</h1>
+                    <p>Live video has not been configured yet. Please contact the session facilitator.</p>
+                    {% else %}
+                    <h1>Join your group session</h1>
+                    <p>Your camera and microphone will start only after you choose to join.</p>
+                    {% endif %}
+                    {% if room_state == 'live' and livekit_configured and role == 'participant' and not admitted %}
+                    <button class="join-button" id="joinSessionBtn" type="button" disabled>Waiting for admission</button>
+                    {% elif room_state == 'live' and livekit_configured %}
+                    <button class="join-button" id="joinSessionBtn" type="button">Join group session</button>
+                    {% else %}
+                    <button class="join-button" id="joinSessionBtn" type="button" disabled>
+                        {% if not livekit_configured %}Video unavailable{% else %}Room opens shortly{% endif %}
+                    </button>
+                    {% endif %}
+                    {% if role == 'participant' and not is_anonymous_participant and room_state == 'live' and livekit_configured %}
+                    <form id="displayNameForm" class="display-name-form" hidden>
+                        <label for="preferredDisplayName">Choose a short name to display in the room</label>
+                        <input id="preferredDisplayName" name="preferred_name" type="text" maxlength="30" autocomplete="nickname" placeholder="For example, Alex" required>
+                        <p class="display-name-help">Your email stays private. Use a name or nickname you’re comfortable sharing with the group.</p>
+                        <div class="d-flex gap-2">
+                            <button class="join-button" id="confirmNameJoinBtn" type="submit">Join group session</button>
+                            <button class="control" id="cancelNamePromptBtn" type="button">Cancel</button>
+                        </div>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+            <div id="audioContainer" hidden></div>
+        </section>
+
+        <aside class="side-panel" aria-label="Session panel">
+            <div class="side-heading">
+                <h2>Group session</h2>
+                <span class="session-meta">{{ session.registered_count }}/{{ session.capacity }} registered</span>
+            </div>
+            <div class="tabs" role="tablist" aria-label="Session information">
+                <button class="tab" id="tab-chat" type="button" role="tab" aria-selected="true" aria-controls="panel-chat">Chat</button>
+                <button class="tab" id="tab-people" type="button" role="tab" aria-selected="false" aria-controls="panel-people">Participants</button>
+                <button class="tab" id="tab-details" type="button" role="tab" aria-selected="false" aria-controls="panel-details">Details</button>
+                <button class="tab" id="tab-resources" type="button" role="tab" aria-selected="false" aria-controls="panel-resources">Resources</button>
+            </div>
+            <div class="side-content">
+                <section class="tab-panel active" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">
+                    <div class="chat-messages" id="chatMessages" aria-live="polite">
+                        <div class="chat-empty" id="chatEmpty">Join the room to chat with your group. Messages are only shared during this live session.</div>
+                    </div>
+                    <form class="chat-form" id="chatForm">
+                        <label class="sr-only" for="chatInput">Write a message</label>
+                        <input id="chatInput" maxlength="1000" placeholder="Write a message…" autocomplete="off" disabled>
+                        <button class="send-button" id="sendChatButton" type="submit" aria-label="Send message" disabled>➤</button>
+                    </form>
+                </section>
+                <section class="tab-panel" id="panel-people" role="tabpanel" aria-labelledby="tab-people">
+                    {% if role == 'facilitator' %}
+                    <div class="waiting-room" id="waitingRoom">
+                        <div class="waiting-room-header">
+                            <h3>Waiting room</h3>
+                            <button class="admit-button" id="admitAllButton" type="button" hidden>Admit all participants</button>
+                        </div>
+                        <div id="waitingParticipants"><span class="roster-role">No participants waiting.</span></div>
+                    </div>
+                    {% endif %}
+                    <div class="roster" id="participantList"><div class="chat-empty">Participants appear here when they join.</div></div>
+                </section>
+                <section class="tab-panel details" id="panel-details" role="tabpanel" aria-labelledby="tab-details">
+                    <div class="detail-item"><span class="detail-label">Topic</span>{{ session.get_category_display }}</div>
+                    <div class="detail-item"><span class="detail-label">Facilitator</span>{{ facilitator_name }}</div>
+                    <div class="detail-item"><span class="detail-label">Scheduled</span>{{ session.starts_at|date:"D, M j · g:i A" }}</div>
+                    <div class="detail-item"><span class="detail-label">Duration</span>{{ session.duration_minutes }} minutes</div>
+                    <p class="privacy-note">Please respect what others share. Group conversations are not recorded by Zenalyze.</p>
+                </section>
+                <section class="tab-panel details" id="panel-resources" role="tabpanel" aria-labelledby="tab-resources">
+                    {% if session.resources %}
+                    <ul class="resources">{% for resource in session.resources.splitlines %}{% if resource %}<li><a href="{{ resource|escape }}" target="_blank" rel="noopener noreferrer">{{ resource|escape }}</a></li>{% endif %}{% endfor %}</ul>
+                    {% else %}
+                    <div class="chat-empty">No resources have been shared for this session.</div>
+                    {% endif %}
+                </section>
+            </div>
+        </aside>
+    </main>
+
+    <footer class="controls-wrap">
+        <nav class="controls" aria-label="Call controls">
+            <button class="control" id="micButton" type="button" title="Mute microphone" aria-label="Mute microphone" aria-pressed="false" disabled>🎙️</button>
+            <button class="control" id="cameraButton" type="button" title="Turn camera off" aria-label="Turn camera off" aria-pressed="false" disabled>📷</button>
+            <button class="control control-text" id="screenButton" type="button" disabled>▣ Share screen</button>
+            <button class="control control-text" id="handButton" type="button" aria-pressed="false" disabled>✋ Raise hand</button>
+            <button class="control leave" id="leaveButton" type="button" disabled>Leave call</button>
+            <a class="control control-text" href="{{ return_url }}" style="display:grid;place-items:center;text-decoration:none">Back</a>
+        </nav>
+    </footer>
+</div>
+<form id="csrfForm" hidden>{% csrf_token %}</form>
+<script src="https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js" crossorigin="anonymous"></script>
+<script src="{% static 'js/group_counselling_room.js' %}"></script>
+</body>
+</html>

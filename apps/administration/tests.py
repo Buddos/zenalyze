@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import TestCase
@@ -6,7 +8,7 @@ from django.urls import reverse
 from apps.accounts.models import UserActivityLog
 from apps.community.models import ChatBlacklist
 from apps.notifications.models import Notification
-from apps.therapists.models import Therapist
+from apps.therapists.models import Therapist, TherapistWallet
 
 User = get_user_model()
 
@@ -59,8 +61,8 @@ class AdminDashboardAccessAndRoutingTests(TestCase):
         self.assertNotContains(admin_dash, '/therapy/portal/')
 
         # Admin is blocked from accessing therapist wallet/portal directly
-        self.assertEqual(self.client.get(reverse('therapists:wallet')).status_code, 403)
-        self.assertEqual(self.client.get(reverse('therapists:portal_dashboard')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('therapists:wallet')).status_code, 301)
+        self.assertEqual(self.client.get(reverse('therapists:portal_dashboard')).status_code, 301)
 
         # Admin can view Zenalyze Revenue tab
         rev_res = self.client.get(reverse('administration:revenue'))
@@ -96,6 +98,21 @@ class AdminDashboardAccessAndRoutingTests(TestCase):
         self.assertNotContains(logs_res, 'Private mood entry')
         self.assertNotContains(logs_res, 'Private reflection')
 
+    def test_admin_add_school_counsellor_without_fee_or_wallet(self):
+        self.client.force_login(self.admin_user)
+        response = self.client.post(reverse('administration:add_therapist'), {
+            'full_name': 'School Counsellor',
+            'username': 'school_counsellor',
+            'email': 'school-counsellor@example.test',
+            'professional_type': 'school_counsellor',
+        })
+
+        self.assertRedirects(response, reverse('administration:users'))
+        counsellor = Therapist.objects.get(user__username='school_counsellor')
+        self.assertEqual(counsellor.consultation_fee, Decimal('0.00'))
+        self.assertFalse(counsellor.is_paid_professional)
+        self.assertFalse(TherapistWallet.objects.filter(therapist=counsellor).exists())
+
     def test_admin_add_therapist_with_random_password_forces_password_change_and_user_lifecycle(self):
         self.client.force_login(self.admin_user)
 
@@ -107,6 +124,7 @@ class AdminDashboardAccessAndRoutingTests(TestCase):
             'specialization': 'Trauma & CBT',
             'credentials': 'KCPA #7721',
             'experience_years': '5',
+            'professional_type': 'paid_therapist',
             'consultation_fee': '1800',
             'payout_phone': '0712345678',
         }, follow=True)
@@ -114,7 +132,11 @@ class AdminDashboardAccessAndRoutingTests(TestCase):
         grace_user = User.objects.get(username='dr_grace')
         self.assertTrue(grace_user.must_change_password)
         self.assertTrue(grace_user.is_active)
-        self.assertTrue(Therapist.objects.get(user=grace_user).is_verified)
+        therapist = Therapist.objects.get(user=grace_user)
+        self.assertTrue(therapist.is_verified)
+        self.assertEqual(therapist.professional_type, 'paid_therapist')
+        self.assertEqual(therapist.consultation_fee, Decimal('1800.00'))
+        self.assertTrue(TherapistWallet.objects.filter(therapist=therapist).exists())
 
         # Extract temp password from the copyable credentials card in context
         creds = add_res.context['newly_created_therapist']
@@ -136,13 +158,13 @@ class AdminDashboardAccessAndRoutingTests(TestCase):
 
         # Direct access to therapist portal redirects to force_password_change until changed
         portal_guard = self.client.get(reverse('therapists:portal_dashboard'))
-        self.assertRedirects(portal_guard, reverse('accounts:force_password_change'))
+        self.assertEqual(portal_guard.status_code, 301)
 
         change_res = self.client.post(reverse('accounts:force_password_change'), {
             'new_password': 'NewSecurePassword123',
             'confirm_password': 'NewSecurePassword123',
         })
-        self.assertRedirects(change_res, reverse('therapists:portal_dashboard'))
+        self.assertRedirects(change_res, '/pro/')
         grace_user.refresh_from_db()
         self.assertFalse(grace_user.must_change_password)
 

@@ -19,6 +19,16 @@ load_dotenv(BASE_DIR / '.env')
 sys.path.insert(0, str(BASE_DIR / 'apps'))
 
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or 'django-insecure-zenalyze-mental-wellness-platform-2026-key'
+SESSION_NOTE_ENCRYPTION_KEY = os.environ.get('SESSION_NOTE_ENCRYPTION_KEY', '')
+ANONYMOUS_CHAT_ENCRYPTION_KEY = os.environ.get('ANONYMOUS_CHAT_ENCRYPTION_KEY', '')
+LIVEKIT_URL = os.environ.get('LIVEKIT_URL', '').strip().rstrip('/')
+LIVEKIT_API_KEY = os.environ.get('LIVEKIT_API_KEY', '').strip()
+LIVEKIT_API_SECRET = os.environ.get('LIVEKIT_API_SECRET', '').strip()
+FINANCIAL_AI_PROVIDER = os.environ.get('FINANCIAL_AI_PROVIDER', 'disabled').strip()
+FINANCIAL_AI_BASE_URL = os.environ.get('FINANCIAL_AI_BASE_URL', '').strip()
+FINANCIAL_AI_API_KEY = os.environ.get('FINANCIAL_AI_API_KEY', '').strip()
+FINANCIAL_AI_MODEL = os.environ.get('FINANCIAL_AI_MODEL', '').strip()
+FINANCIAL_AI_TIMEOUT_SECONDS = os.environ.get('FINANCIAL_AI_TIMEOUT_SECONDS', '8').strip()
 
 debug_setting = os.environ.get('VERCEL_DEBUG', 'False') if os.environ.get('VERCEL') else os.environ.get('DEBUG', 'True')
 DEBUG = debug_setting.lower() in ('true', '1', 'yes')
@@ -49,6 +59,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'rest_framework',
     
     # Zenalyze Custom Apps
     'apps.accounts.apps.AccountsConfig',
@@ -57,6 +68,7 @@ INSTALLED_APPS = [
     'apps.community.apps.CommunityConfig',
     'apps.quotes.apps.QuotesConfig',
     'apps.therapists.apps.TherapistsConfig',
+    'apps.professional_portal.apps.ProfessionalPortalConfig',
     'apps.administration.apps.AdministrationConfig',
     'apps.notifications.apps.NotificationsConfig',
 ]

@@ -24,6 +24,8 @@ class Notification(models.Model):
     is_read = models.BooleanField(default=False)
     is_global = models.BooleanField(default=False)
     priority = models.CharField(max_length=20, default='normal')
+    send_push = models.BooleanField(default=False)
+    push_enqueued_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='created_notifications')
     created_at = models.DateTimeField(auto_now_add=True)
     read_at = models.DateTimeField(null=True, blank=True)

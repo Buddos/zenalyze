@@ -1,0 +1,77 @@
+{% extends 'pro/base.html' %}
+{% block title %}Availability &amp; Schedule{% endblock %}
+{% block page_title %}Availability &amp; Schedule{% endblock %}
+{% block extra_css %}
+<style>
+  .availability-card{background:var(--card-bg,#fff);color:var(--text-primary,var(--ink));border:1px solid var(--line);border-radius:16px;padding:22px}
+  .availability-table th{font-size:.78rem;color:var(--muted);font-weight:700}
+  .availability-table td{vertical-align:middle}
+  .availability-table input[type=time]{min-width:120px}
+  .availability-help{font-size:.82rem;color:var(--muted)}
+  @media(max-width:760px){.availability-card{padding:16px}}
+</style>
+{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h3 class="fw-bold mb-1">Availability &amp; Schedule</h3>
+  <p class="text-secondary mb-0">Set your regular hours, breaks, and dates when you are unavailable.</p>
+</div>
+{% if availability_errors %}
+  <div class="alert alert-danger" role="alert">
+    <strong>Please review these settings:</strong>
+    <ul class="mb-0 mt-2">{% for error in availability_errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  </div>
+{% endif %}
+<form method="post">
+  {% csrf_token %}
+  <section class="availability-card mb-4">
+    <h5 class="fw-bold mb-1">Weekly working hours</h5>
+    <p class="availability-help mb-3">Enable each day you accept appointments and set its start and end time.</p>
+    <div class="table-responsive">
+      <table class="table availability-table align-middle mb-0">
+        <thead><tr><th>Day</th><th>Available</th><th>Starts</th><th>Ends</th></tr></thead>
+        <tbody>
+          {% for day in form_values.days %}
+            <tr>
+              <th scope="row">{{ day.name }}</th>
+              <td><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="{{ day.key }}_enabled" aria-label="Enable {{ day.name }}" {% if day.enabled %}checked{% endif %}></div></td>
+              <td><input class="form-control" type="time" name="{{ day.key }}_start" value="{{ day.start }}" {% if day.enabled %}required{% endif %}></td>
+              <td><input class="form-control" type="time" name="{{ day.key }}_end" value="{{ day.end }}" {% if day.enabled %}required{% endif %}></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <div class="row g-4 mb-4">
+    <div class="col-lg-6">
+      <section class="availability-card h-100">
+        <h5 class="fw-bold mb-1">Breaks and blocked dates</h5>
+        <label class="form-label mt-3" for="breaks">Regular daily breaks</label>
+        <textarea class="form-control" id="breaks" name="breaks" rows="3" placeholder="12:00-13:00">{{ form_values.breaks }}</textarea>
+        <div class="availability-help mt-1">One 24-hour time range per line, for example 12:00-13:00.</div>
+        <label class="form-label mt-3" for="blockedDates">Unavailable dates</label>
+        <textarea class="form-control" id="blockedDates" name="blocked_dates" rows="4" placeholder="2026-12-25">{{ form_values.blocked_dates }}</textarea>
+        <div class="availability-help mt-1">Enter one date per line using YYYY-MM-DD format.</div>
+      </section>
+    </div>
+    <div class="col-lg-6">
+      <section class="availability-card h-100">
+        <h5 class="fw-bold mb-1">Appointment settings</h5>
+        <p class="availability-help mb-3">Control session lengths and how far ahead clients can book.</p>
+        <div class="row g-3">
+          <div class="col-md-6"><label class="form-label" for="sessionDuration">Session duration (minutes)</label><input class="form-control" id="sessionDuration" type="number" name="session_duration_minutes" min="15" max="180" step="5" value="{{ form_values.duration }}" required></div>
+          <div class="col-md-6"><label class="form-label" for="dailyLimit">Daily session limit</label><input class="form-control" id="dailyLimit" type="number" name="daily_limit" min="1" max="24" value="{{ form_values.daily_limit }}" required></div>
+          <div class="col-12"><label class="form-label" for="advanceWindow">Booking window (days ahead)</label><input class="form-control" id="advanceWindow" type="number" name="advance_window_days" min="1" max="365" value="{{ form_values.advance_window }}" required></div>
+          <div class="col-12">
+            <div class="form-check"><input class="form-check-input" type="checkbox" id="allowsVirtual" name="allows_virtual" {% if form_values.allows_virtual %}checked{% endif %}><label class="form-check-label" for="allowsVirtual">Offer virtual appointments</label></div>
+            <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="allowsPhysical" name="allows_physical" {% if form_values.allows_physical %}checked{% endif %}><label class="form-check-label" for="allowsPhysical">Offer in-person appointments</label></div>
+          </div>
+          <div class="col-12"><label class="form-label" for="locations">In-person locations</label><textarea class="form-control" id="locations" name="physical_locations" rows="3" placeholder="One location per line">{{ form_values.physical_locations }}</textarea></div>
+        </div>
+      </section>
+    </div>
+  </div>
+  <div class="d-flex justify-content-end"><button class="btn btn-primary rounded-pill px-4" type="submit">Save availability</button></div>
+</form>
+{% endblock %}

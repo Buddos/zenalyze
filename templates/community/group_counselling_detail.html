@@ -1,0 +1,110 @@
+{% extends "base_dashboard.html" %}
+{% block title %}{{ session.title }} - Group Counselling{% endblock %}
+{% block topbar_title %}Group Counselling{% endblock %}
+{% block topbar_subtitle %}Session details and registration{% endblock %}
+{% block content %}
+<a href="{% url 'community:group_counselling' %}" class="btn btn-link px-0 mb-2"><i class="bi bi-arrow-left me-1"></i>All sessions</a>
+<div class="card border rounded-4 p-4 p-lg-5">
+    <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
+        <span class="badge bg-primary bg-opacity-10 text-primary">{{ session.get_category_display }}</span>
+        <span class="badge bg-light text-dark">{{ session.get_status_display }}</span>
+    </div>
+    <h2 class="fw-bold">{{ session.title }}</h2>
+    <p class="text-secondary">{{ session.description }}</p>
+    <div class="row g-3 my-2">
+        <div class="col-md-6"><strong>Facilitator</strong><div>{{ session.facilitator.name }} · Verified professional</div><small class="text-secondary">{{ session.facilitator.specialization }}</small></div>
+        <div class="col-md-6"><strong>When</strong><div>{{ session.starts_at|date:"l, M d, Y · g:i A" }} ({{ session.duration_minutes }} minutes)</div></div>
+        <div class="col-md-6"><strong>Format</strong><div>{{ session.get_session_format_display }}{% if session.venue %} · {{ session.venue }}{% endif %}</div></div>
+        <div class="col-md-6"><strong>Places</strong><div>{{ session.registered_count }} of {{ session.capacity }} registered</div></div>
+        <div class="col-md-6"><strong>Registration closes</strong><div>{{ session.registration_closes_at|date:"l, M d, Y · g:i A" }}</div></div>
+    </div>
+    {% if session.session_format == 'virtual' %}
+        {% if live_room_url %}
+        <div class="alert alert-success rounded-3 mt-3">
+            <strong>Private live session room</strong><br>
+            <a class="btn btn-success btn-sm mt-2" href="{{ live_room_url }}">Open group session</a>
+            <div class="small mt-1">Available to the facilitator and registered participants from 15 minutes before the session.</div>
+            {% if meeting_url %}<div class="small mt-2">External backup: <a href="{{ meeting_url }}" target="_blank" rel="noopener noreferrer">open meeting link</a></div>{% endif %}
+        </div>
+        {% elif livekit_configured and live_room_state == 'upcoming' and registration and registration.status == 'registered' %}
+        <div class="alert alert-secondary rounded-3 mt-3">Your private live room will be available 15 minutes before the session starts.</div>
+        {% elif livekit_configured and live_room_state == 'ended' %}
+        <div class="alert alert-secondary rounded-3 mt-3">This group's live room is closed.</div>
+        {% elif meeting_url %}
+        <div class="alert alert-success rounded-3 mt-3">
+            <strong>External meeting link</strong><br>
+            <a href="{{ meeting_url }}" target="_blank" rel="noopener noreferrer">Join virtual group session</a>
+            <div class="small mt-1">This private link is visible only to registered participants and the facilitator.</div>
+        </div>
+        {% elif not can_manage and registration.status != 'registered' %}
+        <div class="alert alert-secondary rounded-3 mt-3">Room access is limited to registered participants.</div>
+        {% endif %}
+    {% endif %}
+    {% if resources %}
+    <div class="mt-3"><h5 class="fw-bold">Session resources</h5><ul>{% for resource in resources %}<li><a href="{{ resource }}" target="_blank" rel="noopener noreferrer">{{ resource }}</a></li>{% endfor %}</ul></div>
+    {% endif %}
+    <div class="alert alert-warning rounded-3 mt-3 small">Attendance is voluntary. Please respect others' privacy.</div>
+
+    {% if registration and registration.status == 'registered' %}
+    <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
+        <span class="badge bg-success">You are registered</span>
+        {% if can_cancel_registration %}
+        <form method="post" action="{% url 'community:group_counselling_cancel' session.id %}">{% csrf_token %}<button class="btn btn-outline-danger btn-sm">Cancel registration</button></form>
+        {% endif %}
+    </div>
+    {% elif session.status == 'scheduled' and can_register %}
+    <form method="post" action="{% url 'community:group_counselling_register' session.id %}" class="mt-3" data-registration-deadline="{{ session.registration_closes_at|date:'c' }}">
+        {% csrf_token %}
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label fw-semibold" for="attendeeName">Name for attendance</label>
+                <input class="form-control" id="attendeeName" name="attendee_name" maxlength="150" value="{{ request.user.display_title|default:request.user.username }}" required>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label fw-semibold" for="attendeeEmail">Email</label>
+                <input class="form-control" id="attendeeEmail" name="attendee_email" type="email" maxlength="254" value="{{ request.user.email }}" required>
+            </div>
+            <div class="col-12">
+                <div class="form-check">
+                    <input class="form-check-input" id="anonymousToParticipants" name="anonymous_to_participants" type="checkbox" value="1">
+                    <label class="form-check-label" for="anonymousToParticipants">Appear anonymously to other participants</label>
+                </div>
+                <div class="form-text">The facilitator can see your name and email for attendance. Other participants see an anonymous label when this is selected.</div>
+            </div>
+            <div class="col-12"><button class="btn btn-primary" type="submit">Register for free</button></div>
+        </div>
+    </form>
+    {% elif session.status == 'scheduled' and not registration_open %}
+    <div class="alert alert-secondary mt-3 mb-0">Registration is closed for this group.</div>
+    {% elif session.is_full %}
+    <div class="alert alert-secondary mt-3 mb-0">This group is full.</div>
+    {% endif %}
+
+    {% if registration and registration.status == 'attended' and session.status == 'completed' %}
+    <form method="post" action="{% url 'community:group_counselling_feedback' session.id %}" class="mt-4">
+        {% csrf_token %}
+        <label class="form-label fw-semibold" for="privateFeedback">Private feedback to the facilitator</label>
+        <textarea class="form-control mb-2" id="privateFeedback" name="feedback" rows="4" maxlength="4000" placeholder="Share optional feedback">{{ registration.private_feedback }}</textarea>
+        <button class="btn btn-outline-primary btn-sm">Save private feedback</button>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+(() => {
+    const form = document.querySelector('[data-registration-deadline]');
+    if (!form) return;
+    const button = form.querySelector('button[type="submit"]');
+    const deadline = new Date(form.dataset.registrationDeadline).getTime();
+    const update = () => {
+        if (Date.now() >= deadline) {
+            button.disabled = true;
+            button.textContent = 'Registration closed';
+        }
+    };
+    update();
+    window.setInterval(update, 10000);
+})();
+</script>
+{% endblock %}

@@ -1,21 +1,72 @@
+import base64
 import json
 import tempfile
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django.core.files.uploadedfile import SimpleUploadedFile
 from datetime import timedelta
 
 from apps.administration.models import ContentModeration
+from apps.notifications.models import Notification
 from apps.wellness.models import Exercise, UserExerciseSession
 
-from .models import AnonymousChatSession, AnonymousMessage, ChatBlacklist, CommunityMessage, CommunityPost, MediaAsset, PostMedia
+from .models import (
+    AnonymousChatReport,
+    AnonymousChatSession,
+    AnonymousMessage,
+    ChatBlacklist,
+    CommunityBlock,
+    CommunityMessage,
+    CommunityPost,
+    GroupCounsellingRegistration,
+    GroupCounsellingSession,
+    MediaAsset,
+    PostBookmark,
+    PostMedia,
+)
 from .moderation import analyze_chat_message
 
 
 User = get_user_model()
+
+
+class ZenaAssistantNavigationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='zena-assistant-user',
+            email='zena-assistant@example.test',
+            password='safe-test-pass-123',
+        )
+
+    def test_ai_assistant_page_is_in_sidebar_and_embeds_the_requested_app(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('community:ai_chat'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Zena AI Assistant')
+        self.assertContains(response, 'href="/ai-chat/" class="nav-link active"')
+        self.assertContains(response, 'src="https://zen-ai-34.lovable.app"')
+        self.assertContains(response, 'title="Zena AI Assistant"')
+        self.assertNotContains(response, 'Open in new tab')
+
+    def test_ai_assistant_page_requires_authentication(self):
+        response = self.client.get(reverse('community:ai_chat'))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/auth/login/', response.url)
+
+    def test_group_counselling_page_uses_brief_privacy_copy(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('community:group_counselling'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Please respect what others share.')
+        self.assertNotContains(response, 'cannot guarantee that other participants')
 
 
 class MediaPostTests(TestCase):
@@ -155,7 +206,7 @@ class AnonymousPeerSyncTests(TestCase):
         self.session = AnonymousChatSession.objects.create(
             session_code='SYNC42',
             participant1=self.user,
-            topic='Anxiety & Panic',
+            topic='Anxiety and constant worrying',
         )
         self.client.force_login(self.user)
 
@@ -182,9 +233,9 @@ class AnonymousPeerSyncTests(TestCase):
         peer_client.force_login(self.peer)
 
         # Peer 1 searches for match on Anxiety & Panic
-        self.client.post(reverse('community:match_anon_chat'), {'topic': 'Anxiety & Panic'})
+        self.client.post(reverse('community:match_anon_chat'), {'topic': 'Anxiety and constant worrying'})
         # Peer 2 searches on same topic -> matched into active session
-        peer_client.post(reverse('community:match_anon_chat'), {'topic': 'Anxiety & Panic'})
+        peer_client.post(reverse('community:match_anon_chat'), {'topic': 'Anxiety and constant worrying'})
 
         active_session = AnonymousChatSession.objects.get(status='active')
         self.assertEqual(active_session.participant1, self.user)
@@ -194,19 +245,40 @@ class AnonymousPeerSyncTests(TestCase):
         poll_resp = self.client.get(reverse('community:poll_anon_messages', args=[active_session.session_code]))
         self.assertEqual(poll_resp.status_code, 200)
         self.assertEqual(poll_resp.json()['session_status'], 'active')
+        self.assertNotIn('topic', poll_resp.json())
 
-        # Both peers can send and read messages anonymously
+        # Both peers exchange only public keys and opaque encrypted envelopes.
+        key_url = reverse('community:anon_chat_keys', args=[active_session.session_code])
+        first_public_key = base64.b64encode(b'\x04' + b'a' * 64).decode('ascii')
+        second_public_key = base64.b64encode(b'\x04' + b'b' * 64).decode('ascii')
+        self.assertEqual(self.client.post(
+            key_url,
+            data=json.dumps({'public_key': first_public_key}),
+            content_type='application/json',
+        ).status_code, 200)
+        self.assertEqual(peer_client.post(
+            key_url,
+            data=json.dumps({'public_key': second_public_key}),
+            content_type='application/json',
+        ).status_code, 200)
+        ciphertext = json.dumps({
+            'version': 1,
+            'iv': base64.b64encode(b'i' * 12).decode('ascii'),
+            'ciphertext': base64.b64encode(b'c' * 24).decode('ascii'),
+        })
         send_resp = self.client.post(
             reverse('community:send_anon_message', args=[active_session.session_code]),
-            data=json.dumps({'message': 'Hi, glad we matched.'}),
+            data=json.dumps({'ciphertext': ciphertext}),
             content_type='application/json',
         )
         self.assertEqual(send_resp.status_code, 200)
+        self.assertNotIn('text', send_resp.json()['message'])
 
         peer_poll = peer_client.get(reverse('community:poll_anon_messages', args=[active_session.session_code]))
         self.assertEqual(peer_poll.status_code, 200)
         self.assertEqual(len(peer_poll.json()['messages']), 1)
-        self.assertEqual(peer_poll.json()['messages'][0]['text'], 'Hi, glad we matched.')
+        self.assertEqual(peer_poll.json()['messages'][0]['ciphertext'], ciphertext)
+        self.assertNotIn('text', peer_poll.json()['messages'][0])
         self.assertFalse(peer_poll.json()['messages'][0]['is_mine'])
 
         # Leaving wipes all messages and ends session
@@ -218,6 +290,771 @@ class AnonymousPeerSyncTests(TestCase):
         after_end_poll = peer_client.get(reverse('community:poll_anon_messages', args=[active_session.session_code]))
         self.assertEqual(after_end_poll.json()['session_status'], 'ended')
         self.assertEqual(after_end_poll.json()['messages'], [])
+
+    def test_matching_uses_any_shared_topic_and_avoids_previous_peers(self):
+        self.session.delete()
+        peer_client = self.client_class()
+        peer_client.force_login(self.peer)
+
+        self.client.post(reverse('community:match_anon_chat'), {
+            'topics': ['Academic pressure', 'Financial struggles'],
+            'topic': 'Academic pressure',
+            'support_preference': 'listen',
+        })
+        peer_client.post(reverse('community:match_anon_chat'), {
+            'topics': ['Career uncertainty', 'Financial struggles'],
+            'topic': 'Career uncertainty',
+            'support_preference': 'open',
+        })
+
+        session = AnonymousChatSession.objects.get(status='active')
+        self.assertEqual(session.participant1, self.user)
+        self.assertEqual(session.participant2, self.peer)
+        self.assertEqual(session.participant1_topics, ['Academic pressure', 'Financial struggles'])
+        self.assertEqual(session.participant2_topics, ['Career uncertainty', 'Financial struggles'])
+
+        self.client.post(reverse('community:end_anon_chat', args=[session.session_code]))
+        self.client.post(reverse('community:match_anon_chat'), {
+            'topics': ['Academic pressure', 'Financial struggles'],
+            'topic': 'Academic pressure',
+        })
+        peer_client.post(reverse('community:match_anon_chat'), {
+            'topics': ['Career uncertainty', 'Financial struggles'],
+            'topic': 'Career uncertainty',
+        })
+
+        self.assertFalse(AnonymousChatSession.objects.filter(status='active').exists())
+        self.assertEqual(
+            AnonymousChatSession.objects.filter(status='waiting', participant2__isnull=True).count(),
+            2,
+        )
+
+    def test_matching_prioritizes_compatible_support_preferences(self):
+        self.session.delete()
+        compatible_peer = User.objects.create_user(
+            username='anonymous-peer-compatible',
+            email='anonymous-peer-compatible@example.test',
+            password='safe-test-pass-123',
+        )
+        AnonymousChatSession.objects.create(
+            session_code='INCOMP',
+            participant1=self.peer,
+            participant1_topics=['Career uncertainty', 'Financial struggles'],
+            participant1_support_preference='practical_encouragement',
+            status='waiting',
+        )
+        AnonymousChatSession.objects.create(
+            session_code='COMPAT',
+            participant1=compatible_peer,
+            participant1_topics=['Family challenges', 'Financial struggles'],
+            participant1_support_preference='open',
+            status='waiting',
+        )
+        self.client.post(reverse('community:match_anon_chat'), {
+            'topics': ['Academic pressure', 'Financial struggles'],
+            'topic': 'Academic pressure',
+            'support_preference': 'listen',
+        })
+
+        session = AnonymousChatSession.objects.get(status='active')
+        self.assertEqual(session.participant2, self.user)
+        self.assertEqual(session.participant1, compatible_peer)
+
+    def test_only_ciphertext_is_stored_and_blocking_ends_and_wipes_chat(self):
+        self.session.participant2 = self.peer
+        self.session.status = 'active'
+        self.session.save(update_fields=['participant2', 'status'])
+        self.client.force_login(self.user)
+        peer_client = self.client_class()
+        peer_client.force_login(self.peer)
+        key_url = reverse('community:anon_chat_keys', args=[self.session.session_code])
+        for client, public_key in (
+            (self.client, base64.b64encode(b'\x04' + b'a' * 64).decode('ascii')),
+            (peer_client, base64.b64encode(b'\x04' + b'b' * 64).decode('ascii')),
+        ):
+            response = client.post(
+                key_url,
+                data=json.dumps({'public_key': public_key}),
+                content_type='application/json',
+            )
+            self.assertEqual(response.status_code, 200)
+
+        plaintext = 'A private peer message'
+        plain_send = self.client.post(
+            reverse('community:send_anon_message', args=[self.session.session_code]),
+            data=json.dumps({'message': plaintext}),
+            content_type='application/json',
+        )
+        self.assertEqual(plain_send.status_code, 400)
+        ciphertext = json.dumps({
+            'version': 1,
+            'iv': base64.b64encode(b'i' * 12).decode('ascii'),
+            'ciphertext': base64.b64encode(b'c' * 24).decode('ascii'),
+        })
+        send = self.client.post(
+            reverse('community:send_anon_message', args=[self.session.session_code]),
+            data=json.dumps({'ciphertext': ciphertext}),
+            content_type='application/json',
+        )
+        self.assertEqual(send.status_code, 200)
+        message = AnonymousMessage.objects.get(session=self.session)
+        self.assertEqual(message.message_ciphertext, ciphertext)
+        self.assertNotIn(plaintext, message.message_ciphertext)
+        self.assertNotIn(plaintext, send.content.decode())
+
+        blocked = self.client.post(reverse('community:block_anon_peer', args=[self.session.session_code]))
+        self.assertRedirects(blocked, reverse('community:anonymous_chat'))
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, 'ended')
+        self.assertEqual(self.session.participant1_public_key, '')
+        self.assertEqual(self.session.participant1_topics, [])
+        self.assertFalse(AnonymousMessage.objects.filter(session=self.session).exists())
+        self.assertTrue(CommunityBlock.objects.filter(blocker=self.user, blocked_user=self.peer).exists())
+
+    def test_anonymous_chat_report_records_moderation_and_wipes_messages(self):
+        self.session.participant2 = self.peer
+        self.session.status = 'active'
+        self.session.save(update_fields=['participant2', 'status'])
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse('community:report_anon_peer', args=[self.session.session_code]),
+            {'reason': 'harassment', 'details': 'Repeated unwanted messages'},
+        )
+        self.assertRedirects(response, reverse('community:anonymous_chat'))
+        self.assertTrue(
+            AnonymousChatReport.objects.filter(
+                reporter=self.user,
+                reported_user=self.peer,
+                reason='harassment',
+            ).exists()
+        )
+        self.assertTrue(
+            ContentModeration.objects.filter(
+                content_type='anonymous_chat',
+                content_id=self.session.id,
+            ).exists()
+        )
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, 'ended')
+
+    def test_inactive_anonymous_chat_expires_and_wipes_encrypted_messages(self):
+        self.session.participant2 = self.peer
+        self.session.status = 'active'
+        self.session.last_activity_at = timezone.now() - timedelta(minutes=31)
+        self.session.save(update_fields=['participant2', 'status', 'last_activity_at'])
+        AnonymousMessage.objects.create(
+            session=self.session,
+            user=self.user,
+            message_ciphertext=json.dumps({
+                'version': 1,
+                'iv': base64.b64encode(b'i' * 12).decode('ascii'),
+                'ciphertext': base64.b64encode(b'c' * 24).decode('ascii'),
+            }),
+        )
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('community:poll_anon_messages', args=[self.session.session_code]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['session_status'], 'ended')
+        self.assertFalse(AnonymousMessage.objects.filter(session=self.session).exists())
+
+    def test_anonymous_message_and_typing_apis_reject_malformed_json(self):
+        self.session.participant2 = self.peer
+        self.session.status = 'active'
+        self.session.save(update_fields=['participant2', 'status'])
+        self.client.force_login(self.user)
+
+        invalid_message = self.client.post(
+            reverse('community:send_anon_message', args=[self.session.session_code]),
+            data='not-json',
+            content_type='application/json',
+        )
+        self.assertEqual(invalid_message.status_code, 400)
+        self.assertEqual(invalid_message.json()['message'], 'Invalid JSON payload.')
+
+        non_object_message = self.client.post(
+            reverse('community:send_anon_message', args=[self.session.session_code]),
+            data=json.dumps(['message']),
+            content_type='application/json',
+        )
+        self.assertEqual(non_object_message.status_code, 400)
+        self.assertEqual(non_object_message.json()['message'], 'Expected a JSON object.')
+
+        invalid_typing = self.client.post(
+            reverse('community:typing_anon_chat', args=[self.session.session_code]),
+            data='not-json',
+            content_type='application/json',
+        )
+        self.assertEqual(invalid_typing.status_code, 400)
+        self.assertEqual(invalid_typing.json()['message'], 'Invalid JSON payload.')
+
+
+class PeerSupportSafetyTests(TestCase):
+    def setUp(self):
+        self.member = User.objects.create_user(
+            username='support_member',
+            email='support-member@example.test',
+            password='safe-test-pass-123',
+        )
+        self.peer = User.objects.create_user(
+            username='support_peer',
+            email='support-peer@example.test',
+            password='safe-test-pass-123',
+        )
+        self.client.force_login(self.member)
+
+    def test_search_bookmark_and_block_controls_apply_to_peer_support(self):
+        visible_post = CommunityPost.objects.create(
+            user=self.peer,
+            title='Stress at school',
+            content='How do you manage academic pressure?',
+            category='Academic and University Life',
+        )
+        unrelated_post = CommunityPost.objects.create(
+            user=self.member,
+            title='A small win',
+            content='I tried breathing today.',
+            category='Personal Growth',
+        )
+        saved = self.client.post(reverse('community:bookmark_post', args=[unrelated_post.id]))
+        self.assertEqual(saved.json(), {'status': 'ok', 'saved': True})
+        self.assertTrue(PostBookmark.objects.filter(post=unrelated_post, user=self.member).exists())
+
+        search = self.client.get(reverse('community:community'), {'q': 'academic'})
+        self.assertContains(search, 'Stress at school')
+        self.assertNotContains(search, 'A small win')
+
+        reported_post = CommunityPost.objects.create(
+            user=self.peer,
+            title='Reported discussion',
+            content='This post must not be featured as trending.',
+            is_reported=True,
+        )
+        trending = self.client.get(reverse('community:community'), {'feed': 'trending'})
+        self.assertFalse(trending.context['posts'].filter(id=reported_post.id).exists())
+
+        self.client.post(reverse('community:block_user', args=[self.peer.id]))
+        self.assertFalse(
+            self.client.get(reverse('community:community')).context['posts'].filter(id=visible_post.id).exists()
+        )
+        self.assertContains(self.client.get(reverse('community:community_safety')), 'support_peer')
+
+    def test_support_matching_explains_options_and_crisis_route(self):
+        response = self.client.get(reverse('community:support_matching'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, reverse('community:community'))
+        self.assertContains(response, reverse('community:anonymous_chat'))
+        self.assertContains(response, reverse('community:group_counselling'))
+        self.assertContains(response, reverse('therapists:index'))
+        self.assertContains(response, reverse('wellness:crisis_help'))
+        self.assertContains(response, 'Peer matches are not counsellors')
+        safety = self.client.get(reverse('community:community_safety'))
+        self.assertContains(safety, 'Community guidelines')
+        self.assertContains(safety, reverse('wellness:crisis_help'))
+
+
+class GroupCounsellingTests(TestCase):
+    def setUp(self):
+        self.member = User.objects.create_user(
+            username='group_member',
+            email='group-member@example.test',
+            password='safe-test-pass-123',
+        )
+        self.facilitator_user = User.objects.create_user(
+            username='group_facilitator',
+            email='group-facilitator@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+        )
+        from apps.therapists.models import Therapist
+
+        self.facilitator = Therapist.objects.create(
+            user=self.facilitator_user,
+            name='Verified Group Facilitator',
+            is_active=True,
+            is_verified=True,
+        )
+        self.session = GroupCounsellingSession.objects.create(
+            title='Managing Stress Together',
+            description='A facilitated group for stress management.',
+            category='stress_management',
+            facilitator=self.facilitator,
+            starts_at=timezone.now() + timedelta(days=2),
+            capacity=1,
+            session_format='virtual',
+            virtual_meeting_url='https://meet.example.test/private-room',
+        )
+
+    def test_professional_groups_page_uses_prefetched_registration_counts(self):
+        self.client.force_login(self.facilitator_user)
+        additional_sessions = []
+        for index in range(3):
+            additional_sessions.append(
+                GroupCounsellingSession.objects.create(
+                    title=f'Additional Group {index}',
+                    description='A facilitated group.',
+                    category='stress_management',
+                    facilitator=self.facilitator,
+                    starts_at=timezone.now() + timedelta(days=index + 3),
+                    session_format='virtual',
+                )
+            )
+        GroupCounsellingRegistration.objects.create(
+            session=self.session,
+            participant=self.member,
+        )
+        GroupCounsellingRegistration.objects.create(
+            session=additional_sessions[0],
+            participant=self.member,
+            status='cancelled',
+        )
+
+        with CaptureQueriesContext(connection) as captured:
+            response = self.client.get(reverse('professional_portal:groups'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '1 / 1')
+        self.assertContains(response, '0 / 12')
+        registration_count_queries = [
+            query['sql']
+            for query in captured
+            if 'count(' in query['sql'].lower()
+            and 'groupcounsellingregistration' in query['sql'].lower()
+        ]
+        self.assertEqual(registration_count_queries, [])
+
+    def test_registration_enforces_capacity_and_notifies_member_and_facilitator(self):
+        self.client.force_login(self.member)
+        detail = self.client.get(reverse('community:group_counselling_detail', args=[self.session.id]))
+        self.assertNotContains(detail, 'meet.example.test')
+        self.assertContains(detail, 'Room access is limited to registered participants.')
+        self.assertNotContains(detail, 'The facilitator has not provided a virtual meeting link yet.')
+        response = self.client.post(reverse('community:group_counselling_register', args=[self.session.id]), {
+            'attendee_name': 'Chosen Session Name',
+            'attendee_email': 'chosen@example.test',
+            'anonymous_to_participants': '1',
+        })
+        self.assertRedirects(response, reverse('community:group_counselling_detail', args=[self.session.id]))
+        registration = GroupCounsellingRegistration.objects.get(session=self.session, participant=self.member)
+        self.assertEqual(registration.status, 'registered')
+        self.assertEqual(registration.attendee_name, 'Chosen Session Name')
+        self.assertEqual(registration.attendee_email, 'chosen@example.test')
+        self.assertTrue(registration.anonymous_to_participants)
+        self.assertTrue(Notification.objects.filter(user=self.member, title__icontains='Registration confirmed').exists())
+        facilitator_notification = Notification.objects.get(
+            user=self.facilitator_user,
+            title__icontains='New group participant',
+        )
+        self.assertIn('Chosen Session Name', facilitator_notification.message)
+        self.assertNotIn('chosen@example.test', facilitator_notification.message)
+        self.client.force_login(self.facilitator_user)
+        self.assertContains(
+            self.client.get(reverse('professional_portal:groups')),
+            'Chosen Session Name',
+        )
+        self.assertContains(
+            self.client.get(reverse('professional_portal:groups')),
+            'chosen@example.test',
+        )
+        self.assertContains(
+            self.client.get(reverse('professional_portal:groups')),
+            'Anonymous to other participants',
+        )
+        self.client.force_login(self.member)
+        self.assertContains(
+            self.client.get(reverse('community:group_counselling_detail', args=[self.session.id])),
+            'meet.example.test/private-room',
+        )
+
+        another_member = User.objects.create_user(
+            username='second_group_member',
+            email='second-group-member@example.test',
+            password='safe-test-pass-123',
+        )
+        other_client = self.client_class()
+        other_client.force_login(another_member)
+        other_client.post(reverse('community:group_counselling_register', args=[self.session.id]))
+        self.assertFalse(
+            GroupCounsellingRegistration.objects.filter(session=self.session, participant=another_member).exists()
+        )
+        self.session.status = 'cancelled'
+        self.session.save(update_fields=['status'])
+        self.assertNotContains(
+            self.client.get(reverse('community:group_counselling_detail', args=[self.session.id])),
+            'meet.example.test/private-room',
+        )
+
+    def test_registration_deadline_closes_signups_and_hides_sessions_after_thirty_minutes(self):
+        now = timezone.now()
+        self.session.registration_deadline = now - timedelta(minutes=15)
+        self.session.save(update_fields=['registration_deadline'])
+        self.client.force_login(self.member)
+
+        listing = self.client.get(reverse('community:group_counselling'))
+        self.assertContains(listing, self.session.title)
+        self.assertContains(listing, 'Registration closed')
+        self.assertContains(listing, 'Starts in')
+        detail = self.client.get(reverse('community:group_counselling_detail', args=[self.session.id]))
+        self.assertContains(detail, 'Registration is closed for this group.')
+        self.client.post(reverse('community:group_counselling_register', args=[self.session.id]))
+        self.assertFalse(
+            GroupCounsellingRegistration.objects.filter(session=self.session, participant=self.member).exists()
+        )
+
+        self.session.registration_deadline = now - timedelta(minutes=31)
+        self.session.save(update_fields=['registration_deadline'])
+        hidden_listing = self.client.get(reverse('community:group_counselling'))
+        self.assertNotContains(hidden_listing, self.session.title)
+
+    def test_verified_facilitator_can_publish_group_and_record_attendance(self):
+        self.client.force_login(self.facilitator_user)
+        create = self.client.post(reverse('professional_portal:groups'), {
+            'action': 'create',
+            'title': 'Anxiety Support Group',
+            'description': 'A guided group.',
+            'category': 'anxiety_support',
+            'starts_at': (timezone.now() + timedelta(days=3)).strftime('%Y-%m-%dT%H:%M'),
+            'duration_minutes': '60',
+            'capacity': '8',
+            'session_format': 'virtual',
+            'registration_deadline': (timezone.now() + timedelta(days=2)).strftime('%Y-%m-%dT%H:%M'),
+        })
+        self.assertRedirects(create, reverse('professional_portal:groups'))
+        published_session = GroupCounsellingSession.objects.get(title='Anxiety Support Group')
+        self.assertIsNotNone(published_session.registration_deadline)
+        published_room_url = reverse('community:group_counselling_room', args=[published_session.id])
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.member,
+                title__icontains='New group session',
+                link=published_room_url,
+            ).exists()
+        )
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.facilitator_user,
+                title__icontains='Your group session is published',
+                link=reverse('community:group_counselling_room', args=[published_session.id]),
+            ).exists()
+        )
+
+        self.client.force_login(self.member)
+        unregistered_room_response = self.client.get(published_room_url)
+        self.assertRedirects(
+            unregistered_room_response,
+            reverse('community:group_counselling_detail', args=[published_session.id]),
+        )
+        self.client.post(reverse('community:group_counselling_register', args=[published_session.id]))
+        registered_room_response = self.client.get(published_room_url)
+        self.assertEqual(registered_room_response.status_code, 200)
+        self.assertEqual(registered_room_response.context['role'], 'participant')
+
+        self.client.post(reverse('community:group_counselling_register', args=[self.session.id]))
+        registration = GroupCounsellingRegistration.objects.get(session=self.session, participant=self.member)
+        self.session.starts_at = timezone.now() - timedelta(minutes=1)
+        self.session.save(update_fields=['starts_at'])
+
+        self.client.force_login(self.facilitator_user)
+        self.client.post(reverse('professional_portal:groups'), {
+            'action': 'complete_session',
+            'session_id': self.session.id,
+        })
+        self.client.post(reverse('professional_portal:groups'), {
+            'action': 'attendance',
+            'session_id': self.session.id,
+            'registration_id': registration.id,
+            'status': 'attended',
+        })
+        registration.refresh_from_db()
+        self.assertEqual(registration.status, 'attended')
+
+        self.client.force_login(self.member)
+        self.client.post(reverse('community:group_counselling_feedback', args=[self.session.id]), {
+            'feedback': 'The group was supportive.',
+        })
+        registration.refresh_from_db()
+        self.assertEqual(registration.private_feedback, 'The group was supportive.')
+
+    def test_group_live_room_is_limited_to_facilitator_and_registered_members(self):
+        registration = GroupCounsellingRegistration.objects.create(
+            session=self.session,
+            participant=self.member,
+        )
+        self.client.force_login(self.member)
+        room_url = reverse('community:group_counselling_room', args=[self.session.id])
+        response = self.client.get(room_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Room opens soon')
+
+        outsider = User.objects.create_user(
+            username='group-room-outsider',
+            email='group-room-outsider@example.test',
+            password='safe-test-pass-123',
+        )
+        outsider_client = self.client_class()
+        outsider_client.force_login(outsider)
+        self.assertRedirects(
+            outsider_client.get(room_url),
+            reverse('community:group_counselling_detail', args=[self.session.id]),
+        )
+
+        self.client.force_login(self.facilitator_user)
+        facilitator_room = self.client.get(room_url)
+        self.assertEqual(facilitator_room.status_code, 200)
+        self.assertContains(facilitator_room, 'Admit all participants')
+        registration.delete()
+
+    @override_settings(
+        LIVEKIT_URL='wss://livekit.example.test',
+        LIVEKIT_API_KEY='test-api-key',
+        LIVEKIT_API_SECRET='test-livekit-api-secret-long-enough-for-hmac-signing',
+    )
+    def test_livekit_token_requires_registration_and_scheduled_time_window(self):
+        self.session.capacity = 2
+        self.session.save(update_fields=['capacity'])
+        registration = GroupCounsellingRegistration.objects.create(
+            session=self.session,
+            participant=self.member,
+            attendee_name='Counselor-visible Name',
+            attendee_email='private@example.test',
+            anonymous_to_participants=True,
+        )
+        second_member = User.objects.create_user(
+            username='second_room_member',
+            email='second-room-member@example.test',
+            password='safe-test-pass-123',
+        )
+        second_registration = GroupCounsellingRegistration.objects.create(
+            session=self.session,
+            participant=second_member,
+        )
+        token_url = reverse('community:group_counselling_room_token', args=[self.session.id])
+        admit_url = reverse('community:group_counselling_room_admit', args=[self.session.id])
+        state_url = reverse('community:group_counselling_room_state', args=[self.session.id])
+        self.client.force_login(self.member)
+        participant_state = self.client.get(state_url)
+        self.assertEqual(participant_state.status_code, 200)
+        self.assertFalse(participant_state.json()['admitted'])
+        self.assertEqual(participant_state.json()['waiting_participants'], [])
+        self.assertNotIn('private@example.test', participant_state.content.decode())
+        unadmitted_response = self.client.post(token_url)
+        self.assertEqual(unadmitted_response.status_code, 403)
+        unauthorized_admission = self.client.post(
+            admit_url,
+            {'registration_id': registration.id},
+        )
+        self.assertEqual(unauthorized_admission.status_code, 403)
+
+        self.client.force_login(self.facilitator_user)
+        facilitator_state = self.client.get(state_url)
+        self.assertEqual(facilitator_state.status_code, 200)
+        self.assertEqual(
+            {
+                participant['registration_id']
+                for participant in facilitator_state.json()['waiting_participants']
+            },
+            {registration.id, second_registration.id},
+        )
+        waiting_registration = next(
+            item
+            for item in facilitator_state.json()['waiting_participants']
+            if item['registration_id'] == registration.id
+        )
+        self.assertEqual(waiting_registration['name'], 'Counselor-visible Name')
+        self.assertNotIn('email', waiting_registration)
+        self.assertNotIn('private@example.test', facilitator_state.content.decode())
+        self.assertTrue(waiting_registration['anonymous_to_participants'])
+        admitted = self.client.post(
+            admit_url,
+            {'admit_all': '1'},
+        )
+        self.assertEqual(admitted.status_code, 200)
+        self.assertEqual(admitted.json()['admitted_count'], 2)
+        registration.refresh_from_db()
+        second_registration.refresh_from_db()
+        self.assertIsNotNone(registration.admitted_at)
+        self.assertIsNotNone(second_registration.admitted_at)
+        self.client.force_login(self.member)
+
+        early_response = self.client.post(token_url)
+        self.assertEqual(early_response.status_code, 403)
+
+        self.session.starts_at = timezone.now() + timedelta(minutes=10)
+        self.session.save(update_fields=['starts_at'])
+        member_room_page = self.client.get(
+            reverse('community:group_counselling_room', args=[self.session.id]),
+        )
+        self.assertEqual(member_room_page.status_code, 200)
+        self.assertNotContains(member_room_page, 'displayNameForm')
+        self.assertContains(member_room_page, 'anonymous display label')
+
+        token_response = self.client.post(token_url)
+        self.assertEqual(token_response.status_code, 200)
+        token_data = token_response.json()
+        self.assertEqual(token_data['role'], 'participant')
+        self.assertEqual(token_data['participant_name'], f'Anonymous participant {registration.id}')
+        self.assertEqual(token_data['server_url'], 'wss://livekit.example.test')
+        self.assertEqual(len(token_data['token'].split('.')), 3)
+        self.assertNotIn('test-api-secret', token_response.content.decode())
+
+        second_client = self.client_class()
+        second_client.force_login(second_member)
+        second_room_page = second_client.get(
+            reverse('community:group_counselling_room', args=[self.session.id]),
+        )
+        self.assertEqual(second_room_page.status_code, 200)
+        self.assertContains(second_room_page, 'displayNameForm')
+        self.assertContains(second_room_page, 'Choose a short name to display in the room')
+        self.assertEqual(second_client.post(token_url).status_code, 400)
+        nickname_response = second_client.post(token_url, {'preferred_name': '  Sam K  '})
+        self.assertEqual(nickname_response.status_code, 200)
+        self.assertEqual(nickname_response.json()['participant_name'], 'Sam K')
+        self.assertNotIn('second-room-member@example.test', nickname_response.content.decode())
+
+        self.client.force_login(self.facilitator_user)
+        facilitator_room_page = self.client.get(
+            reverse('community:group_counselling_room', args=[self.session.id]),
+        )
+        self.assertEqual(facilitator_room_page.status_code, 200)
+        self.assertNotContains(facilitator_room_page, 'displayNameForm')
+        counselor_token_response = self.client.post(
+            token_url,
+            {'preferred_name': 'Pretend Facilitator Name'},
+        )
+        self.assertEqual(counselor_token_response.status_code, 200)
+        self.assertEqual(
+            counselor_token_response.json()['participant_name'],
+            self.facilitator.name,
+        )
+
+        outsider = User.objects.create_user(
+            username='group-token-outsider',
+            email='group-token-outsider@example.test',
+            password='safe-test-pass-123',
+        )
+        outsider_client = self.client_class()
+        outsider_client.force_login(outsider)
+        self.assertEqual(outsider_client.post(token_url).status_code, 403)
+
+    @override_settings(
+        LIVEKIT_URL='wss://livekit.example.test',
+        LIVEKIT_API_KEY='test-api-key',
+        LIVEKIT_API_SECRET='test-livekit-api-secret-long-enough-for-hmac-signing',
+    )
+    def test_registered_member_cannot_cancel_after_virtual_room_opens(self):
+        registration = GroupCounsellingRegistration.objects.create(
+            session=self.session,
+            participant=self.member,
+        )
+        self.session.starts_at = timezone.now() + timedelta(minutes=10)
+        self.session.save(update_fields=['starts_at'])
+        self.client.force_login(self.member)
+
+        response = self.client.post(
+            reverse('community:group_counselling_cancel', args=[self.session.id]),
+        )
+
+        self.assertRedirects(
+            response,
+            reverse('community:group_counselling_detail', args=[self.session.id]),
+        )
+        registration.refresh_from_db()
+        self.assertEqual(registration.status, 'registered')
+
+    @override_settings(LIVEKIT_URL='', LIVEKIT_API_KEY='', LIVEKIT_API_SECRET='')
+    def test_livekit_token_endpoint_reports_missing_server_configuration(self):
+        GroupCounsellingRegistration.objects.create(
+            session=self.session,
+            participant=self.member,
+            admitted_at=timezone.now(),
+        )
+        self.session.starts_at = timezone.now() + timedelta(minutes=10)
+        self.session.save(update_fields=['starts_at'])
+        self.client.force_login(self.member)
+
+        response = self.client.post(
+            reverse('community:group_counselling_room_token', args=[self.session.id]),
+        )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json()['error'],
+            'Live video is not configured for this service yet.',
+        )
+
+    def test_admin_can_create_group_with_verified_facilitator(self):
+        admin = User.objects.create_user(
+            username='group_admin',
+            email='group-admin@example.test',
+            password='safe-test-pass-123',
+            role='admin',
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.client.force_login(admin)
+        response = self.client.post(reverse('professional_portal:groups'), {
+            'action': 'create',
+            'facilitator_id': self.facilitator.id,
+            'title': 'University Wellbeing Group',
+            'description': 'A facilitated student support group.',
+            'category': 'student_wellbeing',
+            'starts_at': (timezone.now() + timedelta(days=4)).strftime('%Y-%m-%dT%H:%M'),
+            'duration_minutes': '60',
+            'capacity': '10',
+            'session_format': 'physical',
+            'venue': 'Campus room 2',
+        })
+        self.assertRedirects(response, reverse('professional_portal:groups'))
+        self.assertTrue(GroupCounsellingSession.objects.filter(title='University Wellbeing Group').exists())
+
+    def test_rescheduling_notifies_registered_members_and_resets_reminder(self):
+        GroupCounsellingRegistration.objects.create(
+            session=self.session,
+            participant=self.member,
+        )
+        self.session.reminder_sent_at = timezone.now()
+        self.session.save(update_fields=['reminder_sent_at'])
+        new_start = timezone.now() + timedelta(days=5)
+
+        self.client.force_login(self.facilitator_user)
+        response = self.client.post(reverse('professional_portal:groups'), {
+            'action': 'reschedule',
+            'session_id': self.session.id,
+            'starts_at': new_start.strftime('%Y-%m-%dT%H:%M'),
+        })
+
+        self.assertRedirects(response, reverse('professional_portal:groups'))
+        self.session.refresh_from_db()
+        self.assertIsNone(self.session.reminder_sent_at)
+        expected_start = timezone.make_aware(
+            new_start.replace(second=0, microsecond=0).replace(tzinfo=None),
+            timezone.get_current_timezone(),
+        )
+        self.assertEqual(self.session.starts_at, expected_start)
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.member,
+                title__icontains='Group session rescheduled',
+            ).exists()
+        )
+
+    def test_member_can_view_completed_group_session_history(self):
+        self.session.status = 'completed'
+        self.session.save(update_fields=['status'])
+        GroupCounsellingRegistration.objects.create(
+            session=self.session,
+            participant=self.member,
+            status='attended',
+        )
+
+        self.client.force_login(self.member)
+        response = self.client.get(
+            reverse('community:group_counselling'),
+            {'view': 'history'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.session.title)
+        self.assertContains(response, 'Attended')
 
 
 class CommunityOnlineUsersTests(TestCase):
@@ -273,6 +1110,26 @@ class CommunityChatModerationTests(TestCase):
         self.assertTrue(analyze_chat_message('k!ll y0urself').is_violation)
         self.assertTrue(analyze_chat_message('you are worthless').is_violation)
         self.assertTrue(analyze_chat_message('f u c k you').is_violation)
+
+    def test_suspended_html_navigation_redirects_to_suspension_page(self):
+        self.client.force_login(self.abusive_user)
+        ChatBlacklist.objects.create(
+            user=self.abusive_user,
+            reason='Test suspension',
+            suspended_until=timezone.now() + timedelta(minutes=30),
+        )
+
+        response = self.client.get(
+            reverse('community:group_counselling'),
+            HTTP_ACCEPT='text/html',
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+
+        self.assertRedirects(
+            response,
+            reverse('accounts:suspended'),
+            target_status_code=403,
+        )
 
     def test_hate_speech_blacklists_and_kicks_user_out_of_community_chat(self):
         self.client.force_login(self.abusive_user)
@@ -415,9 +1272,26 @@ class AnonymousChatTypingIndicatorTests(TestCase):
         self.assertFalse(self_poll.json()['peer_typing'])
 
         # Sending message clears Peer 1's typing indicator immediately
+        key_url = reverse('community:anon_chat_keys', args=[self.session.session_code])
+        first_public_key = base64.b64encode(b'\x04' + b'a' * 64).decode('ascii')
+        second_public_key = base64.b64encode(b'\x04' + b'b' * 64).decode('ascii')
+        self.client.post(
+            key_url,
+            data=json.dumps({'public_key': first_public_key}),
+            content_type='application/json',
+        )
+        peer2_client.post(
+            key_url,
+            data=json.dumps({'public_key': second_public_key}),
+            content_type='application/json',
+        )
         send_res = self.client.post(
             reverse('community:send_anon_message', args=[self.session.session_code]),
-            data=json.dumps({'message': 'Hi, I am here to listen.'}),
+            data=json.dumps({'ciphertext': json.dumps({
+                'version': 1,
+                'iv': base64.b64encode(b'i' * 12).decode('ascii'),
+                'ciphertext': base64.b64encode(b'c' * 24).decode('ascii'),
+            })}),
             content_type='application/json',
         )
         self.assertEqual(send_res.status_code, 200)

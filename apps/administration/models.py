@@ -15,6 +15,7 @@ class ContentModeration(models.Model):
     CONTENT_TYPES = [
         ('post', 'Post'),
         ('comment', 'Comment'),
+        ('anonymous_chat', 'Anonymous Chat'),
         ('mood_entry', 'Mood Entry'),
         ('profile', 'Profile'),
     ]

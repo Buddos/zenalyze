@@ -7,8 +7,13 @@ from .models import (
     CommunityMessage,
     AnonymousChatSession,
     AnonymousMessage,
+    AnonymousChatReport,
     AIChatMessage,
     ChatBlacklist,
+    CommunityBlock,
+    GroupCounsellingRegistration,
+    GroupCounsellingSession,
+    PostBookmark,
 )
 
 
@@ -63,7 +68,7 @@ class AnonymousChatSessionAdmin(admin.ModelAdmin):
 class AnonymousMessageAdmin(admin.ModelAdmin):
     list_display = ('session', 'user', 'is_anonymous', 'created_at')
     list_filter = ('is_anonymous', 'created_at')
-    search_fields = ('message_text', 'session__session_code', 'user__username')
+    search_fields = ('session__session_code', 'user__username')
 
 
 @admin.register(AIChatMessage)
@@ -78,3 +83,36 @@ class ChatBlacklistAdmin(admin.ModelAdmin):
     list_display = ('user', 'category', 'reason', 'is_active', 'blacklisted_at')
     list_filter = ('is_active', 'category', 'blacklisted_at')
     search_fields = ('user__username', 'reason', 'triggered_message')
+
+
+@admin.register(AnonymousChatReport)
+class AnonymousChatReportAdmin(admin.ModelAdmin):
+    list_display = ('reporter', 'reported_user', 'reason', 'session', 'created_at')
+    list_filter = ('reason', 'created_at')
+    search_fields = ('reporter__username', 'reported_user__username', 'details')
+
+
+@admin.register(GroupCounsellingSession)
+class GroupCounsellingSessionAdmin(admin.ModelAdmin):
+    list_display = ('title', 'facilitator', 'starts_at', 'session_format', 'status', 'capacity')
+    list_filter = ('status', 'session_format', 'category', 'starts_at')
+    search_fields = ('title', 'facilitator__name', 'description')
+
+
+@admin.register(GroupCounsellingRegistration)
+class GroupCounsellingRegistrationAdmin(admin.ModelAdmin):
+    list_display = ('session', 'participant', 'status', 'created_at')
+    list_filter = ('status', 'created_at')
+    search_fields = ('session__title', 'participant__username')
+
+
+@admin.register(CommunityBlock)
+class CommunityBlockAdmin(admin.ModelAdmin):
+    list_display = ('blocker', 'blocked_user', 'created_at')
+    search_fields = ('blocker__username', 'blocked_user__username')
+
+
+@admin.register(PostBookmark)
+class PostBookmarkAdmin(admin.ModelAdmin):
+    list_display = ('post', 'user', 'created_at')
+    search_fields = ('post__title', 'user__username')

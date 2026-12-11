@@ -1,3 +1,4 @@
+import json
 import re
 import time
 from io import BytesIO
@@ -14,6 +15,47 @@ from apps.accounts.models import UserSettings
 
 
 User = get_user_model()
+
+
+class UserProfileDropdownTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='profile-dropdown-user',
+            email='profile-dropdown@example.test',
+            password='safe-test-pass-123',
+        )
+        self.client.force_login(self.user)
+
+    def test_dashboard_profile_dropdown_matches_account_actions(self):
+        response = self.client.get(reverse('wellness:dashboard'))
+
+        self.assertEqual(response.status_code, 200)
+        for label in (
+            'User Profile',
+            'Personal account',
+            'My Profile',
+            'Account Settings',
+            'Preferences',
+            'Privacy &amp; Security',
+            'Help &amp; Support',
+            'Logout',
+        ):
+            self.assertContains(response, label)
+        self.assertNotContains(response, 'Full History')
+
+    def test_theme_preference_api_persists_each_supported_mode(self):
+        for theme in ('light', 'dark', 'auto'):
+            with self.subTest(theme=theme):
+                response = self.client.post(
+                    reverse('accounts:update_theme'),
+                    data=json.dumps({'theme': theme}),
+                    content_type='application/json',
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()['theme'], theme)
+                self.user.settings.refresh_from_db()
+                self.assertEqual(self.user.settings.theme, theme)
 
 
 class LoginCSRFTests(TestCase):

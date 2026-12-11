@@ -1,0 +1,115 @@
+{% extends "base_dashboard.html" %}
+{% block title %}Group Counselling - Zenalyze{% endblock %}
+{% block topbar_title %}Group Counselling{% endblock %}
+{% block topbar_subtitle %}Scheduled professional support in a facilitated group{% endblock %}
+{% block content %}
+<section class="card border-0 rounded-4 p-4 p-lg-5 mb-4" style="background:linear-gradient(135deg,#eef2ff,#f0fdfa);">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <span class="badge rounded-pill bg-primary bg-opacity-10 text-primary mb-2">Professionally facilitated</span>
+            <h2 class="fw-bold mb-2">Group Counselling</h2>
+            <p class="mb-0 text-secondary">Browse scheduled sessions led by active, verified counsellors and therapists.</p>
+        </div>
+        <i class="bi bi-people-fill text-primary" style="font-size:3rem"></i>
+    </div>
+</section>
+<div class="alert alert-info rounded-4 small">
+    <strong>Privacy note:</strong> Participation is voluntary. Please respect what others share. Group support is not a substitute for individual care.
+</div>
+<div class="d-flex gap-2 mb-3">
+    <a class="btn btn-sm {% if current_view == 'upcoming' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{% url 'community:group_counselling' %}?view=upcoming">Upcoming sessions</a>
+    <a class="btn btn-sm {% if current_view == 'history' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{% url 'community:group_counselling' %}?view=history">My session history</a>
+</div>
+<form method="get" class="row g-2 mb-4">
+    <input type="hidden" name="view" value="{{ current_view }}">
+    <div class="col-md-6"><input name="q" value="{{ search_query }}" class="form-control" placeholder="Search sessions"></div>
+    <div class="col-md-4">
+        <select name="category" class="form-select">
+            <option value="">All topics</option>
+            {% for value, label in categories %}<option value="{{ value }}" {% if current_category == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+    </div>
+    <div class="col-md-2"><button class="btn btn-primary w-100">Search</button></div>
+</form>
+<div class="row g-3">
+    {% for session in sessions %}
+    <div class="col-md-6 col-xl-4 group-session-card" data-remove-after="{{ session.remove_from_listing_at|date:'c' }}">
+        <article class="card h-100 border rounded-4 p-4">
+            <div class="d-flex justify-content-between gap-2 mb-2">
+                <span class="badge bg-primary bg-opacity-10 text-primary">{{ session.get_category_display }}</span>
+                <span class="badge bg-light text-dark">{{ session.get_session_format_display }}</span>
+            </div>
+            <h5 class="fw-bold">{{ session.title }}</h5>
+            <p class="text-secondary small">{{ session.description|truncatewords:24 }}</p>
+            <div class="small mb-2"><i class="bi bi-person-check me-1 text-success"></i>{{ session.facilitator.name }} · Verified professional</div>
+            <div class="small text-secondary mb-1"><i class="bi bi-calendar-event me-1"></i>{{ session.starts_at|date:"M d, Y · g:i A" }}{% if current_view == 'upcoming' %} · <span class="session-countdown" data-start="{{ session.starts_at|date:'c' }}">Starts in {{ session.starts_at|timeuntil:now }}</span>{% endif %}</div>
+            <div class="small text-secondary mb-2">Registration closes {{ session.registration_closes_at|date:"M d, Y · g:i A" }} · <span class="registration-status" data-deadline="{{ session.registration_closes_at|date:'c' }}">{% if session.registration_open %}Open{% else %}Registration closed{% endif %}</span></div>
+            <div class="small text-secondary mb-3"><i class="bi bi-clock me-1"></i>{{ session.duration_minutes }} min · {{ session.registered_count }}/{{ session.capacity }} places</div>
+            {% if session.user_registration %}
+                <div class="small mb-2">Your status: {{ session.user_registration.get_status_display }}</div>
+                {% if session.live_room_open and session.user_registration.status == 'registered' %}
+                <a class="btn btn-success mb-2" href="{% url 'community:group_counselling_room' session.id %}">Join live session</a>
+                {% endif %}
+                <a class="btn btn-outline-primary mt-auto" href="{% url 'community:group_counselling_detail' session.id %}">View session</a>
+            {% else %}
+                <a class="btn btn-primary mt-auto" href="{% url 'community:group_counselling_detail' session.id %}">View session</a>
+            {% endif %}
+        </article>
+    </div>
+    {% empty %}
+    <div class="col-12 group-sessions-empty" id="groupSessionsEmpty"><div class="card border rounded-4 p-5 text-center text-secondary">No upcoming group sessions match your search yet.</div></div>
+    {% endfor %}
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+(() => {
+    const cards = [...document.querySelectorAll('.group-session-card')];
+    const updateVisibility = () => {
+        const now = Date.now();
+        cards.forEach(card => {
+            const removeAfter = new Date(card.dataset.removeAfter).getTime();
+            if (Number.isFinite(removeAfter) && now >= removeAfter) card.remove();
+        });
+        const hasVisibleCards = document.querySelector('.group-session-card') !== null;
+        if (!hasVisibleCards && !document.getElementById('groupSessionsEmpty')) {
+            const row = document.querySelector('.row.g-3');
+            if (!row) return;
+            const empty = document.createElement('div');
+            empty.className = 'col-12 group-sessions-empty';
+            empty.id = 'groupSessionsEmpty';
+            const card = document.createElement('div');
+            card.className = 'card border rounded-4 p-5 text-center text-secondary';
+            card.textContent = 'No upcoming group sessions match your search yet.';
+            empty.appendChild(card);
+            row.append(empty);
+        }
+    };
+    document.querySelectorAll('.session-countdown').forEach(element => {
+        const start = new Date(element.dataset.start).getTime();
+        const updateCountdown = () => {
+            const seconds = Math.max(0, Math.floor((start - Date.now()) / 1000));
+            const days = Math.floor(seconds / 86400);
+            const hours = Math.floor((seconds % 86400) / 3600);
+            const minutes = Math.floor((seconds % 3600) / 60);
+            if (days) element.textContent = `Starts in ${days} ${days === 1 ? 'day' : 'days'}`;
+            else if (hours) element.textContent = `Starts in ${hours}h ${minutes}m`;
+            else if (minutes) element.textContent = `Starts in ${minutes} min`;
+            else element.textContent = seconds ? 'Starts in less than a minute' : 'Session started';
+        };
+        updateCountdown();
+        window.setInterval(updateCountdown, 30000);
+    });
+    document.querySelectorAll('.registration-status').forEach(element => {
+        const deadline = new Date(element.dataset.deadline).getTime();
+        const updateStatus = () => {
+            if (Date.now() >= deadline) element.textContent = 'Registration closed';
+        };
+        updateStatus();
+        window.setInterval(updateStatus, 15000);
+    });
+    updateVisibility();
+    window.setInterval(updateVisibility, 15000);
+})();
+</script>
+{% endblock %}

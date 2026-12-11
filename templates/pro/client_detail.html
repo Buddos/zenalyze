@@ -1,0 +1,8 @@
+{% extends 'pro/base.html' %}
+{% block title %}Client{% endblock %}
+{% block page_title %}Client Profile{% endblock %}
+{% block content %}
+<a href="{% url 'professional_portal:clients' %}" class="text-decoration-none">← Clients</a>
+<h3 class="fw-bold mt-2">{{ client.display_title }}</h3>
+<div class="card-panel mt-3"><h5>Session history</h5>{% for session in history %}<div class="border-bottom py-2">{{ session.session_date|date:"M d, Y" }} · {{ session.get_status_display }}</div>{% empty %}<p class="text-secondary mb-0">No session history.</p>{% endfor %}</div>
+{% endblock %}

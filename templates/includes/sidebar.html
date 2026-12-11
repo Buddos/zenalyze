@@ -6,98 +6,101 @@
         <img class="sidebar-logo-icon" src="/brand/logo.png" alt="">
         <div>
             <div class="sidebar-logo-text">Zenalyze</div>
-            <div class="sidebar-logo-sub">Wellness Dashboard</div>
+            <div class="sidebar-logo-sub">Your wellbeing space</div>
         </div>
     </div>
     
     <div class="sidebar-nav-wrap">
-        <div class="nav-section">Main</div>
+        <div class="nav-section">Overview</div>
         <ul class="nav-list">
             <li class="nav-item">
                 <a href="{% url 'wellness:dashboard' %}" class="nav-link {% if active_nav == 'dashboard' %}active{% endif %}">
                     <i class="bi bi-grid-fill"></i> <span>Dashboard</span>
                 </a>
             </li>
+        </ul>
+
+        <div class="nav-section mt-3">My Wellbeing</div>
+        <ul class="nav-list">
             <li class="nav-item">
                 <a href="{% url 'wellness:mood_log' %}" class="nav-link {% if active_nav == 'mood_log' %}active{% endif %}">
-                    <i class="bi bi-emoji-smile"></i> <span>Mood Tracker</span>
+                    <i class="bi bi-emoji-smile"></i> <span>Mood Tracking</span>
                     <span class="nav-badge bg-primary bg-opacity-75 text-white">{{ user_stats.mood_count|default:0 }}</span>
                 </a>
             </li>
             <li class="nav-item">
+                <a href="{% url 'wellness:analytics' %}" class="nav-link {% if active_nav == 'analytics' %}active{% endif %}">
+                    <i class="bi bi-graph-up"></i> <span>Wellbeing Insights</span>
+                </a>
+            </li>
+            <li class="nav-item">
                 <a href="{% url 'wellness:journal' %}" class="nav-link {% if active_nav == 'journal' %}active{% endif %}">
-                    <i class="bi bi-journal-text"></i> <span>Journal</span>
+                    <i class="bi bi-journal-text"></i> <span>My Journal</span>
                 </a>
             </li>
             <li class="nav-item">
                 <a href="{% url 'wellness:goals' %}" class="nav-link {% if active_nav == 'goals' %}active{% endif %}">
-                    <i class="bi bi-bullseye"></i> <span>Goals</span>
+                    <i class="bi bi-bullseye"></i> <span>Wellness Goals</span>
                 </a>
             </li>
             <li class="nav-item">
                 <a href="{% url 'wellness:exercises' %}" class="nav-link {% if active_nav == 'exercises' %}active{% endif %}">
-                    <i class="bi bi-wind"></i> <span>Meditation</span>
+                    <i class="bi bi-wind"></i> <span>Guided Exercises</span>
                     <span class="nav-badge bg-success bg-opacity-75 text-white">{{ user_stats.exercise_count|default:0 }}</span>
-                </a>
-            </li>
-            <li class="nav-item">
-                <a href="{% url 'wellness:analytics' %}" class="nav-link {% if active_nav == 'analytics' %}active{% endif %}">
-                    <i class="bi bi-graph-up"></i> <span>Analytics</span>
                 </a>
             </li>
         </ul>
 
-        <div class="nav-section mt-3">Wellness Tools</div>
+        <div class="nav-section mt-3">Financial Wellness</div>
         <ul class="nav-list">
+            <li class="nav-item">
+                <a href="{% url 'wellness:financial_insights' %}" class="nav-link {% if active_nav == 'financial_insights' %}active{% endif %}">
+                    <i class="bi bi-graph-up-arrow"></i> <span>Budget &amp; Insights</span>
+                </a>
+            </li>
             <li class="nav-item">
                 <a href="{% url 'wellness:financial' %}" class="nav-link {% if active_nav == 'financial' %}active{% endif %}">
                     <i class="bi bi-cash-coin"></i> <span>Financial Planner</span>
                 </a>
             </li>
-            <li class="nav-item">
-                <a href="{% url 'wellness:financial_insights' %}" class="nav-link {% if active_nav == 'financial_insights' %}active{% endif %}">
-                    <i class="bi bi-graph-up-arrow"></i> <span>Financial Insights</span>
-                </a>
-            </li>
-            <li class="nav-item">
-                <a href="{% url 'wellness:relationships' %}" class="nav-link {% if active_nav == 'relationships' %}active{% endif %}">
-                    <i class="bi bi-hearts"></i> <span>Relationships</span>
-                </a>
-            </li>
-            <li class="nav-item">
-                <a href="{% url 'wellness:motivations' %}" class="nav-link {% if active_nav == 'motivations' %}active{% endif %}">
-                    <i class="bi bi-sun"></i> <span>Motivations</span>
-                </a>
-            </li>
-            <li class="nav-item">
-                <a href="{% url 'therapists:index' %}" class="nav-link {% if active_nav == 'therapists' %}active{% endif %}">
-                    <i class="bi bi-person-badge"></i> <span>Find Therapists</span>
-                </a>
-            </li>
         </ul>
 
-        <div class="nav-section mt-3">Community & Support</div>
+        <div class="nav-section mt-3">Support &amp; Community</div>
         <ul class="nav-list">
             <li class="nav-item">
+                <a href="{% url 'community:ai_chat' %}" class="nav-link {% if active_nav == 'ai_chat' %}active{% endif %}">
+                    <i class="bi bi-stars"></i> <span>Zena AI Assistant</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a href="{% url 'community:group_counselling' %}" class="nav-link {% if active_nav == 'group_counselling' %}active{% endif %}">
+                    <i class="bi bi-people-fill"></i> <span>Group Counselling</span>
+                </a>
+            </li>
+            <li class="nav-item">
                 <a href="{% url 'community:index' %}" class="nav-link {% if active_nav == 'community' %}active{% endif %}">
-                    <i class="bi bi-people"></i> <span>Community</span>
+                    <i class="bi bi-chat-heart"></i> <span>Peer Support</span>
                     <span class="nav-badge bg-info bg-opacity-75 text-white">{{ community_stats.total_posts|default:0 }}</span>
                 </a>
             </li>
             <li class="nav-item">
                 <a href="{% url 'community:anonymous_chat' %}" class="nav-link {% if active_nav == 'anonymous_chat' %}active{% endif %}">
-                    <i class="bi bi-shield-lock"></i> <span>Anonymous Peer Chat</span>
+                    <i class="bi bi-incognito"></i> <span>Anonymous Chat</span>
                 </a>
             </li>
             <li class="nav-item">
-                <a href="{% url 'community:ai_chat' %}" class="nav-link {% if active_nav == 'ai_chat' %}active{% endif %}">
-                    <i class="bi bi-robot"></i> <span>AI Companion</span>
-                    <span class="nav-badge bg-primary bg-opacity-75 text-white">Zen AI</span>
+                <a href="{% url 'community:support_matching' %}" class="nav-link {% if active_nav == 'support_matching' %}active{% endif %}">
+                    <i class="bi bi-signpost-split"></i> <span>Find the Right Support</span>
                 </a>
             </li>
             <li class="nav-item">
-                <a href="{% url 'wellness:crisis_help' %}" class="nav-link {% if active_nav == 'crisis' %}active{% endif %} text-danger">
-                    <i class="bi bi-exclamation-triangle-fill text-danger"></i> <span>Crisis Resources</span>
+                <a href="{% url 'therapists:index' %}" class="nav-link {% if active_nav == 'therapists' %}active{% endif %}">
+                    <i class="bi bi-person-badge"></i> <span>Find a Counsellor</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a href="{% url 'therapists:my_appointments' %}" class="nav-link {% if active_nav == 'my_appointments' %}active{% endif %}">
+                    <i class="bi bi-calendar-check"></i> <span>My Appointments</span>
                 </a>
             </li>
         </ul>
@@ -121,6 +124,11 @@
                 </a>
             </li>
             <li class="nav-item">
+                <a href="{% url 'professional_portal:groups' %}" class="nav-link {% if active_nav == 'groups' %}active{% endif %}">
+                    <i class="bi bi-people"></i> <span>Manage Group Counselling</span>
+                </a>
+            </li>
+            <li class="nav-item">
                 <a href="{% url 'administration:crisis_alerts' %}" class="nav-link {% if active_nav == 'admin_crisis_alerts' %}active{% endif %}">
                     <i class="bi bi-bell-fill"></i> <span>Crisis Alerts</span>
                 </a>
@@ -135,7 +143,7 @@
     </div>
 
     <div class="sidebar-footer">
-        <a href="{% if user.role == 'therapist' %}{% url 'therapists:portal_dashboard' %}{% else %}{% url 'accounts:profile' %}{% endif %}" class="sidebar-user text-decoration-none">
+        <a href="{% if user.role == 'therapist' %}/pro/{% else %}{% url 'accounts:profile' %}{% endif %}" class="sidebar-user text-decoration-none">
             <div class="sidebar-avatar">
                 {% if user.avatar_display_url %}
                     <img src="{{ user.avatar_display_url }}" alt="Avatar">

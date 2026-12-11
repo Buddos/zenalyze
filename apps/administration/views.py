@@ -324,6 +324,12 @@ def admin_add_therapist_view(request):
     specialization = request.POST.get('specialization', '').strip() or 'General Mental Wellness'
     credentials = request.POST.get('credentials', '').strip() or 'Verified by Zenalyze Admin'
     payout_phone = request.POST.get('payout_phone', '').strip()
+    professional_type = request.POST.get('professional_type', '').strip()
+    if not professional_type:
+        professional_type = 'paid_therapist' if request.POST.get('consultation_fee') else 'school_counsellor'
+    if professional_type not in ('school_counsellor', 'volunteer_counsellor', 'paid_therapist'):
+        messages.error(request, 'Choose School Counsellor, Volunteer Counsellor, or Paid Therapist.')
+        return redirect('administration:users')
     languages = request.POST.get('languages', '').strip() or 'English, Swahili'
     bio = request.POST.get('bio', '').strip() or 'Certified mental wellness specialist on Zenalyze.'
 
@@ -333,10 +339,26 @@ def admin_add_therapist_view(request):
         experience_years = 2
 
     from decimal import Decimal, InvalidOperation
-    try:
-        consultation_fee = max(Decimal('0.00'), Decimal((request.POST.get('consultation_fee') or '1500').strip()))
-    except (InvalidOperation, ValueError):
-        consultation_fee = Decimal('1500.00')
+    consultation_fee = Decimal('0.00')
+    if professional_type == 'paid_therapist':
+        try:
+            consultation_fee = Decimal((request.POST.get('consultation_fee') or '').strip())
+        except (InvalidOperation, ValueError):
+            messages.error(request, 'Enter a valid session fee for a paid therapist.')
+            return redirect('administration:users')
+        if (
+            not consultation_fee.is_finite()
+            or consultation_fee <= Decimal('0.00')
+            or consultation_fee > Decimal('99999999.99')
+        ):
+            messages.error(
+                request,
+                'Paid therapist fees must be greater than zero and no more than KES 99,999,999.99.',
+            )
+            return redirect('administration:users')
+        consultation_fee = consultation_fee.quantize(Decimal('0.01'))
+    elif professional_type in ('school_counsellor', 'volunteer_counsellor'):
+        payout_phone = ''
 
     if not full_name or not username or not email:
         messages.error(request, 'Full name, username, and email are required to add a therapist.')
@@ -374,25 +396,27 @@ def admin_add_therapist_view(request):
             phone=normalize_kenyan_phone(payout_phone) or payout_phone[:50],
             languages_spoken=languages[:255],
             consultation_fee=consultation_fee,
+            professional_type=professional_type,
             is_verified=True,
             is_active=True,
         )
-        wallet = get_or_create_therapist_wallet(therapist)
-        if payout_phone:
+        if therapist.is_paid_professional:
+            wallet = get_or_create_therapist_wallet(therapist)
+        if therapist.is_paid_professional and payout_phone:
             wallet.payout_phone = normalize_kenyan_phone(payout_phone) or payout_phone[:30]
             wallet.save(update_fields=['payout_phone'])
         Notification.objects.create(
             user=user,
             type='system',
-            title='Welcome to Zenalyze Therapist Network',
-            message='Your verified therapist account has been created by Zenalyze Admin. Please sign in and set your personal password.',
+            title='Welcome to the Zenalyze Professional Network',
+            message=f'Your verified {therapist.get_professional_type_display().lower()} account has been created by Zenalyze Admin. Please sign in and set your personal password.',
             link='/auth/change-password-required/',
             created_by=request.user,
         )
         UserActivityLog.objects.create(
             user=user,
             action='admin_add_therapist',
-            details=f'Added & certified directly by {request.user.username}',
+            details=f'Added as {therapist.get_professional_type_display()} by {request.user.username}',
             ip_address=request.META.get('REMOTE_ADDR'),
         )
 
@@ -407,13 +431,14 @@ def admin_add_therapist_view(request):
         'full_name': full_name,
         'username': username,
         'email': email,
+        'professional_type': therapist.get_professional_type_display(),
         'temp_password': temp_password,
         'email_sent': email_sent,
         'delivery_channel': delivery_channel,
     }
     messages.success(
         request,
-        f'Therapist "{full_name}" added and certified! Copy their temporary login credentials below.',
+        f'{therapist.get_professional_type_display()} "{full_name}" added and verified. Copy their temporary login credentials below.',
     )
     return redirect('administration:users')
 

@@ -93,10 +93,10 @@
             </a>
             
             <h4 class="text-center fw-bold mb-1" style="color: #1e293b;">
-                {% if role_mode == 'therapist' %}Therapist Registration{% else %}Create Your Account{% endif %}
+                {% if role_mode == 'therapist' %}Counsellor Registration{% else %}Create Your Account{% endif %}
             </h4>
             <p class="text-center text-muted small mb-3">
-                {% if role_mode == 'therapist' %}Submit your credentials for admin verification &amp; certification{% else %}Begin your peaceful mental wellness journey{% endif %}
+                {% if role_mode == 'therapist' %}Apply as a school or volunteer counsellor. No session fee is collected for counsellor applications.{% else %}Begin your peaceful mental wellness journey{% endif %}
             </p>
 
             {% if messages %}
@@ -161,7 +161,14 @@
                 {% if role_mode == 'therapist' %}
                 <div id="therapistFields" class="border rounded-3 p-3 mb-3 bg-light">
                     <div class="small fw-bold text-success mb-2">
-                        <i class="bi bi-shield-lock-fill me-1"></i> Therapist Verification Details (Admin Reviewed)
+                        <i class="bi bi-shield-lock-fill me-1"></i> Counsellor Details (Admin Reviewed)
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label" for="professional_type">Counsellor type</label>
+                        <select class="form-select" id="professional_type" name="professional_type" required>
+                            <option value="school_counsellor" {% if form_data.professional_type == 'school_counsellor' or not form_data.professional_type %}selected{% endif %}>School Counsellor</option>
+                            <option value="volunteer_counsellor" {% if form_data.professional_type == 'volunteer_counsellor' %}selected{% endif %}>Volunteer Counsellor</option>
+                        </select>
                     </div>
                     <div class="mb-2">
                         <label class="form-label" for="specialization">Specialization <span class="text-danger">*</span></label>
@@ -172,22 +179,14 @@
                         <input type="text" class="form-control" id="credentials" name="credentials" value="{{ form_data.credentials|default:'' }}" placeholder="e.g. KCPA License #12345 / MSc Clinical Psych" required>
                     </div>
                     <div class="row g-2 mb-2">
-                        <div class="col-4">
+                        <div class="col-6">
                             <label class="form-label" for="experience_years">Years</label>
                             <input type="number" class="form-control" id="experience_years" name="experience_years" value="{{ form_data.experience_years|default:'3' }}" min="0">
                         </div>
-                        <div class="col-4">
-                            <label class="form-label" for="consultation_fee">Fee (KES)</label>
-                            <input type="number" step="0.01" class="form-control" id="consultation_fee" name="consultation_fee" value="{{ form_data.consultation_fee|default:'1500' }}" min="0">
+                        <div class="col-6">
+                            <label class="form-label" for="languages">Languages Spoken</label>
+                            <input type="text" class="form-control" id="languages" name="languages" value="{{ form_data.languages|default:'English, Swahili' }}">
                         </div>
-                        <div class="col-4">
-                            <label class="form-label" for="payout_phone">M-Pesa</label>
-                            <input type="tel" class="form-control" id="payout_phone" name="payout_phone" value="{{ form_data.payout_phone|default:'' }}" placeholder="0712345678">
-                        </div>
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label" for="languages">Languages Spoken</label>
-                        <input type="text" class="form-control" id="languages" name="languages" value="{{ form_data.languages|default:'English, Swahili' }}">
                     </div>
                     <div>
                         <label class="form-label" for="bio">Short Clinical Bio</label>
@@ -204,7 +203,7 @@
                 </div>
                 
                 <button type="submit" class="btn-register">
-                    {% if role_mode == 'therapist' %}Submit Therapist Application{% else %}Create Free Account{% endif %}
+                    {% if role_mode == 'therapist' %}Submit Counsellor Application{% else %}Create Free Account{% endif %}
                 </button>
             </form>
 
@@ -214,7 +213,7 @@
 
             <div class="footer-links">
                 {% if role_mode == 'therapist' %}
-                Already have an approved account? <a href="{% url 'accounts:login' %}?role=therapist">Therapist Sign In</a>
+                Already have an approved account? <a href="{% url 'accounts:login' %}?role=therapist">Counsellor Sign In</a>
                 {% else %}
                 Already have an account? <a href="{% url 'accounts:login' %}">Sign In</a>
                 {% endif %}

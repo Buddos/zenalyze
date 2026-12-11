@@ -1,0 +1,59 @@
+{% extends 'pro/base.html' %}
+{% block title %}Profile Settings{% endblock %}
+{% block page_title %}Profile Settings{% endblock %}
+{% block extra_css %}
+<style>
+  .profile-layout{display:grid;grid-template-columns:minmax(230px,1fr) minmax(0,2fr);gap:18px}
+  .profile-card{background:var(--card-bg,#fff);color:var(--text-primary,var(--ink));border:1px solid var(--line);border-radius:16px;padding:22px}
+  .profile-card#credentials{grid-column:1/-1}
+  @media(max-width:760px){.profile-layout{grid-template-columns:1fr}.profile-card,.profile-card#credentials{grid-column:auto;padding:16px}}
+</style>
+{% endblock %}
+{% block content %}
+<div class="profile-layout">
+  <section class="profile-card text-center">
+    <div class="profile-avatar mx-auto mb-3" style="width:92px;height:92px;font-size:30px">
+      {% if user.avatar_display_url %}<img id="avatarPreview" src="{{ user.avatar_display_url }}" alt="Profile photo">{% else %}<span id="avatarInitial">{{ user.display_title|slice:":1"|upper }}</span>{% endif %}
+    </div>
+    <h4 class="fw-bold mb-1">{{ therapist.name|default:user.display_title }}</h4>
+    <div class="text-secondary small">Professional Counsellor</div>
+    {% if therapist.is_verified %}<span class="badge rounded-pill text-bg-success mt-2"><i class="bi bi-patch-check-fill me-1"></i>Verified Professional</span>{% else %}<span class="badge rounded-pill text-bg-secondary mt-2">Verification pending</span>{% endif %}
+    <div class="text-secondary">@{{ user.username }}</div>
+    <div class="text-secondary small mt-1">{{ user.email }}</div>
+  </section>
+  <section class="profile-card">
+    <h5 class="fw-bold mb-4">Edit profile information</h5>
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      <div class="row g-3">
+        <div class="col-md-6"><label class="form-label">Full name</label><input class="form-control" name="full_name" value="{{ user.full_name }}" autocomplete="name"></div>
+        <div class="col-md-6"><label class="form-label">Display name</label><input class="form-control" name="display_name" value="{{ user.display_name|default:'' }}"></div>
+        <div class="col-md-6"><label class="form-label">Username</label><input class="form-control" value="@{{ user.username }}" disabled><div class="form-text">Change your username in <a href="{% url 'professional_portal:settings' %}">Settings</a>.</div></div>
+        <div class="col-md-6"><label class="form-label">Email address</label><input class="form-control" type="email" name="email" value="{{ user.email }}" required autocomplete="email"></div>
+        <div class="col-12"><label class="form-label">Profile photo</label><input class="form-control" type="file" name="avatar" accept="image/png,image/jpeg,image/webp"><div class="form-text">PNG, JPG, or WEBP up to 2 MB.</div>
+          {% if user.avatar_display_url %}<div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="remove_avatar" value="1" id="removeAvatar"><label class="form-check-label text-danger" for="removeAvatar">Remove current photo</label></div>{% endif %}
+        </div>
+        <div class="col-md-6"><label class="form-label">Trusted contact name</label><input class="form-control" name="emergency_contact_name" value="{{ user.emergency_contact_name|default:'' }}"></div>
+        <div class="col-md-6"><label class="form-label">Trusted contact phone</label><input class="form-control" name="emergency_contact_phone" value="{{ user.emergency_contact_phone|default:'' }}"></div>
+        <div class="col-12"><hr><h6 class="fw-bold mb-0">Professional details</h6></div>
+        <div class="col-md-6"><label class="form-label">Professional name</label><input class="form-control" name="professional_name" value="{{ therapist.name }}" required></div>
+        <div class="col-md-6"><label class="form-label">Specialization</label><input class="form-control" name="specialization" value="{{ therapist.specialization }}"></div>
+        <div class="col-md-6"><label class="form-label">Professional email</label><input class="form-control" type="email" name="professional_email" value="{{ therapist.email|default:'' }}"></div>
+        <div class="col-md-6"><label class="form-label">Professional phone</label><input class="form-control" type="tel" name="professional_phone" value="{{ therapist.phone }}"></div>
+        <div class="col-12"><label class="form-label">Professional bio</label><textarea class="form-control" name="bio" rows="5">{{ therapist.bio }}</textarea></div>
+      </div>
+      <button class="btn btn-primary rounded-pill px-4 mt-4" type="submit">Save Profile</button>
+    </form>
+  </section>
+  <section class="profile-card" id="credentials">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+      <div>
+        <h5 class="fw-bold mb-1">Qualifications &amp; Credentials</h5>
+        <p class="text-secondary small mb-0">Submitted professional credential details and verification status.</p>
+      </div>
+      {% if therapist.is_verified %}<span class="badge rounded-pill text-bg-success"><i class="bi bi-patch-check-fill me-1"></i>Verified</span>{% else %}<span class="badge rounded-pill text-bg-secondary">Not yet verified</span>{% endif %}
+    </div>
+    <div class="mt-3">{{ therapist.credentials|default:"No credential details are currently on file."|linebreaksbr }}</div>
+  </section>
+</div>
+{% endblock %}

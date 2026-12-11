@@ -9,12 +9,13 @@
 <div class="card p-4 border-0 shadow-sm mb-4" style="background: var(--card-bg); border-radius: 20px; border-left: 4px solid #10b981 !important;">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <h6 class="fw-bold text-success mb-0">
-            <i class="bi bi-key-fill me-2"></i>Therapist Created — Copy Temporary Login Credentials
+            <i class="bi bi-key-fill me-2"></i>Professional Account Created - Copy Temporary Login Credentials
         </h6>
         <span class="badge bg-warning-subtle text-warning rounded-pill">Password change required on first sign-in</span>
     </div>
     <p class="small text-secondary mb-3">
         Share these credentials with <strong>{{ newly_created_therapist.full_name }}</strong> ({{ newly_created_therapist.email }}).
+        <span class="badge bg-primary bg-opacity-10 text-primary">{{ newly_created_therapist.professional_type }}</span>
     </p>
     <div class="row g-2 align-items-end">
         <div class="col-md-5">
@@ -52,8 +53,8 @@ function copyTextField(id, btn) {
 <div class="card p-4 border-0 shadow-sm mb-4" style="background: var(--card-bg); border-radius: 20px; border-left: 4px solid #f59e0b !important;">
     <div class="d-flex justify-content-between align-items-center mb-3">
         <div>
-            <h6 class="fw-bold mb-0"><i class="bi bi-patch-check-fill text-warning me-2"></i>Pending Therapist Applications ({{ pending_therapists|length }})</h6>
-            <small class="text-secondary">Review credentials before certifying and granting portal access.</small>
+            <h6 class="fw-bold mb-0"><i class="bi bi-patch-check-fill text-warning me-2"></i>Pending Professional Applications ({{ pending_therapists|length }})</h6>
+            <small class="text-secondary">Review professional credentials before granting portal access.</small>
         </div>
     </div>
     <div class="table-responsive">
@@ -74,9 +75,9 @@ function copyTextField(id, btn) {
                         <div class="fw-semibold">{{ t.name }}</div>
                         <div class="small text-secondary">{{ t.email|default:t.user.email }}</div>
                     </td>
-                    <td class="small">{{ t.specialization }} ({{ t.experience_years }} yrs)</td>
+                    <td class="small">{{ t.get_professional_type_display }} · {{ t.specialization }} ({{ t.experience_years }} yrs)</td>
                     <td class="small text-secondary">{{ t.credentials|default:"Not provided"|truncatechars:80 }}</td>
-                    <td class="small fw-semibold">KES {{ t.consultation_fee|floatformat:0 }}</td>
+                    <td class="small fw-semibold">{% if t.is_paid_professional %}KES {{ t.consultation_fee|floatformat:0 }}{% else %}Not applicable{% endif %}</td>
                     <td class="text-end">
                         <form method="POST" action="{% url 'administration:approve_therapist' t.id %}" class="d-inline">
                             {% csrf_token %}
@@ -101,7 +102,7 @@ function copyTextField(id, btn) {
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h6 class="fw-bold mb-0"><i class="bi bi-people-fill text-primary me-2"></i>All Accounts &amp; Roles</h6>
         <button type="button" class="btn btn-success btn-sm rounded-pill px-3 fw-semibold" data-bs-toggle="modal" data-bs-target="#addTherapistModal">
-            <i class="bi bi-person-plus-fill me-1"></i> Add Certified Therapist
+            <i class="bi bi-person-plus-fill me-1"></i> Add Counsellor or Therapist
         </button>
     </div>
     <!-- Filter Bar -->
@@ -196,18 +197,26 @@ function copyTextField(id, btn) {
     </div>
 </div>
 
-<!-- Add Certified Therapist Modal -->
+<!-- Add Counsellor or Therapist Modal -->
 <div class="modal fade" id="addTherapistModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content rounded-4 border-0 shadow-lg">
             <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title fw-bold"><i class="bi bi-person-plus-fill text-success me-2"></i>Add Certified Therapist</h5>
+                <h5 class="modal-title fw-bold"><i class="bi bi-person-plus-fill text-success me-2"></i>Add Counsellor or Therapist</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form method="post" action="{% url 'administration:add_therapist' %}">
                 {% csrf_token %}
                 <div class="modal-body">
-                    <p class="small text-secondary mb-3">Creates an active, verified therapist with a random temporary password. They will be required to change their password on first sign-in.</p>
+                    <p class="small text-secondary mb-3">Creates an active, verified professional with a random temporary password. School and volunteer counsellors are unpaid; only paid therapists have a session fee and payout details.</p>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold" for="newProfessionalType">Professional type</label>
+                        <select class="form-select rounded-3" id="newProfessionalType" name="professional_type" required>
+                            <option value="school_counsellor">School Counsellor</option>
+                            <option value="volunteer_counsellor">Volunteer Counsellor</option>
+                            <option value="paid_therapist">Paid Therapist</option>
+                        </select>
+                    </div>
                     <div class="row g-2 mb-2">
                         <div class="col-6">
                             <label class="form-label small fw-semibold">Full Name <span class="text-danger">*</span></label>
@@ -223,7 +232,7 @@ function copyTextField(id, btn) {
                             <label class="form-label small fw-semibold">Email <span class="text-danger">*</span></label>
                             <input type="email" name="email" class="form-control rounded-3" placeholder="grace@clinic.org" required>
                         </div>
-                        <div class="col-6">
+                        <div class="col-6" id="payoutPhoneField" hidden>
                             <label class="form-label small fw-semibold">M-Pesa Phone</label>
                             <input type="tel" name="payout_phone" class="form-control rounded-3" placeholder="0712345678">
                         </div>
@@ -241,9 +250,9 @@ function copyTextField(id, btn) {
                             <label class="form-label small fw-semibold">Experience (Years)</label>
                             <input type="number" name="experience_years" class="form-control rounded-3" value="4" min="0">
                         </div>
-                        <div class="col-6">
-                            <label class="form-label small fw-semibold">Session Fee (KES)</label>
-                            <input type="number" step="0.01" min="0" name="consultation_fee" class="form-control rounded-3" value="1500">
+                        <div class="col-6" id="consultationFeeField" hidden>
+                            <label class="form-label small fw-semibold" for="newConsultationFee">Session Fee (KES)</label>
+                            <input type="number" step="0.01" min="0.01" name="consultation_fee" id="newConsultationFee" class="form-control rounded-3" value="">
                         </div>
                     </div>
                 </div>
@@ -255,4 +264,20 @@ function copyTextField(id, btn) {
         </div>
     </div>
 </div>
+<script>
+(() => {
+    const typeSelect = document.getElementById('newProfessionalType');
+    const feeField = document.getElementById('consultationFeeField');
+    const feeInput = document.getElementById('newConsultationFee');
+    const phoneField = document.getElementById('payoutPhoneField');
+    const updatePaidFields = () => {
+        const isPaidTherapist = typeSelect.value === 'paid_therapist';
+        feeField.hidden = !isPaidTherapist;
+        phoneField.hidden = !isPaidTherapist;
+        feeInput.required = isPaidTherapist;
+    };
+    typeSelect.addEventListener('change', updatePaidFields);
+    updatePaidFields();
+})();
+</script>
 {% endblock %}

@@ -100,3 +100,164 @@ class LiveNotificationsAndCommunityToastTests(TestCase):
         self.assertRedirects(del_res, reverse('notifications:notifications'))
         self.assertFalse(UserReminder.objects.filter(id=rem.id).exists())
 
+    def test_expired_scheduled_reminders_disappear_but_custom_and_recurring_remain(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import UserReminder
+
+        yesterday = timezone.localdate() - timedelta(days=1)
+        expired = UserReminder.objects.create(
+            user=self.alice,
+            title='Expired Mood Check-in',
+            reminder_type='mood',
+            reminder_date=yesterday,
+            is_active=True,
+        )
+        custom = UserReminder.objects.create(
+            user=self.alice,
+            title='Custom Reminder',
+            reminder_type='custom',
+            reminder_date=yesterday,
+            is_active=True,
+        )
+        recurring = UserReminder.objects.create(
+            user=self.alice,
+            title='Daily Exercise',
+            reminder_type='exercise',
+            reminder_date=yesterday,
+            is_recurring=True,
+            is_active=True,
+        )
+        other_user_reminder = UserReminder.objects.create(
+            user=self.bob,
+            title='Bob Reminder',
+            reminder_type='mood',
+            reminder_date=yesterday,
+            is_active=True,
+        )
+
+        self.client.force_login(self.alice)
+        response = self.client.get(reverse('notifications:notifications'))
+        self.assertEqual(response.status_code, 200)
+        visible_ids = {reminder.id for reminder in response.context['reminders']}
+        self.assertNotIn(expired.id, visible_ids)
+        self.assertIn(custom.id, visible_ids)
+        self.assertIn(recurring.id, visible_ids)
+        self.assertNotIn(other_user_reminder.id, visible_ids)
+        self.assertTrue(UserReminder.objects.filter(id=expired.id, is_active=True).exists())
+
+    def test_group_session_reminder_notifies_all_registered_members_once(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.community.models import GroupCounsellingRegistration, GroupCounsellingSession
+        from apps.therapists.models import Therapist
+
+        facilitator_user = User.objects.create_user(
+            username='reminder_facilitator',
+            email='reminder-facilitator@example.test',
+            password='safe-password-123',
+            role='therapist',
+        )
+        facilitator = Therapist.objects.create(
+            user=facilitator_user,
+            name='Verified Facilitator',
+            is_active=True,
+            is_verified=True,
+        )
+        session = GroupCounsellingSession.objects.create(
+            title='Stress Support',
+            description='A facilitated group.',
+            category='stress_management',
+            facilitator=facilitator,
+            starts_at=timezone.now() + timedelta(hours=12),
+            capacity=8,
+            session_format='physical',
+            venue='Room 1',
+        )
+        GroupCounsellingRegistration.objects.create(session=session, participant=self.alice)
+        GroupCounsellingRegistration.objects.create(session=session, participant=self.bob)
+
+        self.client.force_login(self.alice)
+        first_pulse = self.client.get(reverse('notifications:live_pulse'))
+        self.assertEqual(first_pulse.status_code, 200)
+        self.assertEqual(
+            Notification.objects.filter(title__icontains='Group session reminder').count(),
+            2,
+        )
+
+        second_pulse = self.client.get(reverse('notifications:live_pulse'))
+        self.assertEqual(second_pulse.status_code, 200)
+        self.assertEqual(
+            Notification.objects.filter(title__icontains='Group session reminder').count(),
+            2,
+        )
+        session.refresh_from_db()
+        self.assertIsNotNone(session.reminder_sent_at)
+
+    def test_group_start_reminder_targets_unvisited_participant_once_with_room_link(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.community.models import GroupCounsellingRegistration, GroupCounsellingSession
+        from apps.therapists.models import Therapist
+
+        facilitator_user = User.objects.create_user(
+            username='start_reminder_facilitator',
+            email='start-reminder-facilitator@example.test',
+            password='safe-password-123',
+            role='therapist',
+        )
+        facilitator = Therapist.objects.create(
+            user=facilitator_user,
+            name='Start Reminder Facilitator',
+            is_active=True,
+            is_verified=True,
+        )
+        session = GroupCounsellingSession.objects.create(
+            title='Starting Now',
+            description='A facilitated group.',
+            category='stress_management',
+            facilitator=facilitator,
+            starts_at=timezone.now() - timedelta(minutes=2),
+            capacity=8,
+            session_format='virtual',
+        )
+        registration = GroupCounsellingRegistration.objects.create(
+            session=session,
+            participant=self.alice,
+        )
+        already_opened = GroupCounsellingSession.objects.create(
+            title='Already Opened',
+            description='A facilitated group.',
+            category='stress_management',
+            facilitator=facilitator,
+            starts_at=timezone.now() - timedelta(minutes=2),
+            capacity=8,
+            session_format='virtual',
+        )
+        GroupCounsellingRegistration.objects.create(
+            session=already_opened,
+            participant=self.alice,
+            room_joined_at=timezone.now() - timedelta(minutes=10),
+        )
+
+        self.client.force_login(self.alice)
+        first_pulse = self.client.get(reverse('notifications:live_pulse'))
+        self.assertEqual(first_pulse.status_code, 200)
+        due = first_pulse.json()['due_reminders']
+        self.assertEqual(len(due), 1)
+        self.assertEqual(
+            due[0]['link'],
+            reverse('community:group_counselling_room', args=[session.id]),
+        )
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.alice,
+                title__icontains='Your group session is starting',
+                link=due[0]['link'],
+            ).exists()
+        )
+
+        self.assertEqual(self.client.get(reverse('notifications:live_pulse')).json()['due_reminders'], [])
+        registration.refresh_from_db()
+        self.assertIsNotNone(registration.start_reminder_sent_at)
+

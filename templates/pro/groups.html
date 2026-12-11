@@ -1,0 +1,103 @@
+{% extends 'pro/base.html' %}
+{% block title %}Group Counselling{% endblock %}
+{% block page_title %}Group Counselling{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div><h3 class="fw-bold mb-1">Group Counselling</h3><p class="text-secondary mb-0">Schedule facilitated sessions and manage registrations and attendance.</p></div>
+  <span class="badge rounded-pill bg-success bg-opacity-10 text-success">Free registration</span>
+</div>
+<div class="card-panel mb-4">
+  <h5 class="fw-bold mb-3">Create a group session</h5>
+  <form method="post" class="row g-3">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="create">
+    {% if is_group_admin %}
+    <div class="col-md-6"><label class="form-label">Verified facilitator</label><select class="form-select" name="facilitator_id" required><option value="">Select a facilitator</option>{% for person in facilitators %}<option value="{{ person.id }}">{{ person.name }} — {{ person.get_professional_type_display }}</option>{% endfor %}</select></div>
+    {% endif %}
+    <div class="col-md-6"><label class="form-label">Session title</label><input class="form-control" name="title" maxlength="200" required></div>
+    <div class="col-md-6"><label class="form-label">Topic</label><select class="form-select" name="category" required>{% for value, label in categories %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
+    <div class="col-md-6"><label class="form-label">Date and start time</label><input type="datetime-local" class="form-control" name="starts_at" required></div>
+    <div class="col-md-6"><label class="form-label">Registration closes (optional)</label><input type="datetime-local" class="form-control" name="registration_deadline"><div class="form-text">If left blank, registration closes when the session starts.</div></div>
+    <div class="col-md-3"><label class="form-label">Duration (minutes)</label><input type="number" class="form-control" name="duration_minutes" min="15" max="180" value="60" required></div>
+    <div class="col-md-3"><label class="form-label">Participant capacity</label><input type="number" class="form-control" name="capacity" min="2" max="100" value="12" required></div>
+    <div class="col-md-6"><label class="form-label">Format</label><select class="form-select" name="session_format" id="groupSessionFormat" required><option value="virtual">Virtual</option><option value="physical">In person</option></select></div>
+    <div class="col-md-6" id="groupMeetingField"><label class="form-label">External meeting link (optional)</label><input type="url" class="form-control" name="virtual_meeting_url" placeholder="https://..."></div>
+    <div class="col-md-6 d-none" id="groupVenueField"><label class="form-label">Venue</label><input class="form-control" name="venue" maxlength="255"></div>
+    <div class="col-12"><label class="form-label">Description and expectations</label><textarea class="form-control" name="description" rows="3" required></textarea></div>
+    <div class="col-12"><label class="form-label">Optional resource URLs (one per line)</label><textarea class="form-control" name="resources" rows="2"></textarea></div>
+    <div class="col-12"><button class="btn btn-primary">Publish group session</button></div>
+  </form>
+</div>
+
+<h4 class="fw-bold mb-3">Scheduled sessions</h4>
+{% for session in sessions %}
+<section class="card-panel mb-3">
+  <div class="d-flex flex-wrap justify-content-between gap-2">
+    <div><span class="badge bg-primary bg-opacity-10 text-primary">{{ session.get_category_display }}</span><span class="badge bg-light text-dark ms-1">{{ session.get_status_display }}</span><h5 class="fw-bold mt-2 mb-1">{{ session.title }}</h5><p class="small text-secondary mb-2">{{ session.starts_at|date:"M d, Y · g:i A" }}{% if session.status == 'scheduled' and session.starts_at > now %} · <span class="session-countdown" data-start="{{ session.starts_at|date:'c' }}">Starts in {{ session.starts_at|timeuntil:now }}</span>{% endif %} · {{ session.get_session_format_display }} · {{ session.registered_count }} / {{ session.capacity }}</p><p class="small text-secondary mb-2">Registration closes {{ session.registration_closes_at|date:"M d, Y · g:i A" }} · <span class="registration-status" data-deadline="{{ session.registration_closes_at|date:'c' }}">{% if session.registration_open %}Open{% else %}Registration closed{% endif %}</span></p>{% if is_group_admin %}<small class="text-secondary">Facilitator: {{ session.facilitator.name }}</small>{% endif %}</div>
+    <div class="d-flex gap-2">
+      {% if session.live_room_open %}<a class="btn btn-sm btn-success" href="{% url 'community:group_counselling_room' session.id %}">Open live room</a>{% endif %}
+      {% if session.status == 'scheduled' and session.starts_at <= now %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="complete_session"><input type="hidden" name="session_id" value="{{ session.id }}"><button class="btn btn-sm btn-outline-success">Mark complete</button></form>{% endif %}
+      {% if session.status == 'scheduled' %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="cancel_session"><input type="hidden" name="session_id" value="{{ session.id }}"><button class="btn btn-sm btn-outline-danger">Cancel session</button></form>{% endif %}
+    </div>
+  </div>
+  {% if session.status == 'scheduled' %}
+  <form method="post" class="row g-2 align-items-end mt-2">
+    {% csrf_token %}<input type="hidden" name="action" value="reschedule"><input type="hidden" name="session_id" value="{{ session.id }}">
+    <div class="col-sm-8"><label class="form-label small" for="reschedule-{{ session.id }}">Change start time</label><input id="reschedule-{{ session.id }}" type="datetime-local" class="form-control form-control-sm" name="starts_at" required></div>
+    <div class="col-sm-4"><button class="btn btn-sm btn-outline-primary">Reschedule &amp; notify</button></div>
+  </form>
+  {% endif %}
+  <div class="table-responsive mt-3"><table class="table table-sm align-middle"><thead><tr><th>Participant</th><th>Status</th><th>Attendance</th></tr></thead><tbody>
+    {% for registration in session.registrations.all %}{% if registration.status != 'cancelled' %}
+    <tr><td><strong>{{ registration.attendee_name|default:registration.participant.display_title|default:registration.participant.username }}</strong>{% if registration.anonymous_to_participants %}<div class="small text-secondary">Anonymous to other participants</div>{% endif %}<div class="small text-secondary">{{ registration.attendee_email|default:registration.participant.email }}</div>{% if registration.private_feedback %}<div class="small text-secondary mt-1"><strong>Private feedback:</strong> {{ registration.private_feedback }}</div>{% endif %}</td><td>{{ registration.get_status_display }}</td><td>{% if session.status == 'completed' %}<form method="post" class="d-flex gap-2">{% csrf_token %}<input type="hidden" name="action" value="attendance"><input type="hidden" name="session_id" value="{{ session.id }}"><input type="hidden" name="registration_id" value="{{ registration.id }}"><select class="form-select form-select-sm" name="status"><option value="attended" {% if registration.status == 'attended' %}selected{% endif %}>Attended</option><option value="absent" {% if registration.status == 'absent' %}selected{% endif %}>Absent</option></select><button class="btn btn-sm btn-outline-primary">Save</button></form>{% else %}{{ registration.get_status_display }}{% endif %}</td></tr>
+    {% endif %}{% empty %}<tr><td colspan="3" class="text-secondary">No registrations yet.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% empty %}
+<div class="card-panel text-secondary">No group sessions have been scheduled.</div>
+{% endfor %}
+{% endblock %}
+{% block extra_js %}
+<script>
+  const groupFormat = document.getElementById('groupSessionFormat');
+  const meetingField = document.getElementById('groupMeetingField');
+  const venueField = document.getElementById('groupVenueField');
+  const startsAtField = document.querySelector('[name="starts_at"]');
+  const registrationDeadlineField = document.querySelector('[name="registration_deadline"]');
+  function updateGroupFormatFields() {
+    const virtual = groupFormat.value === 'virtual';
+    meetingField.classList.toggle('d-none', !virtual);
+    venueField.classList.toggle('d-none', virtual);
+    meetingField.querySelector('input').required = false;
+    venueField.querySelector('input').required = !virtual;
+  }
+  groupFormat.addEventListener('change', updateGroupFormatFields);
+  updateGroupFormatFields();
+  startsAtField.addEventListener('change', () => {
+    registrationDeadlineField.max = startsAtField.value;
+  });
+  document.querySelectorAll('.session-countdown').forEach(element => {
+    const start = new Date(element.dataset.start).getTime();
+    const updateCountdown = () => {
+      const seconds = Math.max(0, Math.floor((start - Date.now()) / 1000));
+      const days = Math.floor(seconds / 86400);
+      const hours = Math.floor((seconds % 86400) / 3600);
+      const minutes = Math.floor((seconds % 3600) / 60);
+      if (days) element.textContent = `Starts in ${days} ${days === 1 ? 'day' : 'days'}`;
+      else if (hours) element.textContent = `Starts in ${hours}h ${minutes}m`;
+      else if (minutes) element.textContent = `Starts in ${minutes} min`;
+      else element.textContent = seconds ? 'Starts in less than a minute' : 'Session started';
+    };
+    updateCountdown();
+    window.setInterval(updateCountdown, 30000);
+  });
+  document.querySelectorAll('.registration-status').forEach(element => {
+    const deadline = new Date(element.dataset.deadline).getTime();
+    const updateStatus = () => {
+      if (Date.now() >= deadline) element.textContent = 'Registration closed';
+    };
+    updateStatus();
+    window.setInterval(updateStatus, 15000);
+  });
+</script>
+{% endblock %}

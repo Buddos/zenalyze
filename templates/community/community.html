@@ -403,12 +403,13 @@
         <p class="community-hero-desc">
             A compassionate, judgement-free sanctuary to connect, share wisdom, and uplift each other. Whether you are reflecting on personal growth or need a friendly ear, you belong here.
         </p>
+        <p class="small text-secondary mb-0 mt-2">Peer support is community connection, not professional therapy. Members are peers and may not be trained counsellors.</p>
         <div class="hero-stat-badges">
             <span class="hero-stat-pill">
                 <i class="bi bi-card-text text-primary"></i> {{ posts|length }} Stories Shared
             </span>
             <span class="hero-stat-pill">
-                <span class="live-indicator-dot"></span> Live Peer Community Active
+                <span class="live-indicator-dot"></span> Peer Support Community
             </span>
             <span class="hero-stat-pill">
                 <i class="bi bi-shield-check text-success"></i> Safe Space Moderation
@@ -422,7 +423,10 @@
             <i class="bi bi-plus-circle-fill"></i> Share Your Story
         </button>
         <a href="{% url 'community:anonymous_chat' %}" class="btn btn-outline-secondary d-flex align-items-center justify-content-center gap-2" style="border-radius: 14px; padding: 0.65rem 1.5rem; font-weight: 600;">
-            <i class="bi bi-incognito text-primary"></i> 1-on-1 Anonymous Chat
+            <i class="bi bi-incognito text-primary"></i> Anonymous Chat
+        </a>
+        <a href="{% url 'community:group_counselling' %}" class="btn btn-outline-primary d-flex align-items-center justify-content-center gap-2" style="border-radius: 14px; padding: 0.65rem 1.5rem; font-weight: 600;">
+            <i class="bi bi-people text-primary"></i> Group Counselling
         </a>
     </div>
 </div>
@@ -440,26 +444,30 @@
 
 <!-- ================= SECTION 1: DISCUSSIONS TAB ================= -->
 <div id="sectionDiscussions" class="{% if active_tab == 'chat' %}d-none{% endif %}">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <form method="get" action="{% url 'community:community' %}" class="d-flex flex-wrap gap-2">
+            <input type="hidden" name="category" value="{{ current_category|default:'all' }}">
+            <input class="form-control form-control-sm" name="q" value="{{ search_query }}" placeholder="Search posts..." aria-label="Search peer support posts">
+            <select class="form-select form-select-sm" name="feed" aria-label="Feed order">
+                <option value="recent" {% if current_feed == 'recent' %}selected{% endif %}>Recent</option>
+                <option value="trending" {% if current_feed == 'trending' %}selected{% endif %}>Trending discussions</option>
+                <option value="saved" {% if current_feed == 'saved' %}selected{% endif %}>Saved posts</option>
+            </select>
+            <button class="btn btn-sm btn-primary" type="submit">Apply</button>
+        </form>
+        <a href="{% url 'community:community_safety' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-shield-lock me-1"></i>Safety &amp; blocked users</a>
+    </div>
+
     <!-- Category Filter Pills -->
     <div class="category-scroll-wrap">
         <a href="{% url 'community:community' %}" class="cat-btn {% if not current_category or current_category == 'all' %}active{% endif %}">
             <i class="bi bi-grid-fill"></i> All Discussions
         </a>
-        <a href="{% url 'community:community' %}?category=General" class="cat-btn {% if current_category == 'General' %}active{% endif %}">
-            <i class="bi bi-chat-heart"></i> General
+        {% for category_value, category_label in community_categories %}
+        <a href="{% url 'community:community' %}?category={{ category_value|urlencode }}" class="cat-btn {% if current_category == category_value %}active{% endif %}">
+            {{ category_label }}
         </a>
-        <a href="{% url 'community:community' %}?category=Mental Health" class="cat-btn {% if current_category == 'Mental Health' %}active{% endif %}">
-            <i class="bi bi-heart-pulse"></i> Mental Health
-        </a>
-        <a href="{% url 'community:community' %}?category=Mindfulness" class="cat-btn {% if current_category == 'Mindfulness' %}active{% endif %}">
-            <i class="bi bi-flower1"></i> Mindfulness
-        </a>
-        <a href="{% url 'community:community' %}?category=Anxiety & Stress" class="cat-btn {% if current_category == 'Anxiety & Stress' %}active{% endif %}">
-            <i class="bi bi-cloud-rain"></i> Anxiety & Stress
-        </a>
-        <a href="{% url 'community:community' %}?category=Gratitude" class="cat-btn {% if current_category == 'Gratitude' %}active{% endif %}">
-            <i class="bi bi-stars"></i> Gratitude & Wins
-        </a>
+        {% endfor %}
     </div>
 
     <!-- Forum Layout (Posts + Sidebar) -->
@@ -514,6 +522,9 @@
                     <button class="post-action-btn {% if post.id in user_liked_post_ids %}liked{% endif %}" onclick="toggleLikePost({{ post.id }}, this)">
                         <i class="bi bi-heart-fill"></i> <span class="like-count">{{ post.likes_count }}</span>
                     </button>
+                    <button class="post-action-btn {% if post.id in user_bookmarked_post_ids %}liked{% endif %}" onclick="toggleBookmarkPost({{ post.id }}, this)">
+                        <i class="bi bi-bookmark-fill"></i> <span class="bookmark-label">{% if post.id in user_bookmarked_post_ids %}Saved{% else %}Save{% endif %}</span>
+                    </button>
                     <button class="post-action-btn" onclick="toggleComments({{ post.id }})">
                         <i class="bi bi-chat-text"></i> {{ post.comments.count }} Comments
                     </button>
@@ -522,6 +533,12 @@
                         {% csrf_token %}
                         <button type="submit" class="post-action-btn" title="Report this post">
                             <i class="bi bi-flag"></i> Report
+                        </button>
+                    </form>
+                    <form method="POST" action="{% url 'community:block_user' post.user_id %}">
+                        {% csrf_token %}
+                        <button type="submit" class="post-action-btn text-danger" title="Block this user">
+                            <i class="bi bi-person-slash"></i> Block
                         </button>
                     </form>
                     {% endif %}
@@ -771,11 +788,9 @@
                     <div class="mb-3">
                         <label class="form-label text-secondary small fw-semibold">Discussion Topic</label>
                         <select name="category" class="form-select" style="border-radius: 12px;">
-                            <option value="General">General Reflection</option>
-                            <option value="Mental Health">Mental Health</option>
-                            <option value="Mindfulness">Mindfulness & Meditation</option>
-                            <option value="Anxiety & Stress">Anxiety & Stress Relief</option>
-                            <option value="Gratitude">Gratitude & Wins</option>
+                            {% for category_value, category_label in community_categories %}
+                            <option value="{{ category_value }}">{{ category_label }}</option>
+                            {% endfor %}
                         </select>
                     </div>
                     <div class="mb-3">
@@ -1000,6 +1015,20 @@
             }
         })
         .catch(err => console.error(err));
+    }
+
+    function toggleBookmarkPost(postId, btn) {
+        fetch(`/community/post/${postId}/bookmark/`, {
+            method: 'POST',
+            headers: { 'X-CSRFToken': '{{ csrf_token }}', 'X-Requested-With': 'XMLHttpRequest' }
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.status !== 'ok') return;
+            btn.classList.toggle('liked', data.saved);
+            btn.querySelector('.bookmark-label').textContent = data.saved ? 'Saved' : 'Save';
+        })
+        .catch(error => console.error(error));
     }
 
     // Toggle comments dropdown

@@ -72,6 +72,7 @@ Zenalyze is a full-stack **mental health & wellness platform** built with **Djan
 - Categorized discussions (anxiety, depression, self-care, relationships, mindfulness)
 - Post likes, comments, and moderation system
 - Anonymous peer chat sessions
+- Professionally facilitated group counselling with scheduled registration
 
 ### 🏥 Therapy
 - Verified therapist directory with profiles
@@ -106,8 +107,13 @@ Zenalyze is a full-stack **mental health & wellness platform** built with **Djan
 | **DB Driver** | psycopg2-binary |
 | **Environment Config** | python-dotenv |
 | **DB URL Parsing** | dj-database-url |
+| **Group Video Rooms** | LiveKit Cloud (`livekit-api`) |
 | **Frontend** | HTML5, Vanilla CSS, JavaScript |
 | **Icons** | Bootstrap Icons |
+
+### Group counselling video rooms
+
+Virtual group counselling uses LiveKit for real-time video, audio, screen sharing, and room-only chat. Django issues short-lived access tokens only to the assigned verified facilitator and registered participants during the session window. Set `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` in the deployment environment; keep the API secret server-side and out of source control. Sessions are not recorded by Zenalyze.
 
 
 

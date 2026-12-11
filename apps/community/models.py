@@ -1,7 +1,7 @@
 from django.db import models
 from django.conf import settings
-from django.core.validators import FileExtensionValidator
 from django.utils import timezone
+from django.core.validators import FileExtensionValidator
 
 
 class MediaAsset(models.Model):
@@ -165,9 +165,16 @@ class AnonymousChatSession(models.Model):
     participant2 = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='anon_sessions_2')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='waiting')
     topic = models.CharField(max_length=80, default='General Support', blank=True)
+    participant1_topics = models.JSONField(default=list, blank=True)
+    participant2_topics = models.JSONField(default=list, blank=True)
+    participant1_support_preference = models.CharField(max_length=24, default='open')
+    participant2_support_preference = models.CharField(max_length=24, default='open')
     participant1_typing_at = models.DateTimeField(null=True, blank=True)
     participant2_typing_at = models.DateTimeField(null=True, blank=True)
+    participant1_public_key = models.TextField(blank=True, default='')
+    participant2_public_key = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
+    last_activity_at = models.DateTimeField(default=timezone.now)
     ended_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -180,7 +187,7 @@ class AnonymousChatSession(models.Model):
 class AnonymousMessage(models.Model):
     session = models.ForeignKey(AnonymousChatSession, on_delete=models.CASCADE, related_name='messages')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    message_text = models.TextField()
+    message_ciphertext = models.TextField()
     is_anonymous = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -285,3 +292,186 @@ class ChatBlacklist(models.Model):
         else:
             state = f'Suspended ({self.remaining_duration_label()})'
         return f"{self.user.username} ({state}: {self.category})"
+
+
+class CommunityBlock(models.Model):
+    blocker = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='community_blocks_created',
+    )
+    blocked_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='community_blocks_received',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['blocker', 'blocked_user'], name='unique_community_user_block'),
+        ]
+
+    def __str__(self):
+        return f'{self.blocker_id} blocks {self.blocked_user_id}'
+
+
+class PostBookmark(models.Model):
+    post = models.ForeignKey(CommunityPost, on_delete=models.CASCADE, related_name='bookmarks')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='community_bookmarks')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['post', 'user'], name='unique_community_post_bookmark'),
+        ]
+
+
+class AnonymousChatReport(models.Model):
+    session = models.ForeignKey(
+        AnonymousChatSession,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='reports',
+    )
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='anonymous_chat_reports',
+    )
+    reported_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='anonymous_chat_reports_received',
+    )
+    reason = models.CharField(max_length=100)
+    details = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'Anonymous chat report by {self.reporter_id}'
+
+
+class GroupCounsellingSession(models.Model):
+    CATEGORY_CHOICES = [
+        ('stress_management', 'Stress Management'),
+        ('anxiety_support', 'Anxiety Support'),
+        ('depression_support', 'Depression Support'),
+        ('relationships', 'Relationship and Family Challenges'),
+        ('grief_loss', 'Grief and Loss'),
+        ('self_esteem', 'Self-Esteem and Confidence'),
+        ('student_wellbeing', 'University Student Wellbeing'),
+        ('emotional_regulation', 'Emotional Regulation'),
+        ('personal_development', 'Personal Development'),
+    ]
+    FORMAT_CHOICES = [
+        ('virtual', 'Virtual'),
+        ('physical', 'In person'),
+    ]
+    STATUS_CHOICES = [
+        ('scheduled', 'Scheduled'),
+        ('cancelled', 'Cancelled'),
+        ('completed', 'Completed'),
+    ]
+
+    title = models.CharField(max_length=200)
+    description = models.TextField()
+    category = models.CharField(max_length=40, choices=CATEGORY_CHOICES)
+    facilitator = models.ForeignKey(
+        'therapists.Therapist',
+        on_delete=models.PROTECT,
+        related_name='group_counselling_sessions',
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='created_group_counselling_sessions',
+    )
+    starts_at = models.DateTimeField()
+    duration_minutes = models.PositiveSmallIntegerField(default=60)
+    capacity = models.PositiveSmallIntegerField(default=12)
+    session_format = models.CharField(max_length=10, choices=FORMAT_CHOICES)
+    venue = models.CharField(max_length=255, blank=True)
+    virtual_meeting_url = models.URLField(max_length=500, blank=True)
+    resources = models.TextField(blank=True, help_text='Optional resource links, one per line.')
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='scheduled')
+    reminder_sent_at = models.DateTimeField(null=True, blank=True)
+    registration_deadline = models.DateTimeField(null=True, blank=True)
+    room_started_at = models.DateTimeField(null=True, blank=True)
+    start_reminder_sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['starts_at']
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def registration_closes_at(self):
+        return self.registration_deadline or self.starts_at
+
+    def registration_is_open(self, now=None):
+        now = now or timezone.now()
+        return (
+            self.status == 'scheduled'
+            and now < self.registration_closes_at
+            and now < self.starts_at
+        )
+
+    @property
+    def registered_count(self):
+        prefetched_registrations = getattr(self, '_prefetched_objects_cache', {}).get('registrations')
+        if prefetched_registrations is not None:
+            return sum(
+                registration.status in ('registered', 'attended')
+                for registration in prefetched_registrations
+            )
+        return self.registrations.filter(status__in=['registered', 'attended']).count()
+
+    @property
+    def is_full(self):
+        return self.registered_count >= self.capacity
+
+
+class GroupCounsellingRegistration(models.Model):
+    STATUS_CHOICES = [
+        ('registered', 'Registered'),
+        ('cancelled', 'Cancelled'),
+        ('attended', 'Attended'),
+        ('absent', 'Absent'),
+    ]
+
+    session = models.ForeignKey(
+        GroupCounsellingSession,
+        on_delete=models.CASCADE,
+        related_name='registrations',
+    )
+    participant = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='group_counselling_registrations',
+    )
+    attendee_name = models.CharField(max_length=150, blank=True, default='')
+    attendee_email = models.EmailField(max_length=254, blank=True, default='')
+    anonymous_to_participants = models.BooleanField(default=False)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='registered')
+    private_feedback = models.TextField(blank=True)
+    room_joined_at = models.DateTimeField(null=True, blank=True)
+    admitted_at = models.DateTimeField(null=True, blank=True)
+    start_reminder_sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['session', 'participant'], name='unique_group_counselling_registration'),
+        ]

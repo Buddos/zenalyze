@@ -1,0 +1,57 @@
+{% extends 'pro/base.html' %}
+{% block title %}Earnings &amp; Payouts{% endblock %}
+{% block page_title %}Earnings &amp; Payouts{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+  <div>
+    <h3 class="fw-bold mb-1">Earnings &amp; Payouts</h3>
+    <p class="text-secondary mb-0">Review your wallet balance and recent transactions.</p>
+  </div>
+  <a class="btn btn-outline-primary rounded-pill" href="{% url 'professional_portal:appointments' %}">View appointments</a>
+</div>
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3"><div class="card-panel h-100"><div class="text-secondary small">Available balance</div><strong class="fs-4 d-block mt-1">{{ wallet.currency|default:'KES' }} {{ wallet.available_balance|default:'0.00'|floatformat:2 }}</strong></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card-panel h-100"><div class="text-secondary small">Pending escrow</div><strong class="fs-4 d-block mt-1">{{ wallet.currency|default:'KES' }} {{ wallet.pending_balance|default:'0.00'|floatformat:2 }}</strong></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card-panel h-100"><div class="text-secondary small">Total earned</div><strong class="fs-4 d-block mt-1">{{ wallet.currency|default:'KES' }} {{ wallet.total_earned|default:'0.00'|floatformat:2 }}</strong></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card-panel h-100"><div class="text-secondary small">Total withdrawn</div><strong class="fs-4 d-block mt-1">{{ wallet.currency|default:'KES' }} {{ wallet.total_withdrawn|default:'0.00'|floatformat:2 }}</strong></div></div>
+</div>
+{% if therapist.is_paid_professional and therapist.is_verified %}
+  <section class="card-panel mb-4">
+    <h5 class="fw-bold mb-2">Request a payout</h5>
+    <p class="text-secondary small">Withdraw available earnings to your M-Pesa number.</p>
+    <form method="post" action="{% url 'therapists:request_payout' %}" class="row g-3 align-items-end">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="portal_earnings">
+      <div class="col-md-4"><label class="form-label" for="payoutAmount">Amount ({{ wallet.currency|default:'KES' }})</label><input id="payoutAmount" class="form-control" type="number" name="amount" min="1" step="0.01" max="{{ wallet.available_balance|default:'0' }}" required></div>
+      <div class="col-md-4"><label class="form-label" for="payoutPhone">M-Pesa number</label><input id="payoutPhone" class="form-control" type="tel" name="payout_phone" value="{{ wallet.payout_phone|default:'' }}" placeholder="0712345678" required></div>
+      <div class="col-md-4"><button class="btn btn-primary rounded-pill w-100" type="submit" {% if not wallet or wallet.available_balance <= 0 %}disabled{% endif %}>Request payout</button></div>
+    </form>
+  </section>
+{% elif not therapist.is_paid_professional %}
+  <div class="alert alert-info" role="status">This professional role does not receive session payments or payouts.</div>
+{% else %}
+  <div class="alert alert-info" role="status">Payout requests become available after your professional credentials are verified.</div>
+{% endif %}
+<section class="card-panel">
+  <h5 class="fw-bold mb-3">Transaction history</h5>
+  {% if transactions %}
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead><tr><th>Transaction</th><th>Description</th><th>Amount</th><th>Date</th></tr></thead>
+        <tbody>
+          {% for item in transactions %}
+            <tr>
+              <td>{{ item.get_tx_type_display }}</td>
+              <td>{{ item.description }}</td>
+              <td class="{% if item.tx_type == 'payout' %}text-danger{% else %}text-success{% endif %}">{{ item.net_amount|floatformat:2 }} {{ wallet.currency|default:'KES' }}</td>
+              <td>{{ item.created_at|date:'M j, Y' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="text-secondary mb-0">No wallet transactions yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

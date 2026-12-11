@@ -24,7 +24,6 @@ from PIL import Image, UnidentifiedImageError
 
 from apps.notifications.models import Notification
 from apps.therapists.models import Therapist
-from apps.therapists.payments import get_or_create_therapist_wallet, normalize_kenyan_phone
 from .models import User, UserSettings, UserActivityLog
 
 logger = logging.getLogger(__name__)
@@ -106,7 +105,7 @@ def _post_login_redirect_target(user, next_url=''):
     if getattr(user, 'is_admin_user', False) or user.is_superuser or user.is_staff:
         return 'administration:dashboard'
     if getattr(user, 'role', '') == 'therapist':
-        return 'therapists:portal_dashboard'
+        return '/pro/'
     return 'wellness:dashboard'
 
 
@@ -231,12 +230,14 @@ def register_view(request):
         credentials = request.POST.get('credentials', '').strip()
         languages = request.POST.get('languages', '').strip() or 'English, Swahili'
         bio = request.POST.get('bio', '').strip()
-        payout_phone = request.POST.get('payout_phone', '').strip()
+        professional_type = request.POST.get('professional_type', 'school_counsellor').strip()
 
         if not username or not email or not password:
             messages.error(request, "Please fill in all required fields.")
+        elif role_mode == 'therapist' and professional_type not in ('school_counsellor', 'volunteer_counsellor'):
+            messages.error(request, "Choose School Counsellor or Volunteer Counsellor for a professional application.")
         elif role_mode == 'therapist' and (not specialization or not credentials):
-            messages.error(request, "Therapists must provide their specialization and license/certification details for admin verification.")
+            messages.error(request, "Counsellors must provide their specialization and credential details for admin review.")
         elif password != confirm_password:
             messages.error(request, "Passwords do not match.")
         elif len(password) < 8:
@@ -246,15 +247,10 @@ def register_view(request):
         elif User.objects.filter(email=email).exists():
             messages.error(request, "An account with this email address already exists.")
         elif role_mode == 'therapist':
-            from decimal import Decimal, InvalidOperation
             try:
                 experience_years = max(0, int(request.POST.get('experience_years', 1) or 1))
             except (TypeError, ValueError):
                 experience_years = 1
-            try:
-                consultation_fee = max(Decimal('0.00'), Decimal((request.POST.get('consultation_fee') or '1500').strip()))
-            except (InvalidOperation, ValueError):
-                consultation_fee = Decimal('1500.00')
 
             user = User.objects.create_user(
                 username=username,
@@ -273,21 +269,17 @@ def register_view(request):
                 experience_years=experience_years,
                 bio=bio or 'Pending verification.',
                 email=email,
-                phone=normalize_kenyan_phone(payout_phone) or payout_phone[:50],
                 languages_spoken=languages[:255],
-                consultation_fee=consultation_fee,
+                consultation_fee=0,
+                professional_type=professional_type,
                 is_verified=False,
                 is_active=False,
             )
-            wallet = get_or_create_therapist_wallet(therapist)
-            if payout_phone:
-                wallet.payout_phone = normalize_kenyan_phone(payout_phone) or payout_phone[:30]
-                wallet.save(update_fields=['payout_phone'])
 
             UserActivityLog.objects.create(
                 user=user,
                 action='therapist_application',
-                details=f'Pending therapist verification: {specialization[:100]}',
+                details=f'Pending {therapist.get_professional_type_display()} review: {specialization[:100]}',
                 ip_address=request.META.get('REMOTE_ADDR'),
             )
             admin_recipients = list(
@@ -301,7 +293,7 @@ def register_view(request):
                         title='New Therapist Application Pending Review',
                         message=(
                             f'{full_name or username} ({specialization}) has submitted '
-                            'a therapist application for credential review and approval.'
+                            f'a {therapist.get_professional_type_display().lower()} application for review and approval.'
                         ),
                         link='/admin/users/',
                     )
@@ -310,7 +302,7 @@ def register_view(request):
             messages.success(
                 request,
                 (
-                    "Thank you for applying to join the Zenalyze Therapist Network. "
+                    "Thank you for applying to join the Zenalyze professional network. "
                     "Our administration team has been notified and is reviewing your credentials. "
                     "You will be able to sign in once your verification is approved."
                 ),
@@ -411,9 +403,12 @@ def suspended_view(request):
     }, status=403)
 
 @login_required
-def profile_view(request):
+def profile_view(request, *, portal=False):
     from apps.wellness.models import MoodEntry
     user = request.user
+    therapist = getattr(user, 'therapist_profile', None) if portal else None
+    profile_url = 'professional_portal:profile' if portal else 'accounts:profile'
+    template_name = 'pro/profile.html' if portal else 'accounts/profile.html'
     if request.method == 'POST':
         full_name = request.POST.get('full_name')
         if full_name is not None:
@@ -426,13 +421,27 @@ def profile_view(request):
             new_email = email.strip().lower()
             if new_email and User.objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
                 messages.error(request, 'An account with that email address already exists.')
-                return redirect('accounts:profile')
+                return redirect(profile_url)
             if new_email:
                 user.email = new_email
         if 'emergency_contact_name' in request.POST:
             user.emergency_contact_name = request.POST.get('emergency_contact_name', '').strip()
         if 'emergency_contact_phone' in request.POST:
             user.emergency_contact_phone = request.POST.get('emergency_contact_phone', '').strip()
+
+        if therapist:
+            if 'professional_name' in request.POST:
+                professional_name = request.POST.get('professional_name', '').strip()
+                if professional_name:
+                    therapist.name = professional_name
+            if 'specialization' in request.POST:
+                therapist.specialization = request.POST.get('specialization', '').strip()
+            if 'bio' in request.POST:
+                therapist.bio = request.POST.get('bio', '').strip()
+            if 'professional_email' in request.POST:
+                therapist.email = request.POST.get('professional_email', '').strip().lower() or None
+            if 'professional_phone' in request.POST:
+                therapist.phone = request.POST.get('professional_phone', '').strip()
 
         avatar_error = None
         if request.POST.get('remove_avatar') == '1':
@@ -468,18 +477,25 @@ def profile_view(request):
                     avatar_error = error.messages[0]
 
         user.save()
+        if therapist:
+            therapist.save()
         if avatar_error:
             messages.error(request, avatar_error)
             messages.info(request, 'Your other profile details were saved.')
         else:
             messages.success(request, "Profile updated successfully.")
-        return redirect('accounts:profile')
+        return redirect(profile_url)
 
     mood_count = MoodEntry.objects.filter(user=user).count()
-    return render(request, 'accounts/profile.html', {
+    context = {
         'user': user,
+        'therapist': therapist,
         'mood_count': mood_count,
-    })
+        'active_nav': 'settings' if portal else '',
+    }
+    if portal:
+        context['unread_notif_count'] = Notification.objects.filter(user=user, is_read=False).count()
+    return render(request, template_name, context)
 
 
 def profile_avatar_view(request, user_id):
@@ -497,8 +513,9 @@ def profile_avatar_view(request, user_id):
     raise Http404('Profile photo not found.')
 
 @login_required
-def settings_view(request):
+def settings_view(request, *, portal=False):
     user_settings, _ = UserSettings.objects.get_or_create(user=request.user)
+    settings_url = 'professional_portal:settings' if portal else 'accounts:settings'
     
     if request.method == 'POST':
         action = request.POST.get('action', '')
@@ -518,7 +535,7 @@ def settings_view(request):
                 request.user.username = new_username
                 request.user.save(update_fields=['username'])
                 messages.success(request, f"Username changed to @{new_username}! This will be displayed in Community Chat.")
-            return redirect('accounts:settings')
+            return redirect(settings_url)
 
         elif action == 'change_password':
             old_password = request.POST.get('old_password', '')
@@ -536,7 +553,7 @@ def settings_view(request):
                 request.user.save()
                 update_session_auth_hash(request, request.user)
                 messages.success(request, "Password updated successfully.")
-            return redirect('accounts:settings')
+            return redirect(settings_url)
 
         else:
             # Also handle inline username change if submitted with preferences
@@ -561,12 +578,17 @@ def settings_view(request):
             
             request.session['user_theme'] = user_settings.theme
             messages.success(request, "Your preferences have been saved.")
-            return redirect('accounts:settings')
+            return redirect(settings_url)
         
-    return render(request, 'accounts/settings.html', {
+    context = {
         'settings': user_settings,
         'current_theme': user_settings.theme,
-    })
+        'active_nav': 'settings' if portal else '',
+    }
+    if portal:
+        context['therapist'] = getattr(request.user, 'therapist_profile', None)
+        context['unread_notif_count'] = Notification.objects.filter(user=request.user, is_read=False).count()
+    return render(request, 'pro/settings.html' if portal else 'accounts/settings.html', context)
 
 def update_theme_api(request):
     if request.method == 'POST':

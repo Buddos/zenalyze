@@ -79,18 +79,18 @@ class TherapistBookingAndWalletTests(TestCase):
         self.assertEqual(wallet.pending_balance, Decimal('2200.00'))
         self.assertEqual(wallet.available_balance, Decimal('0.00'))
 
-        self.assertTrue(
-            Notification.objects.filter(
-                user=self.therapist_user,
-                title__icontains='New Paid Booking',
-            ).exists()
+        therapist_notification = Notification.objects.get(
+            user=self.therapist_user,
+            link=reverse('professional_portal:counselor_session_room', args=[session.room_code]),
         )
-        self.assertTrue(
-            Notification.objects.filter(
-                user=self.client_user,
-                title__icontains='Session Confirmed',
-            ).exists()
+        self.assertEqual(therapist_notification.title, f'New Paid Booking: {self.client_user.username}')
+        self.assertIn('KES 2,200.00', therapist_notification.message)
+        client_notification = Notification.objects.get(
+            user=self.client_user,
+            link=reverse('professional_portal:client_session_room', args=[session.room_code]),
         )
+        self.assertEqual(client_notification.title, f'Session Confirmed with {self.therapist.name}')
+        self.assertNotEqual(therapist_notification.link, client_notification.link)
 
     def test_therapist_can_complete_session_release_funds_and_request_payout(self):
         session, _ = create_booking_with_payment(
@@ -110,7 +110,7 @@ class TherapistBookingAndWalletTests(TestCase):
         # Assigned therapist completes session -> funds move from pending to available
         self.client.force_login(self.therapist_user)
         complete_res = self.client.post(reverse('therapists:complete_session', args=[session.id]))
-        self.assertRedirects(complete_res, reverse('therapists:wallet'))
+        self.assertRedirects(complete_res, '/pro/appointments/')
 
         session.refresh_from_db()
         wallet = TherapistWallet.objects.get(therapist=self.therapist)
@@ -125,12 +125,73 @@ class TherapistBookingAndWalletTests(TestCase):
             'amount': '1000.00',
             'payout_phone': '0712345678',
         })
-        self.assertRedirects(payout_res, reverse('therapists:wallet'))
+        self.assertRedirects(payout_res, '/pro/appointments/')
 
         wallet.refresh_from_db()
         self.assertEqual(wallet.available_balance, Decimal('1200.00'))
         self.assertEqual(wallet.total_withdrawn, Decimal('1000.00'))
         self.assertEqual(WalletTransaction.objects.filter(wallet=wallet, tx_type='payout').count(), 1)
+
+    def test_counsellor_booking_is_free_and_does_not_create_payment_or_wallet(self):
+        counsellor_user = User.objects.create_user(
+            username='school_counsellor',
+            email='school-counsellor@example.test',
+            password='safe-password-123',
+            role='therapist',
+        )
+        counsellor = Therapist.objects.create(
+            user=counsellor_user,
+            name='Dr.Dashing Njugu',
+            professional_type='school_counsellor',
+            consultation_fee=Decimal('1500.00'),
+            is_verified=True,
+            is_active=True,
+        )
+        self.client.force_login(self.client_user)
+
+        response = self.client.post(reverse('therapists:book_session'), {
+            'therapist_id': counsellor.id,
+            'session_date': '2026-12-20',
+        })
+
+        self.assertRedirects(response, reverse('therapists:therapists'))
+        session = TherapySession.objects.get(user=self.client_user, therapist=counsellor)
+        self.assertEqual(session.gross_amount, Decimal('0.00'))
+        self.assertEqual(session.payment_status, 'not_required')
+        self.assertFalse(TherapyPaymentTransaction.objects.filter(session=session).exists())
+        self.assertFalse(TherapistWallet.objects.filter(therapist=counsellor).exists())
+        therapist_notification = Notification.objects.get(user=counsellor_user)
+        self.assertEqual(therapist_notification.title, f'New Booking: {self.client_user.username}')
+        self.assertIn('No payment is required', therapist_notification.message)
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.client_user,
+                title__icontains='Session Confirmed',
+            ).exists()
+        )
+
+    def test_unverified_therapist_cannot_request_payout(self):
+        unverified_user = User.objects.create_user(
+            username='pending_professional',
+            email='pending-professional@example.test',
+            password='safe-password-123',
+            role='therapist',
+        )
+        Therapist.objects.create(
+            user=unverified_user,
+            name='Pending Professional',
+            is_active=True,
+            is_verified=False,
+        )
+        self.client.force_login(unverified_user)
+
+        response = self.client.post(reverse('therapists:request_payout'), {
+            'amount': '100.00',
+            'payout_phone': '0712345678',
+        })
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(TherapistWallet.objects.filter(therapist__user=unverified_user).exists())
 
     def test_payhero_daraja_webhook_settles_pending_transaction_idempotently(self):
         session, tx = create_booking_with_payment(
@@ -176,12 +237,88 @@ class TherapistPortalAndUITests(TestCase):
             password='safe-test-pass-123',
         )
 
+    def test_normal_user_sidebar_uses_requested_groups_and_labels(self):
+        self.client.force_login(self.client_user)
+        response = self.client.get(reverse('wellness:dashboard'))
+
+        self.assertEqual(response.status_code, 200)
+        for label in (
+            'Overview',
+            'My Wellbeing',
+            'Mood Tracking',
+            'Wellbeing Insights',
+            'My Journal',
+            'Wellness Goals',
+            'Guided Exercises',
+            'Support &amp; Community',
+            'Group Counselling',
+            'Peer Support',
+            'Anonymous Chat',
+            'Find the Right Support',
+            'Find a Counsellor',
+            'My Appointments',
+        ):
+            self.assertContains(response, label)
+        self.assertContains(response, reverse('therapists:my_appointments'))
+        self.assertContains(response, reverse('community:anonymous_chat'))
+        self.assertContains(response, reverse('community:group_counselling'))
+
+    def test_my_appointments_shows_only_the_signed_in_users_bookings(self):
+        therapist_user = User.objects.create_user(
+            username='appointment_counsellor',
+            email='appointment-counsellor@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+        )
+        therapist = Therapist.objects.create(user=therapist_user, name='My Counsellor')
+        other_client = User.objects.create_user(
+            username='appointment_other_client',
+            email='appointment-other@example.test',
+            password='safe-test-pass-123',
+        )
+        TherapySession.objects.create(
+            user=self.client_user,
+            therapist=therapist,
+            session_date=timezone.localdate(),
+        )
+        TherapySession.objects.create(
+            user=other_client,
+            therapist=therapist,
+            session_date=timezone.localdate(),
+        )
+
+        self.client.force_login(self.client_user)
+        response = self.client.get(reverse('therapists:my_appointments'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'My Counsellor')
+        self.assertNotContains(response, other_client.username)
+
     def test_therapist_pages_hide_payhero_daraja_and_include_mobile_fix_and_live_toasts(self):
         self.client.force_login(self.client_user)
+        Therapist.objects.create(
+            name='Dr.Dashing Njugu',
+            professional_type='school_counsellor',
+            is_verified=True,
+            is_active=True,
+        )
+        Therapist.objects.create(
+            name='Hidden Paid Therapist',
+            professional_type='paid_therapist',
+            consultation_fee=Decimal('2500.00'),
+            is_verified=True,
+            is_active=True,
+        )
         res = self.client.get(reverse('therapists:therapists'))
         self.assertEqual(res.status_code, 200)
         self.assertNotContains(res, 'PayHero')
         self.assertNotContains(res, 'Daraja')
+        self.assertContains(res, 'Dr.Dashing Njugu')
+        self.assertNotContains(res, 'Hidden Paid Therapist')
+        self.assertNotContains(res, 'Immediate Crisis Help')
+        self.assertNotContains(res, 'Therapist Sign In / Register')
+        self.assertNotContains(res, 'Book a vetted counselor and pay securely')
+        self.assertNotContains(res, 'Therapist Wallet')
         self.assertContains(res, 'overflow-x: clip')
         self.assertContains(res, 'showLiveNotificationToast')
 
@@ -191,6 +328,11 @@ class TherapistPortalAndUITests(TestCase):
         self.assertEqual(landing_res.status_code, 200)
         self.assertContains(landing_res, '/auth/login/?role=therapist')
         self.assertContains(landing_res, '/auth/register/?role=therapist')
+        registration_page = self.client.get(reverse('accounts:register') + '?role=therapist')
+        self.assertNotContains(registration_page, 'consultation_fee')
+        self.assertNotContains(registration_page, 'payout_phone')
+        self.assertContains(registration_page, 'School Counsellor')
+        self.assertContains(registration_page, 'Volunteer Counsellor')
 
         # Create an admin before application so we verify admin receives notification
         admin_user = User.objects.create_user(
@@ -208,11 +350,10 @@ class TherapistPortalAndUITests(TestCase):
             'full_name': 'Dr. Peter Kamau',
             'username': 'dr_peter',
             'email': 'peter@clinic.test',
-            'payout_phone': '0712345678',
             'specialization': 'Cognitive Behavioral Therapy',
             'credentials': 'KCPA License #9981',
             'experience_years': '6',
-            'consultation_fee': '2000',
+            'professional_type': 'school_counsellor',
             'languages': 'English, Swahili',
             'bio': 'Experienced CBT practitioner.',
             'password': 'safe-test-pass-123',
@@ -226,8 +367,9 @@ class TherapistPortalAndUITests(TestCase):
         therapist = Therapist.objects.get(user=therapist_user)
         self.assertFalse(therapist.is_verified)
         self.assertFalse(therapist.is_active)
-        self.assertEqual(therapist.consultation_fee, Decimal('2000.00'))
-        self.assertTrue(TherapistWallet.objects.filter(therapist=therapist).exists())
+        self.assertEqual(therapist.consultation_fee, Decimal('0.00'))
+        self.assertEqual(therapist.professional_type, 'school_counsellor')
+        self.assertFalse(TherapistWallet.objects.filter(therapist=therapist).exists())
         self.assertTrue(
             Notification.objects.filter(
                 user=admin_user,
@@ -260,14 +402,17 @@ class TherapistPortalAndUITests(TestCase):
             'username': 'peter@clinic.test',
             'password': 'safe-test-pass-123',
         })
-        self.assertRedirects(login_res, reverse('therapists:portal_dashboard'))
+        self.assertRedirects(login_res, '/pro/')
 
         # Verify portal dashboard renders bookings, wallet, and notifications
-        dash_res = self.client.get(reverse('therapists:portal_dashboard'))
+        dash_res = self.client.get('/pro/')
         self.assertEqual(dash_res.status_code, 200)
         self.assertContains(dash_res, 'Dr. Peter Kamau')
+        self.assertContains(dash_res, 'peter@clinic.test')
         self.assertContains(dash_res, 'Available Balance')
         self.assertContains(dash_res, 'Therapist Application Approved')
+        self.assertContains(dash_res, 'Settings')
+        self.assertContains(dash_res, 'Sign Out')
 
         # Update fee & availability
         prof_res = self.client.post(reverse('therapists:portal_profile'), {
@@ -278,9 +423,9 @@ class TherapistPortalAndUITests(TestCase):
             'bio': 'Updated bio.',
             'is_available': 'on',
         })
-        self.assertRedirects(prof_res, reverse('therapists:portal_dashboard'))
+        self.assertRedirects(prof_res, '/pro/')
         therapist.refresh_from_db()
-        self.assertEqual(therapist.consultation_fee, Decimal('2500.00'))
+        self.assertEqual(therapist.consultation_fee, Decimal('0.00'))
 
     def test_temporary_therapy_room_time_gate_signaling_and_auto_close(self):
         therapist_user = User.objects.create_user(
@@ -313,23 +458,50 @@ class TherapistPortalAndUITests(TestCase):
             auto_confirm=True,
         )
         self.assertTrue(future_session.room_code)
-        self.assertTrue(Notification.objects.filter(user=self.client_user, link=future_session.room_url).exists())
-        self.assertTrue(Notification.objects.filter(user=therapist_user, link=future_session.room_url).exists())
+        client_room_entry = reverse('professional_portal:client_session_room', args=[future_session.room_code])
+        counselor_room_entry = reverse('professional_portal:counselor_session_room', args=[future_session.room_code])
+        room_destination = reverse('professional_portal:session_room', args=[future_session.room_code])
+        self.assertTrue(Notification.objects.filter(user=self.client_user, link=client_room_entry).exists())
+        self.assertTrue(Notification.objects.filter(user=therapist_user, link=counselor_room_entry).exists())
+        self.assertNotEqual(client_room_entry, counselor_room_entry)
 
         self.client.force_login(self.client_user)
-        up_res = self.client.get(reverse('therapists:room', args=[future_session.room_code]))
+        client_appointments = self.client.get(reverse('therapists:my_appointments'))
+        self.assertContains(client_appointments, client_room_entry)
+        client_entry_response = self.client.get(client_room_entry)
+        self.assertEqual(client_entry_response.status_code, 302)
+        self.assertEqual(client_entry_response.url, room_destination)
+        self.assertEqual(self.client.get(counselor_room_entry).status_code, 403)
+        up_res = self.client.get(room_destination)
         self.assertEqual(up_res.status_code, 200)
-        self.assertContains(up_res, 'Your Therapy Room Opens at the Scheduled Time')
+        self.assertContains(up_res, 'Your private room is ready')
+        self.assertEqual(up_res.context['leave_url'], reverse('wellness:dashboard'))
+        self.assertEqual(up_res.context['role'], 'client')
+        self.client.force_login(therapist_user)
+        counselor_appointments = self.client.get(reverse('professional_portal:appointments'))
+        self.assertContains(counselor_appointments, counselor_room_entry)
+        counselor_entry_response = self.client.get(counselor_room_entry)
+        self.assertEqual(counselor_entry_response.status_code, 302)
+        self.assertEqual(counselor_entry_response.url, room_destination)
+        self.assertEqual(self.client.get(client_room_entry).status_code, 403)
+        counselor_room = self.client.get(room_destination)
+        self.assertEqual(counselor_room.context['leave_url'], reverse('professional_portal:overview'))
+        self.assertEqual(counselor_room.context['role'], 'counselor')
+        self.client.force_login(self.client_user)
+        signal_status = self.client.get(
+            reverse('professional_portal:session_room_signal', args=[future_session.room_code]),
+        )
+        self.assertEqual(signal_status.json()['room_state'], 'upcoming')
         sig_blocked = self.client.post(
-            reverse('therapists:room_signal', args=[future_session.room_code]),
-            data=json.dumps({'signal_type': 'chat', 'payload': {'text': 'hello'}}),
+            reverse('professional_portal:session_room_signal', args=[future_session.room_code]),
+            data=json.dumps({'type': 'chat', 'payload': {'text': 'hello'}}),
             content_type='application/json',
         )
         self.assertEqual(sig_blocked.status_code, 403)
 
         # 2. Outsider gets 403 Forbidden
         self.client.force_login(outsider)
-        self.assertEqual(self.client.get(reverse('therapists:room', args=[future_session.room_code])).status_code, 403)
+        self.assertEqual(self.client.get(reverse('professional_portal:session_room', args=[future_session.room_code])).status_code, 403)
 
         # 3. Live session (started 10 mins ago, 50 min duration) -> room is live & signaling works
         live_start = timezone.localtime(timezone.now() - timedelta(minutes=10))
@@ -342,32 +514,32 @@ class TherapistPortalAndUITests(TestCase):
             auto_confirm=True,
         )
         self.client.force_login(self.client_user)
-        live_res = self.client.get(reverse('therapists:room', args=[live_session.room_code]))
+        live_res = self.client.get(reverse('professional_portal:session_room', args=[live_session.room_code]))
         self.assertEqual(live_res.status_code, 200)
-        self.assertContains(live_res, 'Hide Camera')
+        self.assertContains(live_res, 'Consultation room')
 
         # Client sends privacy camera state & chat
         cam_res = self.client.post(
-            reverse('therapists:room_signal', args=[live_session.room_code]),
-            data=json.dumps({'signal_type': 'media_state', 'payload': {'video_enabled': False}}),
+            reverse('professional_portal:session_room_signal', args=[live_session.room_code]),
+            data=json.dumps({'type': 'chat', 'payload': {'text': 'hello'}}),
             content_type='application/json',
         )
         self.assertEqual(cam_res.status_code, 200)
 
         # Therapist receives signal and ends the session
         self.client.force_login(therapist_user)
-        poll_res = self.client.get(reverse('therapists:room_signal', args=[live_session.room_code]))
+        poll_res = self.client.get(reverse('professional_portal:session_room_signal', args=[live_session.room_code]))
         self.assertEqual(poll_res.status_code, 200)
         self.assertEqual(len(poll_res.json()['signals']), 1)
 
         end_res = self.client.post(
-            reverse('therapists:room_signal', args=[live_session.room_code]),
-            data=json.dumps({'signal_type': 'end', 'payload': {}}),
+            reverse('professional_portal:session_room_signal', args=[live_session.room_code]),
+            data=json.dumps({'type': 'end', 'payload': {}}),
             content_type='application/json',
         )
         self.assertEqual(end_res.status_code, 200)
         self.assertEqual(end_res.json()['room_state'], 'ended')
 
-        closed_res = self.client.get(reverse('therapists:room', args=[live_session.room_code]))
-        self.assertContains(closed_res, 'This Temporary Therapy Room Has Closed')
+        closed_res = self.client.get(reverse('professional_portal:session_room', args=[live_session.room_code]))
+        self.assertEqual(closed_res.status_code, 403)
 

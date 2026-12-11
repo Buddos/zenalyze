@@ -7,6 +7,7 @@ from django.core.cache import cache
 from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import F
+from django.urls import reverse
 from django.utils import timezone
 
 from apps.notifications.models import Notification
@@ -42,24 +43,37 @@ def get_or_create_therapist_wallet(therapist):
 
 
 def notify_therapist_and_client(session):
-    """Notify both therapist and client when a paid booking is scheduled."""
+    """Notify both therapist and client when a booking is scheduled."""
     therapist = session.therapist
     client_name = session.user.display_title or session.user.username
     date_str = session.session_date.strftime('%b %d, %Y')
     time_str = session.session_time.strftime('%I:%M %p') if session.session_time else 'Flexible time'
+    is_paid = session.gross_amount > Decimal('0.00')
 
-    room_link = session.room_url or '/therapy/'
+    client_room_link = (
+        reverse('professional_portal:client_session_room', args=[session.room_code])
+        if session.room_code
+        else '/therapy/'
+    )
+    counselor_room_link = (
+        reverse('professional_portal:counselor_session_room', args=[session.room_code])
+        if session.room_code
+        else '/therapy/'
+    )
     if therapist.user_id:
         Notification.objects.create(
             user=therapist.user,
             type='wellness',
-            title=f'New Paid Booking: {client_name}',
+            title=f'New {"Paid " if is_paid else ""}Booking: {client_name}',
             message=(
-                f'{client_name} booked a {session.duration_minutes}-min session on {date_str} '
-                f'at {time_str}. KES {session.therapist_net_amount:,.2f} has been credited to your '
-                f'escrow wallet. Therapy Room: {room_link}'
+                f'{client_name} booked a {session.duration_minutes}-min session on {date_str} at {time_str}. '
+                + (
+                    f'KES {session.therapist_net_amount:,.2f} has been credited to your escrow wallet. '
+                    if is_paid else 'No payment is required for this appointment. '
+                )
+                + f'Therapy Room: {counselor_room_link}'
             ),
-            link=room_link,
+            link=counselor_room_link,
             icon='calendar-check',
             priority='high',
         )
@@ -70,15 +84,19 @@ def notify_therapist_and_client(session):
             subject=f'Zenalyze Booking Scheduled: {client_name} ({date_str})',
             message=(
                 f'Hello {therapist.name},\n\n'
-                f'A new therapy session has been booked and paid on Zenalyze:\n'
+                f'A new therapy session has been booked on Zenalyze:\n'
                 f'- Client: {client_name}\n'
                 f'- Date: {date_str}\n'
                 f'- Time: {time_str}\n'
-                f'- Gross Fee Paid: KES {session.gross_amount:,.2f}\n'
-                f'- Zenalyze Platform Fee ({therapist.platform_fee_rate}%): KES {session.platform_fee_amount:,.2f}\n'
-                f'- Your Wallet Credit (Escrow): KES {session.therapist_net_amount:,.2f}\n\n'
-                f'Once you complete the session, mark it completed in your Therapist Wallet to release funds '
-                f'to your available balance.\n'
+                f'- Therapy Room: {counselor_room_link}\n'
+                + (
+                    f'- Gross Fee Paid: KES {session.gross_amount:,.2f}\n'
+                    f'- Zenalyze Platform Fee ({therapist.platform_fee_rate}%): KES {session.platform_fee_amount:,.2f}\n'
+                    f'- Your Wallet Credit (Escrow): KES {session.therapist_net_amount:,.2f}\n\n'
+                    f'Once you complete the session, mark it completed in your Therapist Wallet to release funds '
+                    f'to your available balance.\n'
+                    if is_paid else '- No payment is required for this appointment.\n'
+                )
             ),
             from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@zenalyze.app'),
             recipient_list=[therapist.email],
@@ -91,9 +109,9 @@ def notify_therapist_and_client(session):
         title=f'Session Confirmed with {therapist.name}',
         message=(
             f'Your {session.duration_minutes}-min session on {date_str} ({time_str}) is confirmed. '
-            f'Your temporary Therapy Room ({room_link}) unlocks at the scheduled session time.'
+            f'Your temporary Therapy Room ({client_room_link}) unlocks at the scheduled session time.'
         ),
-        link=room_link,
+        link=client_room_link,
         icon='check-circle',
         priority='high',
     )
@@ -176,11 +194,16 @@ def create_booking_with_payment(
         session_time=session_time,
         notes=notes,
         status='scheduled',
-        payment_status='pending' if gross > Decimal('0.00') else 'paid',
+        payment_status='pending' if gross > Decimal('0.00') else 'not_required',
         gross_amount=gross,
         platform_fee_amount=platform_fee,
         therapist_net_amount=therapist_net,
     )
+
+    if gross <= Decimal('0.00'):
+        session.refresh_from_db()
+        notify_therapist_and_client(session)
+        return session, None
 
     payment_tx = TherapyPaymentTransaction.objects.create(
         session=session,
@@ -195,7 +218,7 @@ def create_booking_with_payment(
         external_reference=reference,
     )
 
-    if auto_confirm or gross <= Decimal('0.00'):
+    if auto_confirm:
         settle_booking_payment(
             payment_tx,
             external_reference=reference,
