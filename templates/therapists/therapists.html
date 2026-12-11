@@ -388,6 +388,16 @@
         let requestPending = false;
 
         const endpoint = (id) => endpointTemplate.replace('/0/', `/${encodeURIComponent(id)}/`);
+        const readResponse = async (response) => {
+            const contentType = response.headers.get('content-type') || '';
+            if (!contentType.toLowerCase().includes('application/json')) {
+                if (response.status === 401 || response.redirected) {
+                    throw new Error('Your sign-in session has expired. Please sign in again and reopen this conversation.');
+                }
+                throw new Error('The messaging service returned an unexpected response. Please refresh the page and try again.');
+            }
+            return response.json();
+        };
         const showError = (text) => {
             errorElement.textContent = text || '';
             errorElement.hidden = !text;
@@ -453,7 +463,7 @@
                     headers: {'X-Requested-With': 'XMLHttpRequest'},
                     credentials: 'same-origin'
                 });
-                const data = await response.json();
+                const data = await readResponse(response);
                 if (!response.ok) throw new Error(data.error || 'Conversation could not be loaded.');
                 updateCounsellor(data.counsellor);
                 renderThread(data);
@@ -517,7 +527,7 @@
                     body: new FormData(form),
                     credentials: 'same-origin'
                 });
-                const data = await response.json();
+                const data = await readResponse(response);
                 if (!response.ok) throw new Error(data.error || 'Message could not be sent.');
                 input.value = '';
                 characterCount.textContent = '0/2000';

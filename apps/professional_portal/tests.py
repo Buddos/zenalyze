@@ -553,6 +553,13 @@ class CounsellorInboxTests(TestCase):
         )
         self.api_url = reverse('therapists:conversation_api', args=[self.therapist.id])
 
+    def test_conversation_api_returns_json_for_unauthenticated_requests(self):
+        response = self.client.get(self.api_url)
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json(), {
+            'error': 'Your sign-in session has expired. Please sign in again.',
+        })
+
     def test_user_enquiry_reuses_conversation_and_counsellor_can_reply(self):
         self.client.force_login(self.client_user)
         empty_response = self.client.get(self.api_url)
@@ -672,9 +679,13 @@ class CounsellorInboxTests(TestCase):
             is_active=True,
         )
         self.client.force_login(self.client_user)
+        unavailable_response = self.client.get(
+            reverse('therapists:conversation_api', args=[unverified.id]),
+        )
+        self.assertEqual(unavailable_response.status_code, 404)
         self.assertEqual(
-            self.client.get(reverse('therapists:conversation_api', args=[unverified.id])).status_code,
-            404,
+            unavailable_response.json(),
+            {'error': 'This counsellor is not available.'},
         )
 
         self.client.post(self.api_url, {'message': 'One short enquiry.'})

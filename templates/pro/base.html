@@ -29,6 +29,9 @@
     .top-actions{display:flex;align-items:center;gap:8px}.icon-btn{width:40px;height:40px;border:1px solid var(--line);background:var(--card-bg,#fff);border-radius:50%;display:grid;place-items:center;position:relative;color:var(--text-primary,var(--ink))}
     .badge-dot{position:absolute;right:-2px;top:-3px;background:#e5323b;color:#fff;border-radius:999px;font-size:9px;min-width:17px;padding:1px 4px}
     .profile-avatar{width:40px;height:40px;border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);background:#eceafb;color:#5d54c7;display:grid;place-items:center;font-weight:800;overflow:hidden}.profile-avatar img{width:100%;height:100%;object-fit:cover}
+    .profile-menu-trigger{padding:0;border:0;background:transparent;box-shadow:none;line-height:0;cursor:pointer}
+    .profile-menu-trigger::after{display:none}
+    .profile-menu-trigger:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
     main{margin-left:270px;padding:24px;min-height:calc(100vh - 72px);transition:margin-left .25s}.content-wrap{max-width:1280px;margin:0 auto}
     .card-panel{background:var(--card-bg,#fff);color:var(--text-primary,var(--ink));border:1px solid var(--line);border-radius:16px;padding:18px}
     .portal-shell.collapsed .sidebar{width:76px}.portal-shell.collapsed .brand-copy,.portal-shell.collapsed .nav-label,.portal-shell.collapsed .footer-copy,.portal-shell.collapsed .sidebar-nav a .nav-label{display:none}.portal-shell.collapsed .sidebar-nav a{justify-content:center;padding:0}.portal-shell.collapsed .topbar,.portal-shell.collapsed main{margin-left:76px}.portal-shell.collapsed .sidebar-brand{justify-content:center;padding:0}.portal-shell.collapsed .sidebar-toggle{margin-left:4px}
@@ -117,7 +120,7 @@
           </div>
         </div>
         <div class="dropdown">
-          <button class="profile-avatar dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Open professional account menu">
+          <button class="profile-avatar profile-menu-trigger" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Open professional account menu">
             {% if user.avatar_display_url %}<img src="{{ user.avatar_display_url }}" alt="Profile">{% else %}{{ user.display_title|slice:":1"|upper }}{% endif %}
           </button>
           <ul class="dropdown-menu dropdown-menu-end professional-menu">
@@ -208,6 +211,9 @@
         if(showLoading)list.innerHTML='<div class="portal-notification-state">Loading notifications…</div>';
         try{
           const response=await fetch(feedUrl,{credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}});
+          const contentType=response.headers.get('content-type')||'';
+          if(response.status===401||response.redirected)throw new Error('Your sign-in session has expired. Please sign in again.');
+          if(!contentType.toLowerCase().includes('application/json'))throw new Error('Notifications returned an unexpected response. Please refresh the page and try again.');
           if(!response.ok)throw new Error('Unable to load notifications.');
           const data=await response.json();setCount(data.unread_count);setMessageCount(data.unread_message_count||0);
           if(Array.isArray(data.due_reminders)&&data.due_reminders.length)playReminderBeep();

@@ -78,18 +78,26 @@ def therapists_view(request):
     })
 
 
-@login_required
 @require_http_methods(['GET', 'POST'])
 def client_conversation_api(request, therapist_id):
+    if not request.user.is_authenticated:
+        return JsonResponse(
+            {'error': 'Your sign-in session has expired. Please sign in again.'},
+            status=401,
+        )
     if request.user.role != 'user':
-        raise PermissionDenied('Only client accounts can start counsellor enquiries.')
-    therapist = get_object_or_404(
-        Therapist.objects.select_related('user'),
+        return JsonResponse(
+            {'error': 'Only client accounts can start counsellor enquiries.'},
+            status=403,
+        )
+    therapist = Therapist.objects.select_related('user').filter(
         id=therapist_id,
         is_verified=True,
         user__is_active=True,
         user__role='therapist',
-    )
+    ).first()
+    if therapist is None:
+        return JsonResponse({'error': 'This counsellor is not available.'}, status=404)
     conversation = TherapistConversation.objects.filter(
         client=request.user,
         therapist=therapist,

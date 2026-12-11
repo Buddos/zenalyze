@@ -449,6 +449,8 @@ class TherapistPortalAndUITests(TestCase):
         self.assertContains(dash_res, 'Therapist Application Approved')
         self.assertContains(dash_res, 'Settings')
         self.assertContains(dash_res, 'Sign Out')
+        self.assertContains(dash_res, 'profile-menu-trigger')
+        self.assertNotContains(dash_res, 'profile-avatar dropdown-toggle')
 
         # Update fee & availability
         prof_res = self.client.post(reverse('therapists:portal_profile'), {
