@@ -51,7 +51,6 @@ user_routes = [
     '/exercises/',
     '/analytics/',
     '/history/',
-    '/financial/',
     '/relationships/',
     '/motivations/',
     '/generate-report/',

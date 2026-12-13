@@ -8,14 +8,12 @@ from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 from datetime import date, datetime, timedelta
-from calendar import monthrange
 import json
 import random
-from decimal import Decimal, InvalidOperation
 
 from .models import (
     MoodEntry, JournalEntry, Exercise, UserExerciseSession,
-    DailyMotivation, FinancialEntry, RelationshipEntry, WellnessGoal
+    DailyMotivation, RelationshipEntry, WellnessGoal
 )
 from django.core.paginator import Paginator
 from apps.quotes.models import Quote, QuoteUserInteraction
@@ -705,159 +703,6 @@ def history_view(request):
         'logged_today': logged_today,
         'week_days': week_days,
     })
-
-@login_required
-def financial_view(request):
-    user = request.user
-    supported_currencies = {
-        'KES': ('KSh', 'Kenyan shilling'),
-        'USD': ('$', 'US dollar'),
-        'EUR': ('€', 'Euro'),
-    }
-    if request.method == 'POST' and request.POST.get('action') == 'create_entry':
-        try:
-            amount = Decimal(request.POST.get('amount', '').strip())
-            if not amount.is_finite():
-                amount = None
-        except (InvalidOperation, ValueError):
-            amount = None
-        category = request.POST.get('category', '').strip()
-        allowed_categories = {
-            'Income', 'Housing', 'Food', 'Transportation', 'Health',
-            'Savings', 'Entertainment', 'Other',
-        }
-        currency = request.POST.get('currency', 'KES').upper()
-        if amount is None or amount <= 0 or amount > Decimal('9999999999.99') or amount.as_tuple().exponent < -2:
-            messages.error(request, 'Enter a valid amount greater than zero with up to two decimal places.')
-        elif category not in allowed_categories:
-            messages.error(request, 'Choose a valid transaction category.')
-        elif currency not in supported_currencies:
-            messages.error(request, 'Choose a supported currency.')
-        else:
-            FinancialEntry.objects.create(
-                user=user,
-                amount=amount,
-                category=category,
-                subcategory=request.POST.get('subcategory', '').strip(),
-                description=request.POST.get('description', '').strip(),
-                currency=currency,
-            )
-            messages.success(request, 'Transaction added to your planner.')
-            return redirect(f"{reverse('wellness:financial')}?currency={currency}")
-
-    display_currency = request.GET.get('currency', 'KES').upper()
-    if display_currency not in supported_currencies:
-        display_currency = 'KES'
-    display_symbol, currency_name = supported_currencies[display_currency]
-    all_entries = list(FinancialEntry.objects.filter(user=user, currency=display_currency).order_by('-created_at'))
-    today = timezone.localdate()
-    total_income = Decimal('0')
-    total_savings = Decimal('0')
-    total_expenses = Decimal('0')
-    spending_by_category = {}
-    month_income = Decimal('0')
-    month_savings = Decimal('0')
-    month_expenses = Decimal('0')
-
-    for entry in all_entries:
-        local_dt = timezone.localtime(entry.created_at)
-        in_month = (local_dt.year == today.year and local_dt.month == today.month)
-        if entry.category == 'Income':
-            total_income += entry.amount
-            if in_month:
-                month_income += entry.amount
-        elif entry.category == 'Savings':
-            total_savings += entry.amount
-            if in_month:
-                month_savings += entry.amount
-        else:
-            total_expenses += entry.amount
-            spending_by_category[entry.category] = spending_by_category.get(entry.category, Decimal('0')) + entry.amount
-            if in_month:
-                month_expenses += entry.amount
-
-    sorted_spending = sorted(spending_by_category.items(), key=lambda item: item[1], reverse=True)
-    net_balance = total_income - total_expenses - total_savings
-    savings_rate = month_savings / month_income * 100 if month_income else Decimal('0')
-
-    return render(request, 'wellness/financial.html', {
-        'active_nav': 'financial',
-        'entries': all_entries[:30],
-        'total_income': total_income,
-        'total_expense': total_expenses,
-        'total_savings': total_savings,
-        'net_balance': net_balance,
-        'display_currency': display_currency,
-        'display_symbol': display_symbol,
-        'currency_name': currency_name,
-        'month_income': month_income,
-        'month_expenses': month_expenses,
-        'month_savings': month_savings,
-        'savings_rate': savings_rate,
-        'savings_progress': min(max(float(savings_rate), 0), 100),
-        'month_label': timezone.localtime().strftime('%B %Y'),
-        'spending_categories': [name for name, _ in sorted_spending],
-        'spending_values': [float(value) for _, value in sorted_spending],
-        'spending_total': sum(spending_by_category.values(), Decimal('0')),
-    })
-
-
-@login_required
-def financial_insights_view(request):
-    currencies = {'KES', 'USD', 'EUR'}
-    currency = request.GET.get('currency', 'KES').upper()
-    if currency not in currencies:
-        currency = 'KES'
-
-    today = timezone.localdate()
-    current_month_index = today.year * 12 + today.month - 1
-    periods = []
-    for offset in range(6):
-        year, month_index = divmod(current_month_index - offset, 12)
-        month = month_index + 1
-        last_day = monthrange(year, month)[1]
-        end_day = min(today.day, last_day) if offset == 0 else last_day
-        month_start = date(year, month, 1)
-        periods.append({
-            'value': month_start.strftime('%Y-%m'),
-            'label': month_start.strftime('%B %Y'),
-            'end_date': date(year, month, end_day).isoformat(),
-        })
-    requested_period = request.GET.get('period')
-    selected_period = next(
-        (period for period in periods if period['value'] == requested_period),
-        periods[0],
-    )
-
-    return render(request, 'wellness/financial_insights.html', {
-        'active_nav': 'financial_insights',
-        'display_currency': currency,
-        'financial_periods': periods,
-        'selected_period': selected_period,
-        'overview_api_url': reverse('financial_ai:overview'),
-        'explanation_api_url': reverse('financial_ai:insights_generate'),
-    })
-
-
-@login_required
-def delete_financial_entry(request, entry_id):
-    if request.method != 'POST':
-        return redirect('wellness:financial')
-
-    currency = request.POST.get('currency', '').upper()
-    if currency not in {'KES', 'USD', 'EUR'}:
-        currency = ''
-
-    entry = FinancialEntry.objects.filter(id=entry_id, user=request.user).first()
-    if entry is None:
-        messages.error(request, 'That transaction was not found in your account. It may have already been deleted.')
-    else:
-        entry.delete()
-        messages.success(request, 'Financial transaction deleted.')
-
-    if currency:
-        return redirect(f"{reverse('wellness:financial')}?currency={currency}")
-    return redirect('wellness:financial')
 
 @login_required
 def relationships_view(request):

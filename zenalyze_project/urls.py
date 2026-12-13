@@ -25,10 +25,6 @@ urlpatterns = [
     # Application endpoints
     path('', include('apps.core.urls')),
     path('', include('apps.accounts.urls')),
-    path(
-        'api/financial-ai/',
-        include(('apps.wellness.financial_ai_urls', 'financial_ai'), namespace='financial_ai'),
-    ),
     path('', include('apps.wellness.urls')),
     path('', include('apps.community.urls')),
     path('', include('apps.quotes.urls')),
@@ -59,8 +55,6 @@ urlpatterns = [
     path('exercises.php', legacy_redirect('/exercises/')),
     path('analytics.php', legacy_redirect('/analytics/')),
     path('history.php', legacy_redirect('/history/')),
-    path('financial.php', legacy_redirect('/financial/')),
-    path('financial-planner.php', legacy_redirect('/financial/')),
     path('relationships.php', legacy_redirect('/relationships/')),
     path('motivations.php', legacy_redirect('/motivations/')),
     path('generate-report.php', legacy_redirect('/generate-report/')),

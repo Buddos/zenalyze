@@ -7,7 +7,6 @@ from .models import (
     Exercise,
     UserExerciseSession,
     DailyMotivation,
-    FinancialEntry,
     RelationshipEntry,
     WellnessGoal,
 )
@@ -91,13 +90,6 @@ class DailyMotivationAdmin(admin.ModelAdmin):
     def text_preview(self, obj):
         return obj.text[:50] if obj.text else ''
     text_preview.short_description = 'Motivation Text'
-
-
-@admin.register(FinancialEntry)
-class FinancialEntryAdmin(admin.ModelAdmin):
-    list_display = ('user', 'category', 'amount', 'currency', 'created_at')
-    list_filter = ('category', 'currency', 'created_at')
-    search_fields = ('user__username', 'category', 'description')
 
 
 @admin.register(RelationshipEntry)

@@ -7,7 +7,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from apps.accounts.models import User, UserSettings
-from apps.wellness.models import MoodEntry, JournalEntry, Exercise, UserExerciseSession, DailyMotivation, FinancialEntry, RelationshipEntry, WellnessGoal
+from apps.wellness.models import MoodEntry, JournalEntry, Exercise, UserExerciseSession, DailyMotivation, RelationshipEntry, WellnessGoal
 from apps.community.models import CommunityPost, PostComment, PostLike, CommunityMessage, MediaAsset
 from apps.quotes.models import Quote, QuoteUserInteraction
 from apps.therapists.models import Therapist, TherapyResource

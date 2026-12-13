@@ -183,22 +183,6 @@ class DailyMotivation(models.Model):
         return self.text[:50]
 
 
-class FinancialEntry(models.Model):
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='financial_entries')
-    amount = models.DecimalField(max_digits=12, decimal_places=2)
-    category = models.CharField(max_length=50)  # Income, Housing, Food, Transportation, Health, etc.
-    subcategory = models.CharField(max_length=100, blank=True)
-    description = models.TextField(blank=True)
-    currency = models.CharField(max_length=3, default='KES')
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ['-created_at']
-
-    def __str__(self):
-        return f"{self.user.username} - {self.currency} {self.amount} ({self.category})"
-
-
 class RelationshipEntry(models.Model):
     RELATIONSHIP_TYPES = [
         ('family', 'Family'),

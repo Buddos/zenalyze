@@ -420,40 +420,7 @@ ON CONFLICT (id) DO NOTHING;
 SELECT setval(pg_get_serial_sequence('exercises', 'id'), COALESCE((SELECT MAX(id) FROM exercises), 1));
 
 -- --------------------------------------------------------
--- 24. financial_entries
--- --------------------------------------------------------
-CREATE TABLE IF NOT EXISTS financial_entries (
-    id SERIAL PRIMARY KEY,
-    user_id INTEGER NOT NULL,
-    amount DECIMAL(10,2) NOT NULL,
-    category VARCHAR(20) DEFAULT 'expense',
-    subcategory VARCHAR(50) DEFAULT NULL,
-    description TEXT DEFAULT NULL,
-    payment_method VARCHAR(50) DEFAULT NULL,
-    mood_before INTEGER DEFAULT NULL
-);
-
--- --------------------------------------------------------
--- 25. financial_goals
--- --------------------------------------------------------
-CREATE TABLE IF NOT EXISTS financial_goals (
-    id SERIAL PRIMARY KEY,
-    user_id INTEGER NOT NULL,
-    goal_name VARCHAR(100) NOT NULL,
-    target_amount DECIMAL(10,2) NOT NULL,
-    current_amount DECIMAL(10,2) DEFAULT 0.00,
-    deadline DATE DEFAULT NULL,
-    category VARCHAR(50) DEFAULT 'other',
-    priority VARCHAR(20) DEFAULT 'medium',
-    mood_impact TEXT DEFAULT NULL,
-    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    target_date DATE DEFAULT NULL,
-    currency VARCHAR(3) DEFAULT 'USD'
-);
-
--- --------------------------------------------------------
--- 26. mood_entries
+-- 24. mood_entries
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS mood_entries (
     id SERIAL PRIMARY KEY,

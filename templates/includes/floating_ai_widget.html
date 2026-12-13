@@ -20,9 +20,6 @@
         z-index: 1060;
         transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
     }
-    .floating-zen-ai-trigger.financial-page-offset {
-        right: min(100px, calc(100vw - 190px));
-    }
     @media (max-width: 576px) {
         .floating-zen-ai-trigger {
             width: 54px;
@@ -34,9 +31,6 @@
             border-radius: 50%;
             right: 14px;
             bottom: max(16px, env(safe-area-inset-bottom));
-        }
-        .floating-zen-ai-trigger.financial-page-offset {
-            right: 76px;
         }
         .floating-zen-ai-trigger > span {
             display: none;
@@ -112,7 +106,7 @@
     }
 </style>
 
-<button class="floating-zen-ai-trigger{% if request.resolver_match.url_name == 'financial' %} financial-page-offset{% endif %}" id="floatingAiBtn" onclick="toggleFloatingAi()" title="Chat with Zen AI Assistant" aria-label="Open Zen AI assistant">
+<button class="floating-zen-ai-trigger" id="floatingAiBtn" onclick="toggleFloatingAi()" title="Chat with Zen AI Assistant" aria-label="Open Zen AI assistant">
     <i class="bi bi-robot fs-5"></i>
     <span>Ask Zen AI</span>
     <span class="ai-icon-pulse"></span>

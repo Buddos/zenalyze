@@ -80,11 +80,6 @@ Zenalyze is a full-stack **mental health & wellness platform** built with **Djan
 - Review and rating system
 - Therapy resource library
 
-### 💰 Financial Wellness
-- Income and expense tracking
-- Financial goal setting with mood correlation
-- Spending pattern insights
-
 ### 🛡️ Administration
 - Full admin portal with user management
 - Content moderation dashboard

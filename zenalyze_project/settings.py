@@ -24,11 +24,6 @@ ANONYMOUS_CHAT_ENCRYPTION_KEY = os.environ.get('ANONYMOUS_CHAT_ENCRYPTION_KEY', 
 LIVEKIT_URL = os.environ.get('LIVEKIT_URL', '').strip().rstrip('/')
 LIVEKIT_API_KEY = os.environ.get('LIVEKIT_API_KEY', '').strip()
 LIVEKIT_API_SECRET = os.environ.get('LIVEKIT_API_SECRET', '').strip()
-FINANCIAL_AI_PROVIDER = os.environ.get('FINANCIAL_AI_PROVIDER', 'disabled').strip()
-FINANCIAL_AI_BASE_URL = os.environ.get('FINANCIAL_AI_BASE_URL', '').strip()
-FINANCIAL_AI_API_KEY = os.environ.get('FINANCIAL_AI_API_KEY', '').strip()
-FINANCIAL_AI_MODEL = os.environ.get('FINANCIAL_AI_MODEL', '').strip()
-FINANCIAL_AI_TIMEOUT_SECONDS = os.environ.get('FINANCIAL_AI_TIMEOUT_SECONDS', '8').strip()
 
 debug_setting = os.environ.get('VERCEL_DEBUG', 'False') if os.environ.get('VERCEL') else os.environ.get('DEBUG', 'True')
 DEBUG = debug_setting.lower() in ('true', '1', 'yes')
