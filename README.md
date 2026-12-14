@@ -110,6 +110,16 @@ Zenalyze is a full-stack **mental health & wellness platform** built with **Djan
 
 Virtual group counselling uses LiveKit for real-time video, audio, screen sharing, and room-only chat. Django issues short-lived access tokens only to the assigned verified facilitator and registered participants during the session window. Set `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` in the deployment environment; keep the API secret server-side and out of source control. Sessions are not recorded by Zenalyze.
 
+### Email confirmation
+
+Copy `.env.example` to `.env` and set your verified sender and SMTP credentials. Brevo on port `587` uses STARTTLS: keep `EMAIL_USE_TLS=True` and `EMAIL_USE_SSL=False`. The Django registration flow sends a confirmation link; users cannot sign in until they confirm. Counsellor applications still require administrator approval after email confirmation.
+
+Verify the configured port and TLS mode with:
+
+```powershell
+python manage.py shell -c "from django.conf import settings; print(settings.EMAIL_PORT, settings.EMAIL_USE_TLS)"
+```
+
 
 
 ## Shared account data and dashboard refresh

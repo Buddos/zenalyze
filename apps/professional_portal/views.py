@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import URLValidator
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -1027,22 +1027,32 @@ def groups(request):
                     messages.error(request, error)
                 return redirect('professional_portal:groups')
 
-            session = GroupCounsellingSession.objects.create(
-                title=title,
-                description=description,
-                category=category,
-                facilitator=facilitator,
-                created_by=request.user,
-                starts_at=starts_at,
-                registration_deadline=registration_deadline,
-                duration_minutes=duration,
-                capacity=capacity,
-                session_format=session_format,
-                venue=venue,
-                virtual_meeting_url=meeting_url if session_format == 'virtual' else '',
-                resources=resources,
-            )
-            _notify_group_session_published(session)
+            try:
+                with transaction.atomic():
+                    session = GroupCounsellingSession.objects.create(
+                        title=title,
+                        description=description,
+                        category=category,
+                        facilitator=facilitator,
+                        created_by=request.user,
+                        starts_at=starts_at,
+                        registration_deadline=registration_deadline,
+                        duration_minutes=duration,
+                        capacity=capacity,
+                        session_format=session_format,
+                        venue=venue,
+                        virtual_meeting_url=meeting_url if session_format == 'virtual' else '',
+                        resources=resources,
+                    )
+                    _notify_group_session_published(session)
+            except DatabaseError:
+                logger.exception('Could not publish group counselling session for facilitator %s', facilitator.pk)
+                messages.error(
+                    request,
+                    'The session could not be published because the session or its '
+                    'notifications could not be saved. Please try again.',
+                )
+                return redirect('professional_portal:groups')
             messages.success(request, 'Group counselling session published.')
             return redirect('professional_portal:groups')
 
@@ -1085,20 +1095,18 @@ def groups(request):
             if session.status != 'scheduled' or new_start <= timezone.now():
                 messages.error(request, 'Choose a future date for a scheduled session.')
                 return redirect('professional_portal:groups')
-            now = timezone.now()
-            room_opens_at = session.starts_at - timezone.timedelta(minutes=15)
-            room_closes_at = session.starts_at + timezone.timedelta(minutes=session.duration_minutes)
-            if (
-                session.session_format == 'virtual'
-                and room_opens_at <= now < room_closes_at
-            ):
-                messages.error(request, 'A virtual group session cannot be rescheduled after its live room opens.')
+            if session.registrations.filter(status='attended').exists():
+                messages.error(request, 'A session with recorded attendance cannot be rescheduled.')
                 return redirect('professional_portal:groups')
+            now = timezone.now()
             session.starts_at = new_start
             session.reminder_sent_at = None
             session.start_reminder_sent_at = None
             session.room_started_at = None
-            if session.registration_deadline and session.registration_deadline >= new_start:
+            if session.registration_deadline and (
+                session.registration_deadline <= now
+                or session.registration_deadline >= new_start
+            ):
                 session.registration_deadline = new_start
             session.save(update_fields=[
                 'starts_at',
@@ -1166,6 +1174,10 @@ def groups(request):
         room_opens_at = session.starts_at - timezone.timedelta(minutes=15)
         room_closes_at = session.starts_at + timezone.timedelta(minutes=session.duration_minutes)
         session.registration_open = session.registration_is_open(now)
+        session.can_reschedule = (
+            session.status == 'scheduled'
+            and not any(registration.status == 'attended' for registration in session.registrations.all())
+        )
         session.live_room_open = (
             livekit_configured
             and session.session_format == 'virtual'

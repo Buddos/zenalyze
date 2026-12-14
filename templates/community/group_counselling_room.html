@@ -164,6 +164,7 @@
                     {% elif room_state == 'ended' %}
                     <h1>Session ended</h1>
                     <p>This group room is now closed.</p>
+                    {% if role == 'facilitator' %}<p><a class="join-button" href="{% url 'professional_portal:groups' %}">Reschedule this session</a></p>{% endif %}
                     {% elif role == 'participant' and not admitted %}
                     <h1 id="roomMessageTitle">Waiting for the facilitator</h1>
                     <p id="roomMessageText">Your registration is confirmed. The facilitator will admit you to the live room.</p>
@@ -177,7 +178,9 @@
                     <h1>Join your group session</h1>
                     <p>Your camera and microphone will start only after you choose to join.</p>
                     {% endif %}
-                    {% if room_state == 'live' and livekit_configured and role == 'participant' and not admitted %}
+                    {% if room_state == 'ended' %}
+                    <button class="join-button" id="joinSessionBtn" type="button" disabled>Session ended</button>
+                    {% elif room_state == 'live' and livekit_configured and role == 'participant' and not admitted %}
                     <button class="join-button" id="joinSessionBtn" type="button" disabled>Waiting for admission</button>
                     {% elif room_state == 'live' and livekit_configured %}
                     <button class="join-button" id="joinSessionBtn" type="button">Join group session</button>
@@ -216,7 +219,7 @@
             <div class="side-content">
                 <section class="tab-panel active" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">
                     <div class="chat-messages" id="chatMessages" aria-live="polite">
-                        <div class="chat-empty" id="chatEmpty">Join the room to chat with your group. Messages are only shared during this live session.</div>
+                        <div class="chat-empty" id="chatEmpty">{% if room_state == 'ended' %}The scheduled room has closed. Reschedule an unattended session from Group Counselling.{% else %}Join the room to chat with your group. Messages are only shared during this live session.{% endif %}</div>
                     </div>
                     <form class="chat-form" id="chatForm">
                         <label class="sr-only" for="chatInput">Write a message</label>

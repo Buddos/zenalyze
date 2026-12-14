@@ -450,7 +450,9 @@ def group_counselling_room_view(request, session_id):
 
     now = timezone.now()
     room_state = _group_room_state(session, now)
-    if room_state == 'ended':
+    if room_state == 'ended' and not (
+        role == 'facilitator' and session.status == 'scheduled'
+    ):
         raise PermissionDenied('This group session room is no longer available.')
 
     registration = None

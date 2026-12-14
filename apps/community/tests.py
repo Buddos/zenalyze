@@ -3,13 +3,14 @@ import json
 import tempfile
 
 from django.contrib.auth import get_user_model
-from django.db import connection
+from django.db import DatabaseError, connection
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django.core.files.uploadedfile import SimpleUploadedFile
 from datetime import timedelta
+from unittest.mock import patch
 
 from apps.administration.models import ContentModeration
 from apps.notifications.models import Notification
@@ -808,6 +809,114 @@ class GroupCounsellingTests(TestCase):
         })
         registration.refresh_from_db()
         self.assertEqual(registration.private_feedback, 'The group was supportive.')
+
+    def test_facilitator_can_publish_consecutive_group_sessions(self):
+        self.client.force_login(self.facilitator_user)
+        starts_at = timezone.now() + timedelta(days=4)
+
+        for index in range(2):
+            with self.subTest(session=index):
+                response = self.client.post(reverse('professional_portal:groups'), {
+                    'action': 'create',
+                    'title': f'Consecutive Group {index}',
+                    'description': 'A guided group.',
+                    'category': 'anxiety_support',
+                    'starts_at': (starts_at + timedelta(days=index)).strftime('%Y-%m-%dT%H:%M'),
+                    'duration_minutes': '60',
+                    'capacity': '8',
+                    'session_format': 'virtual',
+                })
+                self.assertRedirects(response, reverse('professional_portal:groups'))
+
+        self.assertEqual(
+            GroupCounsellingSession.objects.filter(
+                facilitator=self.facilitator,
+                title__startswith='Consecutive Group',
+            ).count(),
+            2,
+        )
+        dashboard = self.client.get(reverse('professional_portal:groups'))
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertContains(dashboard, 'Consecutive Group 0')
+        self.assertContains(dashboard, 'Consecutive Group 1')
+
+    @patch('apps.professional_portal.views._notify_group_session_published', side_effect=DatabaseError)
+    def test_failed_publication_notifications_do_not_leave_a_partial_session_or_server_error(self, notify):
+        self.client.force_login(self.facilitator_user)
+
+        response = self.client.post(reverse('professional_portal:groups'), {
+            'action': 'create',
+            'title': 'Notification Failure Group',
+            'description': 'A guided group.',
+            'category': 'anxiety_support',
+            'starts_at': (timezone.now() + timedelta(days=4)).strftime('%Y-%m-%dT%H:%M'),
+            'duration_minutes': '60',
+            'capacity': '8',
+            'session_format': 'virtual',
+        }, follow=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'could not be published')
+        self.assertFalse(
+            GroupCounsellingSession.objects.filter(title='Notification Failure Group').exists()
+        )
+        notify.assert_called_once()
+
+    def test_facilitator_can_open_ended_room_and_reschedule_an_unattended_session(self):
+        GroupCounsellingRegistration.objects.create(
+            session=self.session,
+            participant=self.member,
+        )
+        now = timezone.now()
+        self.session.starts_at = now - timedelta(minutes=self.session.duration_minutes + 5)
+        self.session.registration_deadline = now - timedelta(days=1)
+        self.session.save(update_fields=['starts_at', 'registration_deadline'])
+        self.client.force_login(self.facilitator_user)
+
+        room_response = self.client.get(
+            reverse('community:group_counselling_room', args=[self.session.id]),
+        )
+        self.assertEqual(room_response.status_code, 200)
+        self.assertContains(room_response, 'Session ended')
+        self.assertContains(room_response, 'Reschedule this session')
+        self.assertContains(
+            self.client.get(reverse('professional_portal:groups')),
+            'Open room',
+        )
+
+        new_start = timezone.now() + timedelta(days=5)
+        response = self.client.post(reverse('professional_portal:groups'), {
+            'action': 'reschedule',
+            'session_id': self.session.id,
+            'starts_at': new_start.strftime('%Y-%m-%dT%H:%M'),
+        })
+
+        self.assertRedirects(response, reverse('professional_portal:groups'))
+        self.session.refresh_from_db()
+        self.assertGreater(self.session.registration_deadline, timezone.now())
+        self.assertTrue(self.session.registration_is_open())
+
+    def test_facilitator_cannot_reschedule_after_attendance_is_recorded(self):
+        registration = GroupCounsellingRegistration.objects.create(
+            session=self.session,
+            participant=self.member,
+            status='attended',
+        )
+        original_start = self.session.starts_at
+        self.client.force_login(self.facilitator_user)
+
+        response = self.client.post(reverse('professional_portal:groups'), {
+            'action': 'reschedule',
+            'session_id': self.session.id,
+            'starts_at': (timezone.now() + timedelta(days=5)).strftime('%Y-%m-%dT%H:%M'),
+        }, follow=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'recorded attendance cannot be rescheduled')
+        self.session.refresh_from_db()
+        registration.refresh_from_db()
+        self.assertEqual(self.session.starts_at, original_start)
+        self.assertEqual(registration.status, 'attended')
 
     def test_group_live_room_is_limited_to_facilitator_and_registered_members(self):
         registration = GroupCounsellingRegistration.objects.create(

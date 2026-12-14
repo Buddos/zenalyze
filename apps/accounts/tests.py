@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
@@ -201,6 +202,39 @@ class AccountRegistrationTests(TestCase):
         self.assertFalse(User.objects.filter(email='not-created@example.test').exists())
 
     @override_settings(GOOGLE_CLIENT_ID='google-client-id')
+    @patch('apps.accounts.views.http_requests.get')
+    def test_google_sign_in_does_not_bypass_email_confirmation(self, token_request):
+        user = User.objects.create_user(
+            username='unconfirmed-google-user',
+            email='unconfirmed-google@example.test',
+            password='safe-test-pass-123',
+            is_active=False,
+            email_verified=False,
+        )
+        token_response = Mock(status_code=200)
+        token_response.json.return_value = {
+            'aud': 'google-client-id',
+            'iss': 'https://accounts.google.com',
+            'exp': str(int(time.time()) + 3600),
+            'sub': 'unconfirmed-google-subject',
+            'email': user.email,
+            'email_verified': 'true',
+        }
+        token_request.return_value = token_response
+
+        response = self.client.post(
+            reverse('accounts:google_auth'),
+            data='{"credential":"signed-google-id-token"}',
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn('_auth_user_id', self.client.session)
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertFalse(user.email_verified)
+
+    @override_settings(GOOGLE_CLIENT_ID='google-client-id')
     def test_google_id_token_endpoint_requires_csrf_protection(self):
         client = Client(enforce_csrf_checks=True)
         response = client.post(
@@ -221,12 +255,120 @@ class AccountRegistrationTests(TestCase):
         }, follow=True)
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Account created successfully!')
+        self.assertContains(response, 'We sent a confirmation email to signup-confirmation@example.test')
         user = User.objects.get(username='signup-confirmation-test')
         self.assertEqual(user.email, 'signup-confirmation@example.test')
         self.assertTrue(user.check_password('safe-test-pass-123'))
         self.assertTrue(UserSettings.objects.filter(user=user).exists())
+        self.assertFalse(user.is_active)
+        self.assertFalse(user.email_verified)
+        self.assertNotIn('_auth_user_id', self.client.session)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('confirm your zenalyze email', mail.outbox[0].subject.lower())
+        unverified_login = self.client.post(reverse('accounts:login'), {
+            'username': user.username,
+            'password': 'safe-test-pass-123',
+        })
+        self.assertEqual(unverified_login.status_code, 200)
+        self.assertContains(unverified_login, 'Please confirm your email address')
+        self.assertNotIn('_auth_user_id', self.client.session)
+        activation_path = re.search(
+            r'http://testserver(/auth/activate/[^ \r\n]+)',
+            mail.outbox[0].body,
+        ).group(1)
+
+        activation = self.client.get(activation_path, follow=True)
+        self.assertEqual(activation.status_code, 200)
+        self.assertContains(activation, 'Your email is confirmed')
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.email_verified)
+
+        login_response = self.client.post(reverse('accounts:login'), {
+            'username': user.username,
+            'password': 'safe-test-pass-123',
+        })
+        self.assertEqual(login_response.status_code, 302)
         self.assertEqual(str(user.pk), self.client.session['_auth_user_id'])
+
+    def test_counsellor_email_confirmation_does_not_bypass_admin_approval(self):
+        response = self.client.post(reverse('accounts:register'), {
+            'account_role': 'therapist',
+            'username': 'pending-counsellor',
+            'email': 'pending-counsellor@example.test',
+            'full_name': 'Pending Counsellor',
+            'password': 'safe-test-pass-123',
+            'confirm_password': 'safe-test-pass-123',
+            'specialization': 'Anxiety support',
+            'credentials': 'Counselling certification',
+        })
+
+        self.assertRedirects(response, '/auth/login/?role=therapist')
+        user = User.objects.get(username='pending-counsellor')
+        self.assertFalse(user.is_active)
+        self.assertFalse(user.email_verified)
+        activation_path = re.search(
+            r'http://testserver(/auth/activate/[^ \r\n]+)',
+            mail.outbox[0].body,
+        ).group(1)
+
+        self.client.get(activation_path)
+
+        user.refresh_from_db()
+        self.assertTrue(user.email_verified)
+        self.assertFalse(user.is_active)
+
+    def test_active_but_unverified_user_cannot_sign_in(self):
+        user = User.objects.create_user(
+            username='active-unverified-user',
+            email='active-unverified@example.test',
+            password='safe-test-pass-123',
+            is_active=True,
+            email_verified=False,
+        )
+
+        response = self.client.post(reverse('accounts:login'), {
+            'username': user.username,
+            'password': 'safe-test-pass-123',
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Please confirm your email address')
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    @patch('apps.accounts.views.send_mail', side_effect=OSError('SMTP unavailable'))
+    def test_email_delivery_failure_does_not_create_an_unconfirmed_account(self, send_email):
+        response = self.client.post(reverse('accounts:register'), {
+            'username': 'smtp-failure-user',
+            'email': 'smtp-failure@example.test',
+            'full_name': 'SMTP Failure',
+            'password': 'safe-test-pass-123',
+            'confirm_password': 'safe-test-pass-123',
+        })
+
+        self.assertEqual(response.status_code, 503)
+        self.assertContains(response, 'No account was created', status_code=503)
+        self.assertFalse(User.objects.filter(username='smtp-failure-user').exists())
+        send_email.assert_called_once()
+
+    @override_settings(
+        EMAIL_BACKEND='django.core.mail.backends.console.EmailBackend',
+        EMAIL_HOST='',
+    )
+    @patch('apps.accounts.views.send_mail')
+    def test_console_backend_does_not_claim_an_activation_email_was_sent(self, send_email):
+        response = self.client.post(reverse('accounts:register'), {
+            'username': 'console-email-user',
+            'email': 'console-email@example.test',
+            'full_name': 'Console Email',
+            'password': 'safe-test-pass-123',
+            'confirm_password': 'safe-test-pass-123',
+        })
+
+        self.assertEqual(response.status_code, 503)
+        self.assertContains(response, 'No account was created', status_code=503)
+        self.assertFalse(User.objects.filter(username='console-email-user').exists())
+        send_email.assert_not_called()
 
 
 class ProfileAvatarUploadTests(TestCase):

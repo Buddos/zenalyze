@@ -1,16 +1,24 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.tokens import default_token_generator
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.core.mail import send_mail
+from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse, Http404
+from django.urls import reverse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.cache import never_cache
 from django.middleware.csrf import rotate_token
 from django.views.csrf import csrf_failure as default_csrf_failure
+from django.template.loader import render_to_string
 from django.utils import timezone
+from django.utils.encoding import force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from datetime import timedelta
+from smtplib import SMTPException
 import json
 import logging
 import re
@@ -109,6 +117,37 @@ def _post_login_redirect_target(user, next_url=''):
     return 'wellness:dashboard'
 
 
+def _send_activation_email(request, user):
+    if settings.EMAIL_BACKEND == 'django.core.mail.backends.smtp.EmailBackend':
+        if not settings.EMAIL_HOST or not settings.EMAIL_HOST_USER or not settings.EMAIL_HOST_PASSWORD:
+            raise SMTPException('SMTP host credentials are not configured for activation emails.')
+    elif settings.EMAIL_BACKEND != 'django.core.mail.backends.locmem.EmailBackend':
+        raise SMTPException('SMTP email delivery is not configured for activation emails.')
+
+    uid = urlsafe_base64_encode(str(user.pk).encode())
+    token = default_token_generator.make_token(user)
+    activation_url = request.build_absolute_uri(
+        reverse('accounts:activate', args=[uid, token]),
+    )
+    context = {
+        'user': user,
+        'activation_url': activation_url,
+    }
+    sent = send_mail(
+        subject='Confirm your Zenalyze email address',
+        message=(
+            'Confirm your email address to finish creating your Zenalyze account: '
+            f'{activation_url}'
+        ),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[user.email],
+        fail_silently=False,
+        html_message=render_to_string('accounts/activation_email.html', context),
+    )
+    if sent != 1:
+        raise SMTPException('The activation email was not accepted by the configured email backend.')
+
+
 @never_cache
 @ensure_csrf_cookie
 def login_view(request):
@@ -136,10 +175,10 @@ def login_view(request):
             user = authenticate(request, username=matched_user.username, password=password)
             if user is None and password != password.strip():
                 user = authenticate(request, username=matched_user.username, password=password.strip())
-                if user is not None:
+                if user is not None and user.email_verified:
                     password = password.strip()
             
-        if user is not None:
+        if user is not None and user.email_verified:
             if getattr(user, 'role', '') == 'therapist' and not (user.is_superuser or user.is_staff):
                 therapist_profile = getattr(user, 'therapist_profile', None)
                 if not therapist_profile or not therapist_profile.is_verified or not therapist_profile.is_active:
@@ -169,14 +208,18 @@ def login_view(request):
             else:
                 messages.error(request, "This account is currently suspended. Please contact support.")
         else:
-            if matched_user and not matched_user.is_active and matched_user.check_password(password):
-                if getattr(matched_user, 'role', '') == 'therapist':
+            if matched_user and matched_user.check_password(password):
+                if not matched_user.email_verified:
+                    messages.error(request, "Please confirm your email address using the link we sent you.")
+                elif not matched_user.is_active and getattr(matched_user, 'role', '') == 'therapist':
                     messages.warning(
                         request,
                         "Your therapist application is pending admin review and certification approval. You can sign in once approved.",
                     )
-                else:
+                elif not matched_user.is_active:
                     messages.error(request, "This account is currently inactive or suspended. Please contact support.")
+                else:
+                    messages.error(request, "Invalid username or password. Please try again.")
             else:
                 messages.error(request, "Invalid username or password. Please try again.")
             
@@ -252,93 +295,148 @@ def register_view(request):
             except (TypeError, ValueError):
                 experience_years = 1
 
-            user = User.objects.create_user(
-                username=username,
-                email=email,
-                password=password,
-                full_name=full_name or username,
-                role='therapist',
-                is_active=False,
-            )
-            UserSettings.objects.create(user=user, theme='light')
-            therapist = Therapist.objects.create(
-                user=user,
-                name=full_name or username,
-                specialization=specialization[:255],
-                credentials=credentials,
-                experience_years=experience_years,
-                bio=bio or 'Pending verification.',
-                email=email,
-                languages_spoken=languages[:255],
-                consultation_fee=0,
-                professional_type=professional_type,
-                is_verified=False,
-                is_active=False,
-            )
-
-            UserActivityLog.objects.create(
-                user=user,
-                action='therapist_application',
-                details=f'Pending {therapist.get_professional_type_display()} review: {specialization[:100]}',
-                ip_address=request.META.get('REMOTE_ADDR'),
-            )
-            admin_recipients = list(
-                User.objects.filter(Q(role='admin') | Q(is_superuser=True) | Q(is_staff=True)).distinct()
-            )
-            if admin_recipients:
-                Notification.objects.bulk_create([
-                    Notification(
-                        user=admin_user,
-                        type='system',
-                        title='New Therapist Application Pending Review',
-                        message=(
-                            f'{full_name or username} ({specialization}) has submitted '
-                            f'a {therapist.get_professional_type_display().lower()} application for review and approval.'
-                        ),
-                        link='/admin/users/',
+            try:
+                with transaction.atomic():
+                    user = User.objects.create_user(
+                        username=username,
+                        email=email,
+                        password=password,
+                        full_name=full_name or username,
+                        role='therapist',
+                        is_active=False,
+                        email_verified=False,
                     )
-                    for admin_user in admin_recipients
-                ])
+                    UserSettings.objects.create(user=user, theme='light')
+                    therapist = Therapist.objects.create(
+                        user=user,
+                        name=full_name or username,
+                        specialization=specialization[:255],
+                        credentials=credentials,
+                        experience_years=experience_years,
+                        bio=bio or 'Pending verification.',
+                        email=email,
+                        languages_spoken=languages[:255],
+                        consultation_fee=0,
+                        professional_type=professional_type,
+                        is_verified=False,
+                        is_active=False,
+                    )
+
+                    UserActivityLog.objects.create(
+                        user=user,
+                        action='therapist_application',
+                        details=f'Pending {therapist.get_professional_type_display()} review: {specialization[:100]}',
+                        ip_address=request.META.get('REMOTE_ADDR'),
+                    )
+                    admin_recipients = list(
+                        User.objects.filter(Q(role='admin') | Q(is_superuser=True) | Q(is_staff=True)).distinct()
+                    )
+                    if admin_recipients:
+                        Notification.objects.bulk_create([
+                            Notification(
+                                user=admin_user,
+                                type='system',
+                                title='New Therapist Application Pending Review',
+                                message=(
+                                    f'{full_name or username} ({specialization}) has submitted '
+                                    f'a {therapist.get_professional_type_display().lower()} application for review and approval.'
+                                ),
+                                link='/admin/users/',
+                            )
+                            for admin_user in admin_recipients
+                        ])
+                    _send_activation_email(request, user)
+            except (OSError, SMTPException):
+                logger.exception('Could not send activation email for counsellor application %s', username)
+                messages.error(request, 'We could not send the confirmation email. No account was created; please try again.')
+                return render(request, 'accounts/register.html', {
+                    'google_client_id': settings.GOOGLE_CLIENT_ID,
+                    'role_mode': role_mode,
+                    'form_data': request.POST,
+                }, status=503)
             messages.success(
                 request,
                 (
-                    "Thank you for applying to join the Zenalyze professional network. "
+                    f"We sent a confirmation email to {email}. Please confirm your email address. "
                     "Our administration team has been notified and is reviewing your credentials. "
-                    "You will be able to sign in once your verification is approved."
+                    "You will be able to sign in once your email is confirmed and your credentials are approved."
                 ),
             )
             return redirect('/auth/login/?role=therapist')
         else:
-            user = User.objects.create_user(
-                username=username,
-                email=email,
-                password=password,
-                full_name=full_name,
-                role='user'
-            )
-            UserSettings.objects.create(user=user, theme='light')
-            
-            # Log in automatically
-            login(request, user)
-            
-            UserActivityLog.objects.create(
-                user=user,
-                action='register',
-                details='New account registered',
-                ip_address=request.META.get('REMOTE_ADDR')
-            )
-            
+            try:
+                with transaction.atomic():
+                    user = User.objects.create_user(
+                        username=username,
+                        email=email,
+                        password=password,
+                        full_name=full_name,
+                        role='user',
+                        is_active=False,
+                        email_verified=False,
+                    )
+                    UserSettings.objects.create(user=user, theme='light')
+                    _send_activation_email(request, user)
+                    UserActivityLog.objects.create(
+                        user=user,
+                        action='register',
+                        details='New account registered; email confirmation sent',
+                        ip_address=request.META.get('REMOTE_ADDR')
+                    )
+            except (OSError, SMTPException):
+                logger.exception('Could not send activation email for registration %s', username)
+                messages.error(request, 'We could not send the confirmation email. No account was created; please try again.')
+                return render(request, 'accounts/register.html', {
+                    'google_client_id': settings.GOOGLE_CLIENT_ID,
+                    'role_mode': role_mode,
+                    'form_data': request.POST,
+                }, status=503)
+
             messages.success(
                 request,
-                "Account created successfully! You are now signed in and ready to use Zenalyze.",
+                f"We sent a confirmation email to {email}. Please confirm your email before signing in.",
             )
-            return redirect('wellness:dashboard')
+            return redirect('accounts:login')
             
     return render(request, 'accounts/register.html', {
         'google_client_id': settings.GOOGLE_CLIENT_ID,
         'role_mode': role_mode,
         'form_data': request.POST if request.method == 'POST' else {},
     })
+
+
+@never_cache
+def activate_view(request, uidb64, token):
+    try:
+        user_id = force_str(urlsafe_base64_decode(uidb64))
+        user = User.objects.get(pk=user_id)
+    except (TypeError, ValueError, OverflowError, User.DoesNotExist):
+        user = None
+
+    if user is None or not default_token_generator.check_token(user, token):
+        messages.error(
+            request,
+            'This email confirmation link is invalid or has expired. Please contact support for a new link.',
+        )
+        return redirect('accounts:register')
+
+    if not user.email_verified:
+        user.email_verified = True
+        update_fields = ['email_verified']
+        if user.role != 'therapist':
+            user.is_active = True
+            update_fields.append('is_active')
+        user.save(update_fields=update_fields)
+
+    if user.role == 'therapist':
+        messages.success(
+            request,
+            'Your email is confirmed. Your counsellor account will be available after administrator approval.',
+        )
+    else:
+        messages.success(request, 'Your email is confirmed. You can now sign in.')
+    return redirect('accounts:login')
+
 
 def logout_view(request):
     if request.user.is_authenticated:
@@ -714,6 +812,11 @@ def google_auth_view(request):
             created = True
         else:
             updated_fields = []
+            if not user.email_verified:
+                return JsonResponse({
+                    'status': 'error',
+                    'message': 'Confirm the email verification link sent during registration before signing in.',
+                }, status=403)
             if not user.full_name and google_name:
                 user.full_name = google_name
                 updated_fields.append('full_name')

@@ -6,6 +6,7 @@ app_name = 'accounts'
 urlpatterns = [
     path('auth/login/', views.login_view, name='login'),
     path('auth/register/', views.register_view, name='register'),
+    path('auth/activate/<uidb64>/<token>/', views.activate_view, name='activate'),
     path('auth/logout/', views.logout_view, name='logout'),
     path('auth/forgot-password/', views.forgot_password_view, name='forgot_password'),
     path('auth/change-password-required/', views.force_password_change_view, name='force_password_change'),
