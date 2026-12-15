@@ -1,0 +1,47 @@
+{% extends 'pro/base.html' %}
+{% block title %}Reports{% endblock %}
+{% block page_title %}Reports{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+  <div><h3 class="fw-bold mb-1">Monthly practice report</h3><p class="text-secondary mb-0">{{ report_month }} · appointments scheduled within this month to date</p></div>
+  <a class="btn btn-outline-primary" href="{% url 'professional_portal:insights' %}">View insights</a>
+</div>
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl"><section class="card-panel h-100"><span class="small text-secondary">Sessions</span><strong class="d-block fs-3">{{ session_count }}</strong></section></div>
+  <div class="col-6 col-xl"><section class="card-panel h-100"><span class="small text-secondary">Completed</span><strong class="d-block fs-3">{{ completed_count }}</strong></section></div>
+  <div class="col-6 col-xl"><section class="card-panel h-100"><span class="small text-secondary">Clients</span><strong class="d-block fs-3">{{ client_count }}</strong></section></div>
+  <div class="col-6 col-xl"><section class="card-panel h-100"><span class="small text-secondary">Notes created</span><strong class="d-block fs-3">{{ notes_count }}</strong><a class="small" href="{% url 'professional_portal:session_notes' %}">View notes</a></section></div>
+  <div class="col-6 col-xl"><section class="card-panel h-100"><span class="small text-secondary">Follow-ups due</span><strong class="d-block fs-3">{{ follow_ups_due }}</strong><a class="small" href="{% url 'professional_portal:follow_ups' %}?status=open">Review follow-ups</a></section></div>
+</div>
+<section class="card-panel mb-4">
+  <h4 class="h5 fw-bold mb-3">Appointments by status</h4>
+  <div class="row g-2">
+    {% for row in status_rows %}
+      <div class="col-6 col-md-4 col-xl-3"><div class="border rounded-3 p-3 h-100"><span class="small text-secondary">{{ row.label }}</span><strong class="d-block fs-4">{{ row.total }}</strong></div></div>
+    {% endfor %}
+  </div>
+</section>
+<section class="card-panel">
+  <h4 class="h5 fw-bold mb-3">Recent appointments this month</h4>
+  {% if report_sessions %}
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead><tr><th>Client</th><th>Date</th><th>Time</th><th>Status</th><th>Session note</th></tr></thead>
+        <tbody>
+          {% for session in report_sessions %}
+            <tr>
+              <td><a href="{% url 'professional_portal:client_detail' session.user_id %}">{{ session.user.display_title }}</a></td>
+              <td>{{ session.session_date|date:'M j, Y' }}</td>
+              <td>{{ session.session_time|time:'g:i A'|default:'Flexible' }}</td>
+              <td>{{ session.get_status_display }}</td>
+              <td>{% for note in session.session_notes.all %}<a href="{% url 'professional_portal:session_note_detail' note.id %}">Open note</a>{% empty %}<span class="text-secondary">No note</span>{% endfor %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="text-secondary mb-0">No appointments are scheduled for {{ report_month }} yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

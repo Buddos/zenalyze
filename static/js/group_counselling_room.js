@@ -12,6 +12,8 @@
     const screenButton = document.getElementById('screenButton');
     const handButton = document.getElementById('handButton');
     const leaveButton = document.getElementById('leaveButton');
+    const panelToggleButton = document.getElementById('panelToggleButton');
+    const participantOverflow = document.getElementById('participantOverflow');
     const chatForm = document.getElementById('chatForm');
     const chatInput = document.getElementById('chatInput');
     const sendChatButton = document.getElementById('sendChatButton');
@@ -22,6 +24,8 @@
     const isAnonymous = config.dataset.anonymous === 'true';
     let admitted = config.dataset.admitted === 'true';
     const raisedHands = new Set();
+    const activeSpeakers = new Set();
+    const MAX_VISIBLE_VIDEO_TILES = 10;
     const sdk = window.LivekitClient;
     let room = null;
     let micEnabled = false;
@@ -146,63 +150,130 @@
         banner.classList.remove('visible');
     };
 
-    function findTile(identity) {
+    function findTile(identity, source = 'camera') {
         return [...videoGrid.querySelectorAll('.video-tile[data-identity]')]
-            .find(tile => tile.dataset.identity === identity);
+            .find(tile => tile.dataset.identity === identity && tile.dataset.source === source);
     }
 
-    function ensureTile(participant) {
-        let tile = findTile(participant.identity);
+    function ensureTile(participant, source = 'camera') {
+        if (participant === room?.localParticipant && source === 'camera') return null;
+        let tile = findTile(participant.identity, source);
         if (tile) return tile;
 
         tile = document.createElement('article');
-        tile.className = 'video-tile';
+        tile.className = `video-tile${source === 'screen' ? ' screen-share' : ''}`;
         tile.dataset.identity = participant.identity;
+        tile.dataset.source = source;
 
         const placeholder = document.createElement('div');
         placeholder.className = 'video-placeholder';
         const avatar = document.createElement('span');
         avatar.className = 'avatar';
         avatar.textContent = (participant.name || 'P').trim().slice(0, 1).toUpperCase();
-        const label = document.createElement('span');
-        label.textContent = participant.name || 'Participant';
-        placeholder.append(avatar, label);
+        placeholder.append(avatar);
 
         const name = document.createElement('span');
         name.className = 'participant-label';
-        name.textContent = participant.name || 'Participant';
+        name.textContent = `${participant.name || 'Participant'}${source === 'screen' ? ' · sharing screen' : ''}`;
 
         const mic = document.createElement('span');
         mic.className = 'mic-state';
         mic.textContent = participant.isMicrophoneEnabled ? '🎙' : '🔇';
         mic.setAttribute('aria-label', participant.isMicrophoneEnabled ? 'Microphone on' : 'Microphone muted');
 
-        tile.append(placeholder, name, mic);
+        const speaker = document.createElement('span');
+        speaker.className = 'speaker-indicator';
+        speaker.innerHTML = '<span class="speaking-dots" aria-hidden="true"><i></i><i></i><i></i></span> Speaking';
+
+        tile.append(placeholder, name, mic, speaker);
         videoGrid.appendChild(tile);
+        updateTileVisibility();
         return tile;
     }
 
-    function attachTrack(track, participant) {
-        const tile = ensureTile(participant);
+    function updateMicIndicators(participant) {
+        const microphoneOn = participant.isMicrophoneEnabled;
+        [findTile(participant.identity, 'camera'), findTile(participant.identity, 'screen')]
+            .filter(Boolean)
+            .forEach(tile => {
+                const mic = tile.querySelector('.mic-state');
+                if (!mic) return;
+                mic.textContent = microphoneOn ? '🎙' : '🔇';
+                mic.setAttribute('aria-label', microphoneOn ? 'Microphone on' : 'Microphone muted');
+            });
+    }
+
+    function attachTrack(track, participant, publication) {
+        const source = publication?.source === sdk.Track.Source.ScreenShare
+            || track.source === sdk.Track.Source.ScreenShare
+            ? 'screen'
+            : 'camera';
         if (track.kind === sdk.Track.Kind.Audio && participant === room.localParticipant) return;
-        const element = track.attach();
+        const tile = ensureTile(participant, source);
         if (track.kind === sdk.Track.Kind.Audio) {
+            const element = track.attach();
             element.autoplay = true;
             document.getElementById('audioContainer').appendChild(element);
             return;
         }
         if (track.kind !== sdk.Track.Kind.Video) return;
 
+        if (!tile) return;
+        const element = track.attach();
         element.autoplay = true;
         element.playsInline = true;
-        element.className = participant === room.localParticipant ? 'local-video' : '';
+        element.className = participant === room.localParticipant && source === 'camera' ? 'local-video' : '';
+        if (source === 'screen') element.dataset.source = 'screen-share';
         const placeholder = tile.querySelector('.video-placeholder');
         if (placeholder) placeholder.hidden = true;
         tile.insertBefore(element, tile.firstChild);
+        updateTileVisibility();
     }
 
-    function removeTrack(track) {
+    function removeTrack(track, publication, participant) {
         track.detach().forEach(element => element.remove());
+        const source = publication?.source === sdk.Track.Source.ScreenShare
+            || track.source === sdk.Track.Source.ScreenShare
+            ? 'screen'
+            : 'camera';
+        const tile = findTile(participant.identity, source);
+        if (source === 'screen') {
+            tile?.remove();
+        } else {
+            const placeholder = tile?.querySelector('.video-placeholder');
+            if (placeholder) placeholder.hidden = false;
+        }
+        updateTileVisibility();
+    }
+
+    function updateTileVisibility() {
+        const tiles = [...videoGrid.querySelectorAll('.video-tile[data-identity]')];
+        tiles.sort((left, right) => {
+            const leftSpeaking = activeSpeakers.has(left.dataset.identity) ? 1 : 0;
+            const rightSpeaking = activeSpeakers.has(right.dataset.identity) ? 1 : 0;
+            return rightSpeaking - leftSpeaking;
+        });
+        tiles.forEach((tile, index) => {
+            tile.classList.toggle('is-speaking', activeSpeakers.has(tile.dataset.identity));
+            tile.hidden = index >= MAX_VISIBLE_VIDEO_TILES;
+            videoGrid.insertBefore(tile, participantOverflow);
+        });
+        if (participantOverflow) {
+            const hiddenCount = Math.max(0, tiles.length - MAX_VISIBLE_VIDEO_TILES);
+            participantOverflow.hidden = hiddenCount === 0;
+            participantOverflow.textContent = hiddenCount
+                ? `+ ${hiddenCount} more video feed${hiddenCount === 1 ? '' : 's'} — open Participants to view everyone`
+                : '';
+        }
+    }
+
+    function showParticipants() {
+        document.getElementById('tab-people')?.click();
+        document.getElementById('groupMeeting').classList.add('chat-open');
+        if (panelToggleButton) {
+            panelToggleButton.setAttribute('aria-expanded', 'true');
+            panelToggleButton.querySelector('span').textContent = 'Close panel';
+        }
     }
 
     function updateParticipantCount() {
@@ -273,21 +344,32 @@
 
     function setupRoomEvents() {
         room.on(sdk.RoomEvent.TrackSubscribed, (track, publication, participant) => {
-            attachTrack(track, participant);
+            attachTrack(track, participant, publication);
             updateRoster();
         });
-        room.on(sdk.RoomEvent.TrackUnsubscribed, track => removeTrack(track));
+        room.on(sdk.RoomEvent.TrackUnsubscribed, (track, publication, participant) => removeTrack(track, publication, participant));
+        room.on(sdk.RoomEvent.TrackMuted, (publication, participant) => updateMicIndicators(participant));
+        room.on(sdk.RoomEvent.TrackUnmuted, (publication, participant) => updateMicIndicators(participant));
         room.on(sdk.RoomEvent.ParticipantConnected, participant => {
             ensureTile(participant);
             updateRoster();
         });
         room.on(sdk.RoomEvent.ParticipantDisconnected, participant => {
-            findTile(participant.identity)?.remove();
+            [...videoGrid.querySelectorAll('.video-tile[data-identity]')]
+                .filter(tile => tile.dataset.identity === participant.identity)
+                .forEach(tile => tile.remove());
             raisedHands.delete(participant.identity);
+            activeSpeakers.delete(participant.identity);
             updateRoster();
+            updateTileVisibility();
         });
         room.on(sdk.RoomEvent.LocalTrackPublished, publication => {
-            if (publication.track) attachTrack(publication.track, room.localParticipant);
+            if (publication.track) attachTrack(publication.track, room.localParticipant, publication);
+        });
+        room.on(sdk.RoomEvent.ActiveSpeakersChanged, participants => {
+            activeSpeakers.clear();
+            participants.forEach(participant => activeSpeakers.add(participant.identity));
+            updateTileVisibility();
         });
         room.on(sdk.RoomEvent.DataReceived, (payload, participant) => handleData(payload, participant));
         room.on(sdk.RoomEvent.Reconnecting, () => setStatus('Reconnecting…', 'problem'));
@@ -341,7 +423,7 @@
             for (const participant of room.remoteParticipants.values()) {
                 ensureTile(participant);
                 for (const publication of participant.trackPublications.values()) {
-                    if (publication.track) attachTrack(publication.track, participant);
+                    if (publication.track) attachTrack(publication.track, participant, publication);
                 }
             }
             updateRoster();
@@ -388,16 +470,20 @@
         micButton.setAttribute('aria-pressed', String(!micEnabled));
         micButton.title = micEnabled ? 'Mute microphone' : 'Turn microphone on';
         micButton.setAttribute('aria-label', micButton.title);
-        micButton.textContent = micEnabled ? '🎙️' : '🔇';
+        micButton.innerHTML = micEnabled
+            ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>'
+            : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18"/><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 12 5M19 11a7 7 0 0 1-1 3M12 18v3M9 21h6"/></svg>';
         cameraButton.setAttribute('aria-pressed', String(!cameraEnabled));
         cameraButton.title = cameraEnabled ? 'Turn camera off' : 'Turn camera on';
         cameraButton.setAttribute('aria-label', cameraButton.title);
-        cameraButton.textContent = cameraEnabled ? '📷' : '🚫';
+        cameraButton.innerHTML = cameraEnabled
+            ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m22 8-6 4 6 4z"/></svg>'
+            : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18"/><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m22 8-6 4 6 4z"/></svg>';
         handButton.setAttribute('aria-pressed', String(handRaised));
         handButton.textContent = handRaised ? '✋ Lower hand' : '✋ Raise hand';
-        screenButton.textContent = room?.localParticipant.isScreenShareEnabled
-            ? 'Stop sharing'
-            : '▣ Share screen';
+        screenButton.innerHTML = room?.localParticipant.isScreenShareEnabled
+            ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4M8 21h8M9 10l3 3 3-3"/></svg> Stop sharing'
+            : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4M8 21h8M12 13V8m-2 2 2-2 2 2"/></svg> Share screen';
     }
 
     async function toggleMicrophone() {
@@ -537,6 +623,13 @@
     screenButton.addEventListener('click', toggleScreenShare);
     handButton.addEventListener('click', toggleHand);
     leaveButton.addEventListener('click', leaveSession);
+    participantOverflow?.addEventListener('click', showParticipants);
+    panelToggleButton?.addEventListener('click', () => {
+        const meeting = document.getElementById('groupMeeting');
+        const open = meeting.classList.toggle('chat-open');
+        panelToggleButton.setAttribute('aria-expanded', String(open));
+        panelToggleButton.querySelector('span').textContent = open ? 'Close panel' : 'Chat';
+    });
 
     if (roomState === 'upcoming') {
         let seconds = Number(config.dataset.secondsUntilOpen);

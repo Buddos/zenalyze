@@ -2,6 +2,7 @@ import json
 import logging
 from datetime import date, datetime, time
 from itertools import islice
+from urllib.parse import urlsplit
 
 from cryptography.fernet import InvalidToken
 from django.contrib import messages
@@ -10,7 +11,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import URLValidator
 from django.db import DatabaseError, transaction
-from django.db.models import Count, OuterRef, Q, Subquery
+from django.db.models import Count, OuterRef, Prefetch, Q, Subquery
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -32,6 +33,7 @@ from apps.therapists.models import (
     Therapist,
     TherapistConversation,
     TherapistMessage,
+    TherapyResource,
     TherapySession,
     WalletTransaction,
 )
@@ -146,7 +148,7 @@ def clients(request):
     therapist = _professional_user(request)
     client_ids = therapist.sessions.values_list('user_id', flat=True).distinct()
     from django.contrib.auth import get_user_model
-    clients = get_user_model().objects.filter(id__in=client_ids)
+    clients = get_user_model().objects.filter(id__in=client_ids).order_by('full_name', 'username')
     query = request.GET.get('q', '').strip()
     if query:
         clients = clients.filter(Q(full_name__icontains=query) | Q(username__icontains=query) | Q(email__icontains=query))
@@ -159,9 +161,37 @@ def client_detail(request, client_id):
     if not therapist.sessions.filter(user_id=client_id).exists():
         raise PermissionDenied('No authorized client relationship exists.')
     client = get_object_or_404(__import__('django.contrib.auth', fromlist=['get_user_model']).get_user_model(), id=client_id)
-    history = therapist.sessions.filter(user=client).order_by('-session_date')
+    history = therapist.sessions.filter(user=client).prefetch_related(
+        Prefetch(
+            'session_notes',
+            queryset=SessionNote.objects.filter(therapist=therapist).only(
+                'id', 'session_id', 'draft', 'updated_at',
+            ),
+        ),
+    ).order_by('-session_date', '-session_time')
+    for session in history:
+        session.room_state = session.room_access_state()
+        session.has_room_link = session.room_link_available and session.room_state != 'ended'
+    notes = SessionNote.objects.filter(
+        therapist=therapist,
+        client=client,
+    ).select_related('session').order_by('-updated_at')
+    follow_ups = FollowUp.objects.filter(
+        therapist=therapist,
+        client=client,
+    ).select_related('session', 'source_note').order_by('is_completed', 'due_at')
+    conversation_id = TherapistConversation.objects.filter(
+        therapist=therapist,
+        client=client,
+    ).values_list('id', flat=True).first()
     return render(request, 'pro/client_detail.html', {
-        **_universal_context(request), 'client': client, 'history': history,
+        **_universal_context(request),
+        'client': client,
+        'now': timezone.now(),
+        'history': history,
+        'notes': notes,
+        'follow_ups': follow_ups,
+        'conversation_id': conversation_id,
     })
 
 
@@ -413,11 +443,33 @@ def availability(request):
 @login_required
 def follow_ups(request):
     therapist = _professional_user(request)
-    items = FollowUp.objects.filter(therapist=therapist).select_related('client', 'session', 'source_note')
+    now = timezone.now()
+    status_filter = request.GET.get('status', 'open').strip()
+    valid_statuses = {'open', 'overdue', 'completed', 'all'}
+    invalid_filter = status_filter not in valid_statuses
+    if invalid_filter:
+        status_filter = 'all'
+    all_items = FollowUp.objects.filter(therapist=therapist)
+    open_items = all_items.filter(is_completed=False)
+    overdue_count = open_items.filter(due_at__lt=now).count()
+    items = all_items
+    if status_filter == 'open':
+        items = open_items
+    elif status_filter == 'overdue':
+        items = open_items.filter(due_at__lt=now)
+    elif status_filter == 'completed':
+        items = all_items.filter(is_completed=True)
+    items = items.select_related('client', 'session', 'source_note').order_by('is_completed', 'due_at')
     return render(request, 'pro/follow_ups.html', {
         **_universal_context(request),
         'follow_ups': items,
-    })
+        'status_filter': status_filter,
+        'invalid_filter': invalid_filter,
+        'now': now,
+        'open_count': open_items.count(),
+        'overdue_count': overdue_count,
+        'completed_count': all_items.filter(is_completed=True).count(),
+    }, status=400 if invalid_filter else 200)
 
 
 @login_required
@@ -875,14 +927,93 @@ def session_note_export(request, note_id):
 
 @login_required
 def insights(request):
-    _professional_user(request)
-    return render(request, 'pro/placeholder.html', {**_universal_context(request), 'title': 'Insights'})
+    therapist = _professional_user(request)
+    if therapist is None:
+        raise PermissionDenied('Insights are available to an assigned counsellor.')
+    today = timezone.localdate()
+    sessions = TherapySession.objects.filter(therapist=therapist)
+    start_month = today.replace(day=1)
+    month_index = start_month.year * 12 + start_month.month - 1 - 5
+    first_month = date(month_index // 12, month_index % 12 + 1, 1)
+    trend_rows = sessions.filter(
+        session_date__gte=first_month,
+        session_date__lte=today,
+    ).values('session_date', 'status').annotate(total=Count('id'))
+    monthly_totals = {}
+    for row in trend_rows:
+        month = row['session_date'].replace(day=1)
+        bucket = monthly_totals.setdefault(month, {'total': 0, 'completed': 0})
+        bucket['total'] += row['total']
+        if row['status'] == 'completed':
+            bucket['completed'] += row['total']
+    trend = []
+    for offset in range(6):
+        month_index = first_month.year * 12 + first_month.month - 1 + offset
+        month = date(month_index // 12, month_index % 12 + 1, 1)
+        values = monthly_totals.get(month, {'total': 0, 'completed': 0})
+        trend.append({
+            'label': month.strftime('%b %Y'),
+            'total': values['total'],
+            'completed': values['completed'],
+        })
+    max_monthly_sessions = max((item['total'] for item in trend), default=0)
+    for item in trend:
+        item['bar_width'] = round(item['total'] * 100 / max_monthly_sessions) if max_monthly_sessions else 0
+
+    return render(request, 'pro/insights.html', {
+        **_universal_context(request),
+        'client_count': sessions.values('user_id').distinct().count(),
+        'upcoming_count': sessions.filter(
+            status__in=('scheduled', 'confirmed', 'rescheduled'),
+            session_date__gte=today,
+        ).count(),
+        'completed_count': sessions.filter(status='completed').count(),
+        'open_follow_up_count': FollowUp.objects.filter(
+            therapist=therapist,
+            is_completed=False,
+        ).count(),
+        'overdue_follow_up_count': FollowUp.objects.filter(
+            therapist=therapist,
+            is_completed=False,
+            due_at__lt=timezone.now(),
+        ).count(),
+        'trend': trend,
+    })
 
 
 @login_required
 def resources(request):
     _professional_user(request)
-    return render(request, 'pro/placeholder.html', {**_universal_context(request), 'title': 'Resources'})
+    resources = TherapyResource.objects.filter(is_active=True)
+    query = request.GET.get('q', '').strip()
+    category = request.GET.get('category', '').strip()
+    if query:
+        resources = resources.filter(
+            Q(title__icontains=query)
+            | Q(description__icontains=query)
+            | Q(category__icontains=query)
+            | Q(resource_type__icontains=query)
+        )
+    if category:
+        resources = resources.filter(category=category)
+    resources = resources.order_by('category', 'title')
+    for resource in resources:
+        parsed_url = urlsplit(resource.url)
+        resource.safe_url = (
+            resource.url
+            if parsed_url.scheme in ('http', 'https') and parsed_url.netloc
+            else ''
+        )
+    categories = TherapyResource.objects.filter(
+        is_active=True,
+    ).order_by('category').values_list('category', flat=True).distinct()
+    return render(request, 'pro/resources.html', {
+        **_universal_context(request),
+        'resources': resources,
+        'categories': categories,
+        'query': query,
+        'selected_category': category,
+    })
 
 
 def _notify_group_session_published(session):
@@ -1198,14 +1329,69 @@ def groups(request):
 
 @login_required
 def referrals(request):
-    _professional_user(request)
-    return render(request, 'pro/placeholder.html', {**_universal_context(request), 'title': 'Referrals'})
+    therapist = _professional_user(request)
+    referral_directory = Therapist.objects.filter(
+        is_active=True,
+        is_verified=True,
+    ).exclude(id=getattr(therapist, 'id', None)).order_by(
+        'professional_type', 'name',
+    )[:50]
+    return render(request, 'pro/referrals.html', {
+        **_universal_context(request),
+        'referral_directory': referral_directory,
+        'directory_url': reverse('therapists:therapists'),
+        'clients_url': reverse('professional_portal:clients'),
+    })
 
 
 @login_required
 def reports(request):
-    _professional_user(request)
-    return render(request, 'pro/placeholder.html', {**_universal_context(request), 'title': 'Reports'})
+    therapist = _professional_user(request)
+    if therapist is None:
+        raise PermissionDenied('Reports are available to an assigned counsellor.')
+    today = timezone.localdate()
+    month_start = today.replace(day=1)
+    month_sessions = TherapySession.objects.filter(
+        therapist=therapist,
+        session_date__gte=month_start,
+        session_date__lte=today,
+    )
+    status_totals = dict(
+        month_sessions.values_list('status')
+        .annotate(total=Count('id'))
+        .values_list('status', 'total')
+    )
+    status_rows = [
+        {'label': label, 'total': status_totals.get(value, 0)}
+        for value, label in TherapySession.STATUS_CHOICES
+    ]
+    return render(request, 'pro/reports.html', {
+        **_universal_context(request),
+        'report_month': today.strftime('%B %Y'),
+        'session_count': month_sessions.count(),
+        'completed_count': month_sessions.filter(status='completed').count(),
+        'client_count': month_sessions.values('user_id').distinct().count(),
+        'notes_count': SessionNote.objects.filter(
+            therapist=therapist,
+            created_at__date__gte=month_start,
+            created_at__date__lte=today,
+        ).count(),
+        'follow_ups_due': FollowUp.objects.filter(
+            therapist=therapist,
+            is_completed=False,
+            due_at__date__gte=month_start,
+            due_at__date__lte=today,
+        ).count(),
+        'status_rows': status_rows,
+        'report_sessions': month_sessions.select_related('user').prefetch_related(
+            Prefetch(
+                'session_notes',
+                queryset=SessionNote.objects.filter(therapist=therapist).only(
+                    'id', 'session_id',
+                ),
+            ),
+        ).order_by('-session_date', '-session_time')[:50],
+    })
 
 
 @login_required
@@ -1346,6 +1532,8 @@ def session_room_entry(request, room_code, expected_role):
 @login_required
 def session_room(request, room_code):
     session, is_counselor, room_state = _room_session(request, room_code)
+    from apps.therapists.models import TherapyRoomSignal
+
     role = 'counselor' if is_counselor else 'client'
     peer_name = session.user.display_title if is_counselor else session.therapist.name
     self_name = session.therapist.name if is_counselor else session.user.display_title
@@ -1353,13 +1541,24 @@ def session_room(request, room_code):
         'room_id': room_code,
         'session': session,
         'room_state': room_state,
+        'signal_cursor': (
+            TherapyRoomSignal.objects.filter(session=session)
+            .order_by('-id')
+            .values_list('id', flat=True)
+            .first()
+            or 0
+        ),
         'seconds_until_start': max(0, int((session.scheduled_start_dt - timezone.now()).total_seconds())),
         'role': role,
         'self_name': self_name,
         'peer_name': peer_name,
         'appointment_end_iso': session.scheduled_end_dt.isoformat(),
         'signaling_url': '/pro/room/' + room_code + '/signal/',
-        'leave_url': reverse('professional_portal:overview') if is_counselor else reverse('wellness:dashboard'),
+        'leave_url': (
+            reverse('professional_portal:appointments')
+            if is_counselor
+            else reverse('therapists:my_appointments')
+        ),
         'ice_servers_json': json.dumps([{'urls': 'stun:stun.l.google.com:19302'}]),
     })
 
@@ -1416,7 +1615,7 @@ def session_room_signal(request, room_code):
     except json.JSONDecodeError:
         return JsonResponse({'status': 'invalid'}, status=400)
     signal_type = body.get('type', '')
-    if signal_type not in ('join', 'admit', 'offer', 'answer', 'ice', 'chat', 'end'):
+    if signal_type not in ('join', 'admit', 'offer', 'answer', 'ice', 'chat', 'share_state', 'end'):
         return JsonResponse({'status': 'invalid_signal'}, status=400)
     if signal_type == 'admit':
         if not is_counselor:

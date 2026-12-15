@@ -498,7 +498,11 @@ def group_counselling_room_view(request, session_id):
         'token_url': reverse('community:group_counselling_room_token', args=[session.id]),
         'room_state_url': reverse('community:group_counselling_room_state', args=[session.id]),
         'admit_url': reverse('community:group_counselling_room_admit', args=[session.id]),
-        'return_url': reverse('community:group_counselling_detail', args=[session.id]),
+        'return_url': (
+            reverse('professional_portal:overview')
+            if role == 'facilitator'
+            else reverse('community:group_counselling_detail', args=[session.id])
+        ),
     })
 
 

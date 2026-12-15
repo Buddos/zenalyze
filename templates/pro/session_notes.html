@@ -39,7 +39,7 @@
         <tbody>
           {% for note in notes %}
             <tr>
-              <td><strong>{{ note.client.display_title }}</strong><small class="d-block text-secondary">Client ID {{ note.client_id }}</small></td>
+              <td><a href="{% url 'professional_portal:client_detail' note.client_id %}"><strong>{{ note.client.display_title }}</strong></a><small class="d-block text-secondary">Client ID {{ note.client_id }}</small></td>
               <td>{% if note.session %}{{ note.session.session_date|date:'M j, Y' }}{% else %}Not linked{% endif %}</td>
               <td>{{ note.get_template_display }} · {{ note.get_delivery_mode_display }}</td>
               <td>{% if note.session %}{{ note.session.get_status_display }}{% else %}&mdash;{% endif %}</td>
@@ -64,7 +64,7 @@
       <table class="table align-middle mb-0">
         <thead><tr><th>Client</th><th>Session date</th><th>Duration</th><th></th></tr></thead>
         <tbody>{% for session in pending_sessions %}
-          <tr><td><strong>{{ session.user.display_title }}</strong><small class="d-block text-secondary">Client ID {{ session.user_id }}</small></td><td>{{ session.session_date|date:'M j, Y' }}</td><td>{{ session.duration_minutes|default:'—' }}{% if session.duration_minutes %} min{% endif %}</td><td><a class="btn btn-sm btn-primary" href="{% url 'professional_portal:session_note_create' session.id %}">Create note</a></td></tr>
+          <tr><td><a href="{% url 'professional_portal:client_detail' session.user_id %}"><strong>{{ session.user.display_title }}</strong></a><small class="d-block text-secondary">Client ID {{ session.user_id }}</small></td><td>{{ session.session_date|date:'M j, Y' }}</td><td>{{ session.duration_minutes|default:'—' }}{% if session.duration_minutes %} min{% endif %}</td><td><a class="btn btn-sm btn-primary" href="{% url 'professional_portal:session_note_create' session.id %}">Create note</a></td></tr>
         {% endfor %}</tbody>
       </table>
     </div>

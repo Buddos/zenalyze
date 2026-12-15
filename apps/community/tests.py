@@ -928,6 +928,10 @@ class GroupCounsellingTests(TestCase):
         response = self.client.get(room_url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Room opens soon')
+        self.assertEqual(
+            response.context['return_url'],
+            reverse('community:group_counselling_detail', args=[self.session.id]),
+        )
 
         outsider = User.objects.create_user(
             username='group-room-outsider',
@@ -945,6 +949,10 @@ class GroupCounsellingTests(TestCase):
         facilitator_room = self.client.get(room_url)
         self.assertEqual(facilitator_room.status_code, 200)
         self.assertContains(facilitator_room, 'Admit all participants')
+        self.assertEqual(
+            facilitator_room.context['return_url'],
+            reverse('professional_portal:overview'),
+        )
         registration.delete()
 
     @override_settings(

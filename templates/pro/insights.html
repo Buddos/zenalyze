@@ -1,0 +1,32 @@
+{% extends 'pro/base.html' %}
+{% block title %}Insights{% endblock %}
+{% block page_title %}Insights{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h3 class="fw-bold mb-1">Practice insights</h3>
+  <p class="text-secondary mb-0">A high-level view of your appointments and follow-up workload. These figures are for your practice only.</p>
+</div>
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl"><section class="card-panel h-100"><span class="small text-secondary">Clients served</span><strong class="d-block fs-3">{{ client_count }}</strong></section></div>
+  <div class="col-6 col-xl"><section class="card-panel h-100"><span class="small text-secondary">Upcoming sessions</span><strong class="d-block fs-3">{{ upcoming_count }}</strong><a class="small" href="{% url 'professional_portal:appointments' %}">View appointments</a></section></div>
+  <div class="col-6 col-xl"><section class="card-panel h-100"><span class="small text-secondary">Completed sessions</span><strong class="d-block fs-3">{{ completed_count }}</strong><a class="small" href="{% url 'professional_portal:reports' %}">Monthly report</a></section></div>
+  <div class="col-6 col-xl"><section class="card-panel h-100"><span class="small text-secondary">Open follow-ups</span><strong class="d-block fs-3">{{ open_follow_up_count }}</strong><a class="small" href="{% url 'professional_portal:follow_ups' %}?status=open">Review follow-ups</a></section></div>
+  <div class="col-6 col-xl"><section class="card-panel h-100"><span class="small text-secondary">Overdue follow-ups</span><strong class="d-block fs-3 {% if overdue_follow_up_count %}text-danger{% endif %}">{{ overdue_follow_up_count }}</strong><a class="small" href="{% url 'professional_portal:follow_ups' %}?status=overdue">Review overdue</a></section></div>
+</div>
+<section class="card-panel">
+  <div class="mb-3"><h4 class="h5 fw-bold mb-1">Session activity</h4><p class="small text-secondary mb-0">Appointments across the last six calendar months, including the current month.</p></div>
+  <div class="d-grid gap-3">
+    {% for month in trend %}
+      <div class="row align-items-center g-2">
+        <div class="col-4 col-md-2 small fw-semibold">{{ month.label }}</div>
+        <div class="col-6 col-md-8">
+          <div class="progress" role="progressbar" aria-label="{{ month.label }} total sessions" aria-valuenow="{{ month.bar_width }}" aria-valuemin="0" aria-valuemax="100" style="height:12px">
+            <div class="progress-bar bg-primary" style="width:{{ month.bar_width }}%"></div>
+          </div>
+        </div>
+        <div class="col-2 col-md-2 small text-end">{{ month.total }} <span class="text-secondary">({{ month.completed }} complete)</span></div>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

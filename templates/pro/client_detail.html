@@ -1,8 +1,103 @@
 {% extends 'pro/base.html' %}
-{% block title %}Client{% endblock %}
+{% block title %}Client Profile{% endblock %}
 {% block page_title %}Client Profile{% endblock %}
 {% block content %}
-<a href="{% url 'professional_portal:clients' %}" class="text-decoration-none">← Clients</a>
-<h3 class="fw-bold mt-2">{{ client.display_title }}</h3>
-<div class="card-panel mt-3"><h5>Session history</h5>{% for session in history %}<div class="border-bottom py-2">{{ session.session_date|date:"M d, Y" }} · {{ session.get_status_display }}</div>{% empty %}<p class="text-secondary mb-0">No session history.</p>{% endfor %}</div>
+<a href="{% url 'professional_portal:clients' %}" class="text-decoration-none"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Clients</a>
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mt-2 mb-4">
+  <div>
+    <h3 class="fw-bold mb-1">{{ client.display_title }}</h3>
+    <p class="text-secondary mb-0">Assigned client · ID {{ client.id }}</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    {% if conversation_id %}<a class="btn btn-outline-primary" href="{% url 'professional_portal:messages_thread' conversation_id %}"><i class="bi bi-chat-dots me-1"></i>Open messages</a>{% endif %}
+    <a class="btn btn-outline-primary" href="{% url 'professional_portal:session_notes' %}?client={{ client.id }}">All session notes</a>
+    <a class="btn btn-primary" href="{% url 'professional_portal:follow_ups' %}?status=all">Follow-ups</a>
+  </div>
+</div>
+
+<section class="card-panel mb-4" id="session-history">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div><h4 class="h5 fw-bold mb-1">Session history</h4><p class="text-secondary small mb-0">Appointments, clinical notes, follow-ups, and available room links.</p></div>
+    <a class="btn btn-sm btn-outline-primary" href="{% url 'professional_portal:session_notes' %}?client={{ client.id }}">View client notes</a>
+  </div>
+  {% if history %}
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead><tr><th>Session</th><th>Status</th><th>Note</th><th>Room</th></tr></thead>
+        <tbody>
+          {% for session in history %}
+            <tr id="session-{{ session.id }}">
+              <td>{{ session.session_date|date:'M j, Y' }}{% if session.session_time %}<span class="d-block small text-secondary">{{ session.session_time|time:'g:i A' }}</span>{% endif %}</td>
+              <td>{{ session.get_status_display }}</td>
+              <td>
+                {% for note in session.session_notes.all %}
+                  <a class="d-block" href="{% url 'professional_portal:session_note_detail' note.id %}">{% if note.draft %}Draft note{% else %}Finalized note{% endif %}</a>
+                {% empty %}<span class="text-secondary">No note</span>{% endfor %}
+              </td>
+              <td>
+                {% if session.has_room_link %}
+                  <a href="{% url 'professional_portal:counselor_session_room' session.room_code %}" class="btn btn-sm btn-outline-primary">{% if session.room_state == 'live' %}Join room{% else %}Room details{% endif %}</a>
+                  {% if session.room_state == 'upcoming' %}<span class="d-block small text-secondary mt-1">Opens at scheduled time</span>{% endif %}
+                {% else %}<span class="text-secondary">Unavailable</span>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="text-secondary mb-0">No session history.</p>
+  {% endif %}
+</section>
+
+<div class="row g-4">
+  <div class="col-12 col-xl-7">
+    <section class="card-panel h-100">
+      <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+        <h4 class="h5 fw-bold mb-0">Clinical notes</h4>
+        <a class="small" href="{% url 'professional_portal:session_notes' %}?client={{ client.id }}">View all</a>
+      </div>
+      {% for note in notes %}
+        <div class="border-bottom py-3">
+          <div class="d-flex justify-content-between align-items-start gap-2">
+            <div>
+              <strong>{% if note.session %}{{ note.session.session_date|date:'M j, Y' }}{% else %}Unscheduled note{% endif %}</strong>
+              <span class="badge {% if note.draft %}text-bg-warning{% else %}text-bg-success{% endif %} ms-1">{% if note.draft %}Draft{% else %}Finalized{% endif %}</span>
+              <small class="d-block text-secondary">{{ note.get_template_display }} · Updated {{ note.updated_at|date:'M j, Y' }}</small>
+            </div>
+            <a class="btn btn-sm btn-outline-primary flex-shrink-0" href="{% url 'professional_portal:session_note_detail' note.id %}">Open</a>
+          </div>
+        </div>
+      {% empty %}
+        <p class="text-secondary mb-0">No session notes are available for this client.</p>
+      {% endfor %}
+    </section>
+  </div>
+  <div class="col-12 col-xl-5">
+    <section class="card-panel h-100">
+      <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+        <h4 class="h5 fw-bold mb-0">Follow-ups</h4>
+        <a class="small" href="{% url 'professional_portal:follow_ups' %}?status=all">View schedule</a>
+      </div>
+      {% for item in follow_ups %}
+        <div class="border-bottom py-3">
+          <div class="d-flex justify-content-between align-items-start gap-2">
+            <div>
+              <strong>{{ item.due_at|date:'M j, Y g:i A' }}</strong>
+              <span class="badge {% if item.is_completed %}text-bg-success{% elif item.due_at < now %}text-bg-danger{% else %}text-bg-primary{% endif %} ms-1">{% if item.is_completed %}Completed{% elif item.due_at < now %}Overdue{% else %}Scheduled{% endif %}</span>
+              {% if item.session %}<a class="small d-block" href="{% url 'professional_portal:client_detail' client.id %}#session-{{ item.session_id }}">Related session</a>{% endif %}
+              {% if item.source_note %}<a class="small d-block" href="{% url 'professional_portal:session_note_detail' item.source_note.id %}">Source note</a>{% endif %}
+              {% if item.outcome %}<p class="small text-secondary mt-1 mb-0" style="white-space:pre-line">{{ item.outcome }}</p>{% endif %}
+            </div>
+            {% if not item.is_completed %}
+              <form method="post" action="{% url 'professional_portal:follow_up_complete' item.id %}">{% csrf_token %}<button class="btn btn-sm btn-outline-success" type="submit">Complete</button></form>
+            {% endif %}
+          </div>
+        </div>
+      {% empty %}
+        <p class="text-secondary mb-0">No follow-ups scheduled.</p>
+      {% endfor %}
+    </section>
+  </div>
+</div>
 {% endblock %}

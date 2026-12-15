@@ -12,6 +12,7 @@ from .models import (
     Therapist,
     TherapistWallet,
     TherapyPaymentTransaction,
+    TherapyRoomSignal,
     TherapySession,
     WalletTransaction,
 )
@@ -512,8 +513,9 @@ class TherapistPortalAndUITests(TestCase):
         self.assertEqual(self.client.get(counselor_room_entry).status_code, 403)
         up_res = self.client.get(room_destination)
         self.assertEqual(up_res.status_code, 200)
-        self.assertContains(up_res, 'Your private room is ready')
-        self.assertEqual(up_res.context['leave_url'], reverse('wellness:dashboard'))
+        self.assertContains(up_res, 'Your private room opens at the scheduled appointment time')
+        self.assertContains(up_res, 'id="roomOpensIn"')
+        self.assertEqual(up_res.context['leave_url'], reverse('therapists:my_appointments'))
         self.assertEqual(up_res.context['role'], 'client')
         self.client.force_login(therapist_user)
         counselor_appointments = self.client.get(reverse('professional_portal:appointments'))
@@ -523,7 +525,7 @@ class TherapistPortalAndUITests(TestCase):
         self.assertEqual(counselor_entry_response.url, room_destination)
         self.assertEqual(self.client.get(client_room_entry).status_code, 403)
         counselor_room = self.client.get(room_destination)
-        self.assertEqual(counselor_room.context['leave_url'], reverse('professional_portal:overview'))
+        self.assertEqual(counselor_room.context['leave_url'], reverse('professional_portal:appointments'))
         self.assertEqual(counselor_room.context['role'], 'counselor')
         self.client.force_login(self.client_user)
         signal_status = self.client.get(
@@ -563,12 +565,25 @@ class TherapistPortalAndUITests(TestCase):
             content_type='application/json',
         )
         self.assertEqual(cam_res.status_code, 200)
+        share_res = self.client.post(
+            reverse('professional_portal:session_room_signal', args=[live_session.room_code]),
+            data=json.dumps({'type': 'share_state', 'payload': {'enabled': True}}),
+            content_type='application/json',
+        )
+        self.assertEqual(share_res.status_code, 200)
 
         # Therapist receives signal and ends the session
         self.client.force_login(therapist_user)
+        rejoin_page = self.client.get(
+            reverse('professional_portal:session_room', args=[live_session.room_code]),
+        )
+        latest_signal_id = TherapyRoomSignal.objects.filter(
+            session=live_session,
+        ).latest('id').id
+        self.assertEqual(rejoin_page.context['signal_cursor'], latest_signal_id)
         poll_res = self.client.get(reverse('professional_portal:session_room_signal', args=[live_session.room_code]))
         self.assertEqual(poll_res.status_code, 200)
-        self.assertEqual(len(poll_res.json()['signals']), 1)
+        self.assertEqual(len(poll_res.json()['signals']), 2)
 
         end_res = self.client.post(
             reverse('professional_portal:session_room_signal', args=[live_session.room_code]),

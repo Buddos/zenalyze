@@ -14,6 +14,7 @@ from apps.therapists.models import (
     Therapist,
     TherapistConversation,
     TherapistMessage,
+    TherapyResource,
     TherapySession,
 )
 
@@ -526,6 +527,162 @@ class SessionNotePortalTests(TestCase):
         self.assertContains(response, f'Client ID {self.client_user.id}')
         self.assertNotContains(response, 'another private note')
         self.assertEqual(list(response.context['notes']), [own_note])
+
+
+class CounselorDashboardPagesTests(TestCase):
+    def setUp(self):
+        self.therapist_user = User.objects.create_user(
+            username='dashboard_counsellor',
+            email='dashboard-counsellor@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+            full_name='Dashboard Counsellor',
+        )
+        self.therapist = Therapist.objects.create(
+            user=self.therapist_user,
+            name='Dashboard Counsellor',
+            specialization='Anxiety support',
+            is_active=True,
+            is_verified=True,
+        )
+        self.client_user = User.objects.create_user(
+            username='dashboard_client',
+            email='dashboard-client@example.test',
+            password='safe-test-pass-123',
+            full_name='Dashboard Client',
+        )
+        self.session = TherapySession.objects.create(
+            user=self.client_user,
+            therapist=self.therapist,
+            session_date=timezone.localdate(),
+            status='completed',
+        )
+        self.note = SessionNote.objects.create(
+            therapist=self.therapist,
+            client=self.client_user,
+            session=self.session,
+            encrypted_content=encrypt_note('Private session note contents.'),
+            draft=False,
+        )
+        self.follow_up = FollowUp.objects.create(
+            therapist=self.therapist,
+            client=self.client_user,
+            session=self.session,
+            source_note=self.note,
+            due_at=timezone.now() + timezone.timedelta(days=2),
+            outcome='Review the agreed plan.',
+        )
+        self.client.force_login(self.therapist_user)
+
+    def test_sidebar_destinations_render_data_backed_counselor_pages(self):
+        resource = TherapyResource.objects.create(
+            title='Grounding guide',
+            description='A practical grounding exercise.',
+            category='Anxiety',
+            resource_type='article',
+            url='https://example.test/grounding',
+        )
+        peer_user = User.objects.create_user(
+            username='dashboard_peer',
+            email='dashboard-peer@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+        )
+        Therapist.objects.create(
+            user=peer_user,
+            name='Verified Peer',
+            specialization='Family support',
+            is_active=True,
+            is_verified=True,
+        )
+
+        pages = (
+            ('insights', 'pro/insights.html'),
+            ('resources', 'pro/resources.html'),
+            ('referrals', 'pro/referrals.html'),
+            ('reports', 'pro/reports.html'),
+        )
+        for route_name, template_name in pages:
+            response = self.client.get(reverse(f'professional_portal:{route_name}'))
+            with self.subTest(page=route_name):
+                self.assertEqual(response.status_code, 200)
+                self.assertTemplateUsed(response, template_name)
+                self.assertNotContains(response, 'Coming soon')
+
+        insights = self.client.get(reverse('professional_portal:insights'))
+        self.assertEqual(insights.context['client_count'], 1)
+        self.assertEqual(insights.context['completed_count'], 1)
+        self.assertEqual(insights.context['open_follow_up_count'], 1)
+        self.assertEqual(len(insights.context['trend']), 6)
+
+        resource_response = self.client.get(reverse('professional_portal:resources'), {'q': 'grounding'})
+        self.assertContains(resource_response, resource.title)
+        self.assertContains(resource_response, 'https://example.test/grounding')
+        self.assertEqual(list(resource_response.context['resources']), [resource])
+
+        referrals = self.client.get(reverse('professional_portal:referrals'))
+        directory = list(referrals.context['referral_directory'])
+        self.assertEqual([person.name for person in directory], ['Verified Peer'])
+        self.assertContains(referrals, 'View profile and contact')
+
+        report = self.client.get(reverse('professional_portal:reports'))
+        self.assertEqual(report.context['session_count'], 1)
+        self.assertEqual(report.context['completed_count'], 1)
+        self.assertEqual(report.context['notes_count'], 1)
+
+    def test_follow_up_and_client_views_link_to_each_other_and_related_records(self):
+        follow_ups = self.client.get(reverse('professional_portal:follow_ups'), {'status': 'open'})
+        client_url = reverse('professional_portal:client_detail', args=[self.client_user.id])
+        note_url = reverse('professional_portal:session_note_detail', args=[self.note.id])
+        self.assertEqual(follow_ups.status_code, 200)
+        self.assertContains(follow_ups, client_url)
+        self.assertContains(follow_ups, f'{client_url}#session-{self.session.id}')
+        self.assertContains(follow_ups, note_url)
+
+        profile = self.client.get(client_url)
+        self.assertEqual(profile.status_code, 200)
+        self.assertContains(profile, f'id="session-{self.session.id}"')
+        self.assertContains(profile, note_url)
+        self.assertContains(profile, reverse('professional_portal:follow_up_complete', args=[self.follow_up.id]))
+
+        notes = self.client.get(reverse('professional_portal:session_notes'))
+        self.assertContains(notes, client_url)
+
+    def test_follow_up_filters_are_scoped_and_invalid_filter_returns_bad_request(self):
+        overdue = FollowUp.objects.create(
+            therapist=self.therapist,
+            client=self.client_user,
+            due_at=timezone.now() - timezone.timedelta(days=1),
+        )
+        open_response = self.client.get(reverse('professional_portal:follow_ups'), {'status': 'open'})
+        self.assertEqual(open_response.status_code, 200)
+        self.assertEqual(set(open_response.context['follow_ups']), {self.follow_up, overdue})
+        self.assertEqual(open_response.context['open_count'], 2)
+        self.assertEqual(open_response.context['overdue_count'], 1)
+
+        overdue_response = self.client.get(reverse('professional_portal:follow_ups'), {'status': 'overdue'})
+        self.assertEqual(list(overdue_response.context['follow_ups']), [overdue])
+        completed_response = self.client.get(reverse('professional_portal:follow_ups'), {'status': 'completed'})
+        self.assertEqual(list(completed_response.context['follow_ups']), [])
+
+        invalid_response = self.client.get(reverse('professional_portal:follow_ups'), {'status': 'unknown'})
+        self.assertEqual(invalid_response.status_code, 400)
+        self.assertContains(invalid_response, 'filter is not available', status_code=400)
+
+    def test_resource_links_reject_unsafe_schemes(self):
+        unsafe_resource = TherapyResource.objects.create(
+            title='Unsafe link',
+            category='General',
+            url='javascript:alert(1)',
+        )
+        response = self.client.get(reverse('professional_portal:resources'))
+        self.assertContains(response, unsafe_resource.title)
+        self.assertNotContains(response, 'href="javascript:alert(1)"')
+        rendered_resource = next(
+            item for item in response.context['resources']
+            if item.id == unsafe_resource.id
+        )
+        self.assertEqual(rendered_resource.safe_url, '')
 
 
 class CounsellorInboxTests(TestCase):

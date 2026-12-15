@@ -1,0 +1,39 @@
+{% extends 'pro/base.html' %}
+{% block title %}Resources{% endblock %}
+{% block page_title %}Resources{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+  <div><h3 class="fw-bold mb-1">Counselling resources</h3><p class="text-secondary mb-0">Browse active materials and reference links available to your practice.</p></div>
+  <a class="btn btn-outline-primary" href="{% url 'professional_portal:session_notes' %}">Session notes</a>
+</div>
+<section class="card-panel mb-4">
+  <form method="get" class="row g-2 align-items-end">
+    <div class="col-12 col-md-6"><label class="form-label small" for="resourceSearch">Search resources</label><input id="resourceSearch" class="form-control" type="search" name="q" value="{{ query }}" placeholder="Title, description, or type"></div>
+    <div class="col-8 col-md-4"><label class="form-label small" for="resourceCategory">Category</label><select id="resourceCategory" class="form-select" name="category"><option value="">All categories</option>{% for category in categories %}<option value="{{ category }}" {% if selected_category == category %}selected{% endif %}>{{ category }}</option>{% endfor %}</select></div>
+    <div class="col-4 col-md-2 d-flex gap-2"><button class="btn btn-primary flex-grow-1" type="submit">Filter</button><a class="btn btn-outline-secondary" href="{% url 'professional_portal:resources' %}" aria-label="Clear filters"><i class="bi bi-x-lg" aria-hidden="true"></i></a></div>
+  </form>
+</section>
+{% if resources %}
+  <div class="row g-3">
+    {% for resource in resources %}
+      <div class="col-12 col-md-6 col-xl-4">
+        <article class="card-panel h-100 d-flex flex-column">
+          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+            <span class="badge text-bg-light">{{ resource.category }}</span>
+            <span class="small text-secondary">{{ resource.get_resource_type_display|default:resource.resource_type|title }}</span>
+          </div>
+          <h4 class="h5 fw-bold">{{ resource.title }}</h4>
+          <p class="text-secondary flex-grow-1">{{ resource.description|default:'No additional description provided.' }}</p>
+          {% if resource.safe_url %}<a class="btn btn-sm btn-outline-primary align-self-start" href="{{ resource.safe_url }}" target="_blank" rel="noopener noreferrer">Open resource <i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i></a>{% else %}<span class="small text-secondary">No external link available</span>{% endif %}
+        </article>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <section class="card-panel text-center py-5">
+    <i class="bi bi-folder2-open fs-2 text-secondary" aria-hidden="true"></i>
+    <h4 class="h5 fw-bold mt-2">{% if query or selected_category %}No matching resources{% else %}No resources published yet{% endif %}</h4>
+    <p class="text-secondary mb-0">{% if query or selected_category %}Try a different search or category.{% else %}Active counselling materials will appear here when they are added.{% endif %}</p>
+  </section>
+{% endif %}
+{% endblock %}
