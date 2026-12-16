@@ -170,6 +170,16 @@
 {{ chart_data|json_script:"wellbeingChartData" }}
 <script>
     document.addEventListener('DOMContentLoaded', function() {
+        if (!window.Chart) {
+            document.querySelectorAll('#trendChart, #dayOfWeekChart').forEach(function(canvas) {
+                const fallback = document.createElement('p');
+                fallback.className = 'text-muted small text-center py-5';
+                fallback.textContent = 'Charts could not load, but your recorded insights are still shown.';
+                canvas.replaceWith(fallback);
+            });
+            return;
+        }
+
         const chartData = JSON.parse(document.getElementById('wellbeingChartData').textContent);
         // Trend Chart
         const trendCtx = document.getElementById('trendChart')?.getContext('2d');

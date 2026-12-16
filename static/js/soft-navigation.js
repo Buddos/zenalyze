@@ -330,6 +330,7 @@
         navigationRequest = new AbortController();
         const request = navigationRequest;
         const isGetNav = (!options.method || options.method === 'GET') && !options.form && !options.silent;
+        let applyingPage = false;
 
         if (!options.silent) startProgress();
 
@@ -378,25 +379,32 @@
             const nextDocument = new DOMParser().parseFromString(html, 'text/html');
             if (!responseOk) {
                 showRequestError('The update could not be completed. Your current page has been kept.');
-            } else if (!applyPage(nextDocument, finalUrl, options.preservePosition)) {
-                if (options.form || options.silent) {
-                    showRequestError('The update could not be completed. Your current page has been kept.');
-                } else {
-                    window.location.assign(finalUrl);
-                    return;
-                }
             } else {
-                lastPageFetchAt = Date.now();
-                if (isGetNav && !options.fromPopState && finalUrl && finalUrl !== window.location.href) {
-                    try {
-                        window.history.pushState({ softNav: true }, '', finalUrl);
-                    } catch (_) {}
+                applyingPage = true;
+                const applied = applyPage(nextDocument, finalUrl, options.preservePosition);
+                applyingPage = false;
+                if (!applied) {
+                    if (options.form || options.silent) {
+                        showRequestError('The update could not be completed. Your current page has been kept.');
+                    } else {
+                        window.location.assign(finalUrl);
+                        return;
+                    }
+                } else {
+                    lastPageFetchAt = Date.now();
+                    if (isGetNav && !options.fromPopState && finalUrl && finalUrl !== window.location.href) {
+                        try {
+                            window.history.pushState({ softNav: true }, '', finalUrl);
+                        } catch (_) {}
+                    }
                 }
             }
         } catch (error) {
             if (error.name !== 'AbortError') {
                 console.error('Background page update failed.', error);
-                if (!options.silent) {
+                if (applyingPage && !options.form && !options.silent) {
+                    window.location.assign(url);
+                } else if (!options.silent) {
                     showRequestError('Could not update this page. Check your connection and try again.');
                 }
             }

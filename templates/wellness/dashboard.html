@@ -383,6 +383,14 @@
     document.addEventListener('DOMContentLoaded', function() {
         const ctx = document.getElementById('moodChart')?.getContext('2d');
         if (ctx) {
+            if (!window.Chart) {
+                const fallback = document.createElement('p');
+                fallback.className = 'text-muted small text-center py-5';
+                fallback.textContent = 'The mood chart could not load. Your dashboard is still available.';
+                ctx.canvas.replaceWith(fallback);
+                return;
+            }
+
             new Chart(ctx, {
                 type: 'line',
                 data: {
