@@ -6,16 +6,54 @@ from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
-from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
+from apps.accounts import supabase_auth
 from apps.accounts.models import UserSettings
+from apps.accounts.supabase_auth import SupabaseAuthError
 
 
 User = get_user_model()
+
+
+class SupabaseAuthRequestTests(TestCase):
+    @override_settings(
+        SUPABASE_URL='https://project.supabase.co',
+        SUPABASE_ANON_KEY='public-test-key',
+        EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend',
+    )
+    @patch('apps.accounts.supabase_auth.requests.post')
+    def test_signup_uses_supabase_auth_and_configured_confirmation_redirect(self, post_request):
+        response = Mock(status_code=200)
+        response.json.return_value = {'id': '66666666-6666-4666-8666-666666666666'}
+        post_request.return_value = response
+
+        result = supabase_auth.sign_up(
+            'person@example.test',
+            'safe-test-pass-123',
+            {'username': 'person'},
+            'https://zenalyze.example/auth/confirm',
+        )
+
+        self.assertEqual(result['id'], '66666666-6666-4666-8666-666666666666')
+        post_request.assert_called_once_with(
+            'https://project.supabase.co/auth/v1/signup',
+            params={'redirect_to': 'https://zenalyze.example/auth/confirm'},
+            json={
+                'email': 'person@example.test',
+                'password': 'safe-test-pass-123',
+                'data': {'username': 'person'},
+            },
+            headers={
+                'apikey': 'public-test-key',
+                'Authorization': 'Bearer public-test-key',
+                'Content-Type': 'application/json',
+            },
+            timeout=10,
+        )
 
 
 class UserProfileDropdownTests(TestCase):
@@ -145,8 +183,9 @@ class AccountRegistrationTests(TestCase):
         self.assertEqual(self.client.get(reverse('accounts:google_auth')).status_code, 405)
 
     @override_settings(GOOGLE_CLIENT_ID='google-client-id')
+    @patch('apps.accounts.views.supabase_auth.sign_in_with_google_id_token')
     @patch('apps.accounts.views.http_requests.get')
-    def test_google_id_token_creates_user_and_logs_in(self, token_request):
+    def test_google_id_token_creates_user_and_logs_in(self, token_request, supabase_sign_in):
         token_response = Mock(status_code=200)
         token_response.json.return_value = {
             'aud': 'google-client-id',
@@ -159,6 +198,15 @@ class AccountRegistrationTests(TestCase):
             'picture': 'https://example.test/avatar.png',
         }
         token_request.return_value = token_response
+        supabase_sign_in.return_value = {
+            'user': {
+                'id': '22222222-2222-4222-8222-222222222222',
+                'email': 'google-signup@example.test',
+                'email_confirmed_at': '2026-01-01T00:00:00Z',
+                'user_metadata': {'full_name': 'Google Signup'},
+            },
+            'access_token': 'supabase-session-token',
+        }
 
         response = self.client.post(
             reverse('accounts:google_auth'),
@@ -172,8 +220,10 @@ class AccountRegistrationTests(TestCase):
         user = User.objects.get(email='google-signup@example.test')
         self.assertEqual(user.full_name, 'Google Signup')
         self.assertFalse(user.has_usable_password())
+        self.assertEqual(str(user.supabase_auth_id), '22222222-2222-4222-8222-222222222222')
         self.assertTrue(UserSettings.objects.filter(user=user).exists())
         self.assertEqual(str(user.pk), self.client.session['_auth_user_id'])
+        supabase_sign_in.assert_called_once_with('signed-google-id-token')
         self.assertEqual(token_request.call_args.kwargs['params'], {
             'id_token': 'signed-google-id-token',
         })
@@ -202,8 +252,9 @@ class AccountRegistrationTests(TestCase):
         self.assertFalse(User.objects.filter(email='not-created@example.test').exists())
 
     @override_settings(GOOGLE_CLIENT_ID='google-client-id')
+    @patch('apps.accounts.views.supabase_auth.sign_in_with_google_id_token')
     @patch('apps.accounts.views.http_requests.get')
-    def test_google_sign_in_does_not_bypass_email_confirmation(self, token_request):
+    def test_google_sign_in_does_not_bypass_email_confirmation(self, token_request, supabase_sign_in):
         user = User.objects.create_user(
             username='unconfirmed-google-user',
             email='unconfirmed-google@example.test',
@@ -221,6 +272,14 @@ class AccountRegistrationTests(TestCase):
             'email_verified': 'true',
         }
         token_request.return_value = token_response
+        supabase_sign_in.return_value = {
+            'user': {
+                'id': '33333333-3333-4333-8333-333333333333',
+                'email': user.email,
+                'user_metadata': {},
+            },
+            'access_token': 'unconfirmed-session-token',
+        }
 
         response = self.client.post(
             reverse('accounts:google_auth'),
@@ -245,7 +304,16 @@ class AccountRegistrationTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
 
-    def test_successful_registration_confirms_account_creation(self):
+    @patch('apps.accounts.views.supabase_auth.sign_up')
+    def test_successful_registration_confirms_account_creation(self, supabase_sign_up):
+        auth_id = '44444444-4444-4444-8444-444444444444'
+        supabase_sign_up.return_value = {
+            'id': auth_id,
+            'email': 'signup-confirmation@example.test',
+            'identities': [{'identity_id': 'supabase-identity'}],
+            'user_metadata': {'full_name': 'Signup Confirmation'},
+        }
+
         response = self.client.post(reverse('accounts:register'), {
             'username': 'signup-confirmation-test',
             'email': 'signup-confirmation@example.test',
@@ -255,10 +323,11 @@ class AccountRegistrationTests(TestCase):
         }, follow=True)
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'We sent a confirmation email to signup-confirmation@example.test')
+        self.assertContains(response, 'We asked Supabase Auth to send a confirmation email')
         user = User.objects.get(username='signup-confirmation-test')
         self.assertEqual(user.email, 'signup-confirmation@example.test')
-        self.assertTrue(user.check_password('safe-test-pass-123'))
+        self.assertFalse(user.has_usable_password())
+        self.assertEqual(str(user.supabase_auth_id), auth_id)
         self.assertTrue(UserSettings.objects.filter(user=user).exists())
         self.assertFalse(user.is_active)
         self.assertFalse(user.email_verified)
@@ -269,35 +338,65 @@ class AccountRegistrationTests(TestCase):
             f'{reverse("accounts:login")}?next={reverse("wellness:dashboard")}',
             fetch_redirect_response=False,
         )
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn('confirm your zenalyze email', mail.outbox[0].subject.lower())
-        unverified_login = self.client.post(reverse('accounts:login'), {
-            'username': user.username,
-            'password': 'safe-test-pass-123',
-        })
+        supabase_sign_up.assert_called_once_with(
+            'signup-confirmation@example.test',
+            'safe-test-pass-123',
+            {
+                'full_name': 'Signup Confirmation',
+                'username': 'signup-confirmation-test',
+                'role': 'user',
+            },
+            'http://testserver/auth/confirm',
+        )
+        with patch(
+            'apps.accounts.views.supabase_auth.sign_in_with_password',
+            side_effect=SupabaseAuthError(
+                'Email not confirmed',
+                code='email_not_confirmed',
+            ),
+        ):
+            unverified_login = self.client.post(reverse('accounts:login'), {
+                'username': user.username,
+                'password': 'safe-test-pass-123',
+            })
         self.assertEqual(unverified_login.status_code, 200)
-        self.assertContains(unverified_login, 'Please confirm your email address')
+        self.assertContains(unverified_login, 'Please confirm your email address using the link sent by Supabase Auth')
         self.assertNotIn('_auth_user_id', self.client.session)
-        activation_path = re.search(
-            r'http://testserver(/auth/activate/[^ \r\n]+)',
-            mail.outbox[0].body,
-        ).group(1)
 
-        activation = self.client.get(activation_path, follow=True)
-        self.assertEqual(activation.status_code, 200)
-        self.assertContains(activation, 'Your email is confirmed')
+        with patch(
+            'apps.accounts.views.supabase_auth.verify_otp',
+            return_value={
+                'user': {
+                    'id': auth_id,
+                    'email': user.email,
+                    'email_confirmed_at': '2026-01-01T00:00:00Z',
+                    'user_metadata': {'full_name': 'Signup Confirmation'},
+                },
+                'access_token': 'verified-session-token',
+            },
+        ) as verify_otp:
+            confirmation = self.client.get(
+                f'{reverse("accounts:confirm")}?token_hash=test-token-hash&type=email&next=%2Fdashboard%2F'
+            )
+        self.assertRedirects(confirmation, reverse('wellness:dashboard'), fetch_redirect_response=False)
+        verify_otp.assert_called_once_with('test-token-hash', 'email')
+
         user.refresh_from_db()
         self.assertTrue(user.is_active)
         self.assertTrue(user.email_verified)
-
-        login_response = self.client.post(reverse('accounts:login'), {
-            'username': user.username,
-            'password': 'safe-test-pass-123',
-        })
-        self.assertEqual(login_response.status_code, 302)
         self.assertEqual(str(user.pk), self.client.session['_auth_user_id'])
+        self.assertEqual(self.client.get(reverse('wellness:dashboard')).status_code, 200)
 
-    def test_counsellor_email_confirmation_does_not_bypass_admin_approval(self):
+    @patch('apps.accounts.views.supabase_auth.verify_otp')
+    @patch('apps.accounts.views.supabase_auth.sign_up')
+    def test_counsellor_email_confirmation_does_not_bypass_admin_approval(self, supabase_sign_up, verify_otp):
+        auth_id = '55555555-5555-4555-8555-555555555555'
+        supabase_sign_up.return_value = {
+            'id': auth_id,
+            'email': 'pending-counsellor@example.test',
+            'identities': [{'identity_id': 'supabase-identity'}],
+            'user_metadata': {'username': 'pending-counsellor'},
+        }
         response = self.client.post(reverse('accounts:register'), {
             'account_role': 'therapist',
             'username': 'pending-counsellor',
@@ -313,16 +412,65 @@ class AccountRegistrationTests(TestCase):
         user = User.objects.get(username='pending-counsellor')
         self.assertFalse(user.is_active)
         self.assertFalse(user.email_verified)
-        activation_path = re.search(
-            r'http://testserver(/auth/activate/[^ \r\n]+)',
-            mail.outbox[0].body,
-        ).group(1)
+        verify_otp.return_value = {
+            'user': {
+                'id': auth_id,
+                'email': user.email,
+                'email_confirmed_at': '2026-01-01T00:00:00Z',
+                'user_metadata': {'username': 'pending-counsellor'},
+            },
+        }
 
-        self.client.get(activation_path)
+        confirmation = self.client.get(
+            f'{reverse("accounts:confirm")}?token_hash=counsellor-token&type=email'
+        )
+        self.assertRedirects(confirmation, reverse('accounts:login'), fetch_redirect_response=False)
 
         user.refresh_from_db()
         self.assertTrue(user.email_verified)
         self.assertFalse(user.is_active)
+
+    @patch('apps.accounts.views.supabase_auth.update_password')
+    @patch('apps.accounts.views.supabase_auth.verify_otp')
+    def test_supabase_password_recovery_updates_password_and_keeps_session(self, verify_otp, update_password):
+        auth_id = '77777777-7777-4777-8777-777777777777'
+        user = User.objects.create_user(
+            username='supabase-recovery-user',
+            email='supabase-recovery@example.test',
+            password=None,
+            email_verified=True,
+            supabase_auth_id=auth_id,
+        )
+        verify_otp.return_value = {
+            'user': {
+                'id': auth_id,
+                'email': user.email,
+                'email_confirmed_at': '2026-01-01T00:00:00Z',
+            },
+            'access_token': 'recovery-session-token',
+        }
+
+        confirmation = self.client.get(
+            f'{reverse("accounts:confirm")}?token_hash=recovery-token&type=recovery'
+        )
+        self.assertRedirects(
+            confirmation,
+            reverse('accounts:reset_password'),
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(self.client.session['_supabase_recovery_access_token'], 'recovery-session-token')
+
+        response = self.client.post(reverse('accounts:reset_password'), {
+            'new_password': 'replacement-safe-pass-123',
+            'confirm_password': 'replacement-safe-pass-123',
+        })
+
+        self.assertRedirects(response, reverse('wellness:dashboard'), fetch_redirect_response=False)
+        update_password.assert_called_once_with('recovery-session-token', 'replacement-safe-pass-123')
+        self.assertNotIn('_supabase_recovery_access_token', self.client.session)
+        self.assertEqual(str(user.pk), self.client.session['_auth_user_id'])
+        user.refresh_from_db()
+        self.assertFalse(user.has_usable_password())
 
     def test_active_but_unverified_user_cannot_sign_in(self):
         user = User.objects.create_user(
@@ -342,8 +490,15 @@ class AccountRegistrationTests(TestCase):
         self.assertContains(response, 'Please confirm your email address')
         self.assertNotIn('_auth_user_id', self.client.session)
 
-    @patch('apps.accounts.views.send_mail', side_effect=OSError('SMTP unavailable'))
-    def test_email_delivery_failure_does_not_create_an_unconfirmed_account(self, send_email):
+    @patch(
+        'apps.accounts.views.supabase_auth.sign_up',
+        side_effect=SupabaseAuthError(
+            'Supabase SMTP unavailable',
+            code='unexpected_failure',
+            status_code=500,
+        ),
+    )
+    def test_supabase_email_failure_does_not_create_an_unconfirmed_account(self, sign_up):
         response = self.client.post(reverse('accounts:register'), {
             'username': 'smtp-failure-user',
             'email': 'smtp-failure@example.test',
@@ -353,28 +508,9 @@ class AccountRegistrationTests(TestCase):
         })
 
         self.assertEqual(response.status_code, 503)
-        self.assertContains(response, 'No account was created', status_code=503)
+        self.assertContains(response, 'Check Supabase Auth SMTP', status_code=503)
         self.assertFalse(User.objects.filter(username='smtp-failure-user').exists())
-        send_email.assert_called_once()
-
-    @override_settings(
-        EMAIL_BACKEND='django.core.mail.backends.console.EmailBackend',
-        EMAIL_HOST='',
-    )
-    @patch('apps.accounts.views.send_mail')
-    def test_console_backend_does_not_claim_an_activation_email_was_sent(self, send_email):
-        response = self.client.post(reverse('accounts:register'), {
-            'username': 'console-email-user',
-            'email': 'console-email@example.test',
-            'full_name': 'Console Email',
-            'password': 'safe-test-pass-123',
-            'confirm_password': 'safe-test-pass-123',
-        })
-
-        self.assertEqual(response.status_code, 503)
-        self.assertContains(response, 'No account was created', status_code=503)
-        self.assertFalse(User.objects.filter(username='console-email-user').exists())
-        send_email.assert_not_called()
+        sign_up.assert_called_once()
 
 
 class ProfileAvatarUploadTests(TestCase):

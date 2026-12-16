@@ -156,6 +156,7 @@ if IS_VERCEL and DATABASES['default']['ENGINE'] != 'django.db.backends.postgresq
 SUPABASE_URL = os.environ.get('SUPABASE_URL') or 'https://cpmjwdmjgkqxehjkvhgb.supabase.co'
 SUPABASE_ANON_KEY = os.environ.get('SUPABASE_ANON_KEY') or os.environ.get('SUPABASE_PUBLISHABLE_KEY') or 'sb_publishable_XVquVHtAOOOi5UDp9N2O7w_RZCHK4uS'
 SUPABASE_PROJECT_ID = os.environ.get('SUPABASE_PROJECT_ID') or 'cpmjwdmjgkqxehjkvhgb'
+SUPABASE_AUTH_REDIRECT_URL = os.environ.get('SUPABASE_AUTH_REDIRECT_URL', '').strip()
 
 # Google Identity Services uses a public OAuth client ID in the browser.
 GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
@@ -217,13 +218,17 @@ SESSION_COOKIE_HTTPONLY = True
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-# Email / SMTP Configuration (supports Supabase SMTP, Resend, Gmail, etc.)
+# Django SMTP configuration for non-auth transactional mail.
+GMAIL_USER = os.environ.get('GMAIL_USER', '').strip()
+GMAIL_APP_PASSWORD = os.environ.get('GMAIL_APP_PASSWORD', '').strip()
 EMAIL_HOST = os.environ.get('EMAIL_HOST', '').strip()
+if not EMAIL_HOST and GMAIL_USER and GMAIL_APP_PASSWORD:
+    EMAIL_HOST = 'smtp.gmail.com'
 EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
 EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'True').lower() in ('1', 'true', 'yes')
-EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '').strip()
-EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '').strip()
-DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Zenalyze <noreply@zenalyze.app>').strip()
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '').strip() or GMAIL_USER
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '').strip() or GMAIL_APP_PASSWORD
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', '').strip() or GMAIL_USER or 'Zenalyze <noreply@zenalyze.app>'
 EMAIL_USE_SSL = os.environ.get('EMAIL_USE_SSL', 'False').lower() in ('1', 'true', 'yes')
 if EMAIL_USE_TLS and EMAIL_USE_SSL:
     raise ImproperlyConfigured('Set only one of EMAIL_USE_TLS or EMAIL_USE_SSL.')

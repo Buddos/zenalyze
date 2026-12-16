@@ -4,21 +4,20 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.tokens import default_token_generator
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse, Http404
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.cache import never_cache
 from django.middleware.csrf import rotate_token
 from django.views.csrf import csrf_failure as default_csrf_failure
-from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.encoding import force_str
-from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+from django.utils.http import urlsafe_base64_decode
 from datetime import timedelta
-from smtplib import SMTPException
+from django.views.decorators.http import require_GET
 import json
 import logging
 import re
@@ -26,12 +25,14 @@ import os
 import time
 import uuid
 from io import BytesIO
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import requests as http_requests
 from django.conf import settings
 from PIL import Image, UnidentifiedImageError
 
 from apps.notifications.models import Notification
 from apps.therapists.models import Therapist
+from . import supabase_auth
 from .models import User, UserSettings, UserActivityLog
 
 logger = logging.getLogger(__name__)
@@ -108,7 +109,7 @@ def _upload_avatar_to_supabase(upload, user_id):
 def _post_login_redirect_target(user, next_url=''):
     if getattr(user, 'must_change_password', False):
         return 'accounts:force_password_change'
-    if next_url and next_url.startswith('/'):
+    if next_url and next_url.startswith('/') and not next_url.startswith('//'):
         return next_url
     if getattr(user, 'is_admin_user', False) or user.is_superuser or user.is_staff:
         return 'administration:dashboard'
@@ -117,35 +118,127 @@ def _post_login_redirect_target(user, next_url=''):
     return 'wellness:dashboard'
 
 
-def _send_activation_email(request, user):
-    if settings.EMAIL_BACKEND == 'django.core.mail.backends.smtp.EmailBackend':
-        if not settings.EMAIL_HOST or not settings.EMAIL_HOST_USER or not settings.EMAIL_HOST_PASSWORD:
-            raise SMTPException('SMTP host credentials are not configured for activation emails.')
-    elif settings.EMAIL_BACKEND != 'django.core.mail.backends.locmem.EmailBackend':
-        raise SMTPException('SMTP email delivery is not configured for activation emails.')
+def _supabase_confirmation_url(request, *, next_url=''):
+    confirmation_url = settings.SUPABASE_AUTH_REDIRECT_URL or request.build_absolute_uri(
+        reverse('accounts:confirm'),
+    )
+    if not next_url:
+        return confirmation_url
+    parts = urlsplit(confirmation_url)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query['next'] = next_url
+    return urlunsplit(parts._replace(query=urlencode(query)))
 
-    uid = urlsafe_base64_encode(str(user.pk).encode())
-    token = default_token_generator.make_token(user)
-    activation_url = request.build_absolute_uri(
-        reverse('accounts:activate', args=[uid, token]),
+
+def _auth_user_from_response(auth_response):
+    auth_user = auth_response.get('user') or auth_response
+    return auth_user if isinstance(auth_user, dict) else {}
+
+
+def _auth_user_is_verified(auth_user):
+    return bool(
+        auth_user.get('email_confirmed_at')
+        or auth_user.get('confirmed_at')
+        or auth_user.get('email_verified') is True
     )
-    context = {
-        'user': user,
-        'activation_url': activation_url,
-    }
-    sent = send_mail(
-        subject='Confirm your Zenalyze email address',
-        message=(
-            'Confirm your email address to finish creating your Zenalyze account: '
-            f'{activation_url}'
-        ),
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        recipient_list=[user.email],
-        fail_silently=False,
-        html_message=render_to_string('accounts/activation_email.html', context),
+
+
+def _sync_supabase_user(auth_user, *, verified):
+    auth_id = auth_user.get('id')
+    email = auth_user.get('email')
+    if not isinstance(auth_id, str) or not isinstance(email, str) or not email.strip():
+        raise supabase_auth.SupabaseAuthError(
+            'Supabase Auth returned an incomplete user.',
+            code='invalid_user_response',
+        )
+    try:
+        auth_id = str(uuid.UUID(auth_id))
+    except ValueError as error:
+        raise supabase_auth.SupabaseAuthError(
+            'Supabase Auth returned an invalid user identifier.',
+            code='invalid_user_response',
+        ) from error
+
+    email = email.strip().lower()
+    user = User.objects.filter(supabase_auth_id=auth_id).first()
+    if user is None:
+        user = User.objects.filter(email__iexact=email).first()
+    if user and user.supabase_auth_id and str(user.supabase_auth_id) != auth_id:
+        raise supabase_auth.SupabaseAuthError(
+            'The email is linked to a different Supabase account.',
+            code='identity_conflict',
+        )
+
+    metadata = auth_user.get('user_metadata')
+    if not isinstance(metadata, dict):
+        metadata = {}
+
+    if user is None:
+        preferred_username = metadata.get('username')
+        if not isinstance(preferred_username, str) or not preferred_username.strip():
+            preferred_username = email.split('@', 1)[0]
+        base_username = re.sub(r'[^a-zA-Z0-9_.-]', '_', preferred_username.strip())[:28] or 'user'
+        username = base_username
+        suffix = 1
+        while User.objects.filter(username__iexact=username).exists():
+            suffix_text = str(suffix)
+            username = f'{base_username[:28 - len(suffix_text)]}{suffix_text}'
+            suffix += 1
+
+        full_name = metadata.get('full_name', '')
+        if not isinstance(full_name, str):
+            full_name = ''
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            full_name=full_name[:150],
+            password=None,
+            is_active=verified,
+            email_verified=verified,
+            supabase_auth_id=auth_id,
+        )
+    else:
+        was_supabase_linked = bool(user.supabase_auth_id)
+        user.supabase_auth_id = auth_id
+        if user.email.lower() != email:
+            user.email = email
+        update_fields = ['supabase_auth_id', 'email']
+        if not was_supabase_linked and verified and not (user.is_staff or user.is_superuser):
+            user.set_unusable_password()
+            update_fields.append('password')
+        if verified and not user.email_verified:
+            user.email_verified = True
+            update_fields.append('email_verified')
+            if user.role != 'therapist':
+                user.is_active = True
+                update_fields.append('is_active')
+        user.save(update_fields=update_fields)
+
+    UserSettings.objects.get_or_create(user=user, defaults={'theme': 'light'})
+    return user
+
+
+def _finish_supabase_login(request, auth_response, *, action):
+    auth_user = _auth_user_from_response(auth_response)
+    if not _auth_user_is_verified(auth_user):
+        return None, 'Please confirm your email address before signing in.'
+
+    user = _sync_supabase_user(auth_user, verified=True)
+    if user.role == 'therapist' and not (user.is_superuser or user.is_staff):
+        therapist_profile = getattr(user, 'therapist_profile', None)
+        if not therapist_profile or not therapist_profile.is_verified or not therapist_profile.is_active:
+            return None, 'Your counsellor account is pending administrator approval.'
+    if not user.is_active:
+        return None, 'This account is currently inactive or suspended. Please contact support.'
+
+    login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+    UserActivityLog.objects.create(
+        user=user,
+        action=action,
+        ip_address=request.META.get('REMOTE_ADDR'),
+        user_agent=request.META.get('HTTP_USER_AGENT', '')[:500],
     )
-    if sent != 1:
-        raise SMTPException('The activation email was not accepted by the configured email backend.')
+    return user, ''
 
 
 @never_cache
@@ -153,76 +246,121 @@ def _send_activation_email(request, user):
 def login_view(request):
     if request.user.is_authenticated:
         return redirect(_post_login_redirect_target(request.user))
-        
+
     next_url = request.GET.get('next', '')
     role_mode = request.GET.get('role', request.POST.get('role_mode', '')).strip()
-    
+
     if request.method == 'POST':
         identifier = request.POST.get('username', '').strip()
         if identifier.startswith('@') and '.' not in identifier:
             identifier = identifier[1:]
         password = request.POST.get('password', '')
-        
-        # Identifier can be username or email
-        user = None
-        matched_user = None
+
         if '@' in identifier:
-            matched_user = User.objects.filter(email__iexact=identifier).first()
+            local_user = User.objects.filter(email__iexact=identifier).first()
         else:
-            matched_user = User.objects.filter(username=identifier).first() or User.objects.filter(username__iexact=identifier).first()
+            local_user = User.objects.filter(username__iexact=identifier).first()
 
-        if matched_user:
-            user = authenticate(request, username=matched_user.username, password=password)
-            if user is None and password != password.strip():
-                user = authenticate(request, username=matched_user.username, password=password.strip())
-                if user is not None and user.email_verified:
-                    password = password.strip()
-            
-        if user is not None and user.email_verified:
-            if getattr(user, 'role', '') == 'therapist' and not (user.is_superuser or user.is_staff):
-                therapist_profile = getattr(user, 'therapist_profile', None)
-                if not therapist_profile or not therapist_profile.is_verified or not therapist_profile.is_active:
-                    messages.warning(
-                        request,
-                        "Your therapist account is pending admin verification and certification approval.",
-                    )
-                    return render(request, 'accounts/login.html', {
-                        'google_client_id': settings.GOOGLE_CLIENT_ID,
-                        'role_mode': 'therapist',
-                        'form_data': {'username': identifier},
-                    })
+        email = local_user.email if local_user else (identifier.lower() if '@' in identifier else '')
+        auth_error = None
+        auth_response = None
+        if email:
+            try:
+                auth_response = supabase_auth.sign_in_with_password(email, password)
+            except supabase_auth.SupabaseAuthError as error:
+                auth_error = error
 
-            if user.is_active:
-                login(request, user)
-                
-                # Log activity
+        if auth_response:
+            try:
+                user, status_message = _finish_supabase_login(
+                    request,
+                    auth_response,
+                    action='login',
+                )
+            except supabase_auth.SupabaseAuthError as error:
+                logger.warning(
+                    'Could not link Supabase Auth identity after sign-in (code=%s).',
+                    error.code,
+                )
+                messages.error(request, 'Could not complete sign-in. Please contact support.')
+            else:
+                if user:
+                    messages.success(request, f"Welcome back, {user.display_title}!")
+                    return redirect(_post_login_redirect_target(user, next_url))
+                messages.warning(request, status_message)
+        elif auth_error and auth_error.code == 'email_not_confirmed':
+            messages.error(request, 'Please confirm your email address using the link sent by Supabase Auth.')
+        elif local_user and not local_user.supabase_auth_id:
+            legacy_password = password
+            legacy_user = authenticate(
+                request,
+                username=local_user.username,
+                password=legacy_password,
+            )
+            if legacy_user is None and password != password.strip():
+                legacy_password = password.strip()
+                legacy_user = authenticate(
+                    request,
+                    username=local_user.username,
+                    password=legacy_password,
+                )
+            if legacy_user and legacy_user.email_verified and legacy_user.is_active:
+                if not legacy_user.supabase_auth_id:
+                    try:
+                        legacy_auth_user = supabase_auth.create_confirmed_legacy_user(
+                            legacy_user,
+                            legacy_password,
+                        )
+                    except supabase_auth.SupabaseAuthError as error:
+                        logger.warning(
+                            'Legacy account sign-in succeeded but Supabase migration was unavailable '
+                            '(user_id=%s, code=%s).',
+                            legacy_user.pk,
+                            error.code,
+                        )
+                    else:
+                        auth_user = _auth_user_from_response(legacy_auth_user)
+                        auth_id = auth_user.get('id')
+                        if isinstance(auth_id, str):
+                            try:
+                                legacy_user.supabase_auth_id = uuid.UUID(auth_id)
+                            except ValueError:
+                                logger.warning(
+                                    'Supabase returned an invalid identity while migrating user_id=%s.',
+                                    legacy_user.pk,
+                                )
+                            else:
+                                update_fields = ['supabase_auth_id']
+                                if not (legacy_user.is_staff or legacy_user.is_superuser):
+                                    legacy_user.set_unusable_password()
+                                    update_fields.append('password')
+                                legacy_user.save(update_fields=update_fields)
+                login(request, legacy_user)
                 UserActivityLog.objects.create(
-                    user=user,
+                    user=legacy_user,
                     action='login',
                     ip_address=request.META.get('REMOTE_ADDR'),
-                    user_agent=request.META.get('HTTP_USER_AGENT', '')[:500]
+                    user_agent=request.META.get('HTTP_USER_AGENT', '')[:500],
                 )
-                
-                messages.success(request, f"Welcome back, {user.display_title}!")
-                return redirect(_post_login_redirect_target(user, next_url))
-            else:
-                messages.error(request, "This account is currently suspended. Please contact support.")
-        else:
-            if matched_user and matched_user.check_password(password):
-                if not matched_user.email_verified:
-                    messages.error(request, "Please confirm your email address using the link we sent you.")
-                elif not matched_user.is_active and getattr(matched_user, 'role', '') == 'therapist':
+                messages.success(request, f"Welcome back, {legacy_user.display_title}!")
+                return redirect(_post_login_redirect_target(legacy_user, next_url))
+            elif local_user.check_password(password):
+                if not local_user.email_verified:
+                    messages.error(request, 'Please confirm your email address before signing in.')
+                elif not local_user.is_active and local_user.role == 'therapist':
                     messages.warning(
                         request,
-                        "Your therapist application is pending admin review and certification approval. You can sign in once approved.",
+                        'Your counsellor account is pending administrator approval.',
                     )
-                elif not matched_user.is_active:
-                    messages.error(request, "This account is currently inactive or suspended. Please contact support.")
+                elif not local_user.is_active:
+                    messages.error(request, 'This account is currently inactive or suspended. Please contact support.')
                 else:
-                    messages.error(request, "Invalid username or password. Please try again.")
+                    messages.error(request, 'Invalid username or password. Please try again.')
             else:
-                messages.error(request, "Invalid username or password. Please try again.")
-            
+                messages.error(request, 'Invalid username or password. Please try again.')
+        else:
+            messages.error(request, 'Invalid username or password. Please try again.')
+
     return render(request, 'accounts/login.html', {
         'google_client_id': settings.GOOGLE_CLIENT_ID,
         'role_mode': role_mode,
@@ -289,112 +427,155 @@ def register_view(request):
             messages.error(request, "This username is already taken.")
         elif User.objects.filter(email=email).exists():
             messages.error(request, "An account with this email address already exists.")
-        elif role_mode == 'therapist':
-            try:
-                experience_years = max(0, int(request.POST.get('experience_years', 1) or 1))
-            except (TypeError, ValueError):
-                experience_years = 1
-
-            try:
-                with transaction.atomic():
-                    user = User.objects.create_user(
-                        username=username,
-                        email=email,
-                        password=password,
-                        full_name=full_name or username,
-                        role='therapist',
-                        is_active=False,
-                        email_verified=False,
-                    )
-                    UserSettings.objects.create(user=user, theme='light')
-                    therapist = Therapist.objects.create(
-                        user=user,
-                        name=full_name or username,
-                        specialization=specialization[:255],
-                        credentials=credentials,
-                        experience_years=experience_years,
-                        bio=bio or 'Pending verification.',
-                        email=email,
-                        languages_spoken=languages[:255],
-                        consultation_fee=0,
-                        professional_type=professional_type,
-                        is_verified=False,
-                        is_active=False,
-                    )
-
-                    UserActivityLog.objects.create(
-                        user=user,
-                        action='therapist_application',
-                        details=f'Pending {therapist.get_professional_type_display()} review: {specialization[:100]}',
-                        ip_address=request.META.get('REMOTE_ADDR'),
-                    )
-                    admin_recipients = list(
-                        User.objects.filter(Q(role='admin') | Q(is_superuser=True) | Q(is_staff=True)).distinct()
-                    )
-                    if admin_recipients:
-                        Notification.objects.bulk_create([
-                            Notification(
-                                user=admin_user,
-                                type='system',
-                                title='New Therapist Application Pending Review',
-                                message=(
-                                    f'{full_name or username} ({specialization}) has submitted '
-                                    f'a {therapist.get_professional_type_display().lower()} application for review and approval.'
-                                ),
-                                link='/admin/users/',
-                            )
-                            for admin_user in admin_recipients
-                        ])
-                    _send_activation_email(request, user)
-            except (OSError, SMTPException):
-                logger.exception('Could not send activation email for counsellor application %s', username)
-                messages.error(request, 'We could not send the confirmation email. No account was created; please try again.')
-                return render(request, 'accounts/register.html', {
-                    'google_client_id': settings.GOOGLE_CLIENT_ID,
-                    'role_mode': role_mode,
-                    'form_data': request.POST,
-                }, status=503)
-            messages.success(
-                request,
-                (
-                    f"We sent a confirmation email to {email}. Please confirm your email address. "
-                    "Our administration team has been notified and is reviewing your credentials. "
-                    "You will be able to sign in once your email is confirmed and your credentials are approved."
-                ),
-            )
-            return redirect('/auth/login/?role=therapist')
         else:
             try:
                 with transaction.atomic():
+                    auth_response = supabase_auth.sign_up(
+                        email,
+                        password,
+                        {
+                            'full_name': full_name or username,
+                            'username': username,
+                            'role': role_mode,
+                        },
+                        _supabase_confirmation_url(request),
+                    )
+                    auth_user = _auth_user_from_response(auth_response)
+                    auth_id = auth_user.get('id')
+                    if not isinstance(auth_id, str):
+                        raise supabase_auth.SupabaseAuthError(
+                            'Supabase Auth did not return a user identifier.',
+                            code='invalid_user_response',
+                        )
+                    try:
+                        auth_id = uuid.UUID(auth_id)
+                    except ValueError as error:
+                        raise supabase_auth.SupabaseAuthError(
+                            'Supabase Auth returned an invalid user identifier.',
+                            code='invalid_user_response',
+                        ) from error
+
+                    if auth_user.get('identities') == []:
+                        supabase_auth.resend_signup_confirmation(
+                            email,
+                            _supabase_confirmation_url(request),
+                        )
+
+                    verified = _auth_user_is_verified(auth_user)
                     user = User.objects.create_user(
                         username=username,
                         email=email,
-                        password=password,
-                        full_name=full_name,
-                        role='user',
-                        is_active=False,
-                        email_verified=False,
+                        password=None,
+                        full_name=full_name or username,
+                        role='therapist' if role_mode == 'therapist' else 'user',
+                        is_active=verified and role_mode != 'therapist',
+                        email_verified=verified,
+                        supabase_auth_id=auth_id,
                     )
                     UserSettings.objects.create(user=user, theme='light')
-                    _send_activation_email(request, user)
+                    if role_mode == 'therapist':
+                        try:
+                            experience_years = max(0, int(request.POST.get('experience_years', 1) or 1))
+                        except (TypeError, ValueError):
+                            experience_years = 1
+
+                        therapist = Therapist.objects.create(
+                            user=user,
+                            name=full_name or username,
+                            specialization=specialization[:255],
+                            credentials=credentials,
+                            experience_years=experience_years,
+                            bio=bio or 'Pending verification.',
+                            email=email,
+                            languages_spoken=languages[:255],
+                            consultation_fee=0,
+                            professional_type=professional_type,
+                            is_verified=False,
+                            is_active=False,
+                        )
+                        UserActivityLog.objects.create(
+                            user=user,
+                            action='therapist_application',
+                            details=f'Pending {therapist.get_professional_type_display()} review: {specialization[:100]}',
+                            ip_address=request.META.get('REMOTE_ADDR'),
+                        )
+                        admin_recipients = list(
+                            User.objects.filter(Q(role='admin') | Q(is_superuser=True) | Q(is_staff=True)).distinct()
+                        )
+                        if admin_recipients:
+                            Notification.objects.bulk_create([
+                                Notification(
+                                    user=admin_user,
+                                    type='system',
+                                    title='New Therapist Application Pending Review',
+                                    message=(
+                                        f'{full_name or username} ({specialization}) has submitted '
+                                        f'a {therapist.get_professional_type_display().lower()} application for review and approval.'
+                                    ),
+                                    link='/admin/users/',
+                                )
+                                for admin_user in admin_recipients
+                            ])
+
                     UserActivityLog.objects.create(
                         user=user,
-                        action='register',
-                        details='New account registered; email confirmation sent',
-                        ip_address=request.META.get('REMOTE_ADDR')
+                        action='therapist_application' if role_mode == 'therapist' else 'register',
+                        details='Supabase Auth signup started; email confirmation required',
+                        ip_address=request.META.get('REMOTE_ADDR'),
                     )
-            except (OSError, SMTPException):
-                logger.exception('Could not send activation email for registration %s', username)
-                messages.error(request, 'We could not send the confirmation email. No account was created; please try again.')
+            except supabase_auth.SupabaseAuthError as error:
+                logger.warning(
+                    'Supabase Auth signup failed (code=%s status=%s): %s',
+                    error.code,
+                    error.status_code,
+                    error,
+                )
+                if error.code in ('email_exists', 'user_already_exists') or error.status_code == 422:
+                    messages.error(
+                        request,
+                        'An account with this email already exists. Sign in or reset its password.',
+                    )
+                    return render(request, 'accounts/register.html', {
+                        'google_client_id': settings.GOOGLE_CLIENT_ID,
+                        'role_mode': role_mode,
+                        'form_data': request.POST,
+                    })
+                messages.error(
+                    request,
+                    'Supabase Auth could not create the account or send its confirmation email. '
+                    'Check Supabase Auth SMTP, the verified sender, and the allowed redirect URL, then try again.',
+                )
                 return render(request, 'accounts/register.html', {
                     'google_client_id': settings.GOOGLE_CLIENT_ID,
                     'role_mode': role_mode,
                     'form_data': request.POST,
                 }, status=503)
 
+            if verified and auth_response.get('access_token'):
+                try:
+                    signed_in_user, _status_message = _finish_supabase_login(
+                        request,
+                        auth_response,
+                        action='register',
+                    )
+                except supabase_auth.SupabaseAuthError:
+                    logger.exception('Could not establish a Django session after Supabase signup.')
+                    signed_in_user = None
+                if signed_in_user:
+                    return redirect(_post_login_redirect_target(signed_in_user))
+
+            if role_mode == 'therapist':
+                messages.success(
+                    request,
+                    f"We asked Supabase Auth to send a confirmation email to {email}. "
+                    "Your counsellor application will be reviewed after your email is confirmed.",
+                )
+                return redirect('/auth/login/?role=therapist')
+
             messages.success(
                 request,
-                f"We sent a confirmation email to {email}. Please confirm your email before signing in.",
+                f"We asked Supabase Auth to send a confirmation email to {email}. "
+                "Confirm your email before signing in.",
             )
             return redirect('accounts:login')
             
@@ -403,6 +584,64 @@ def register_view(request):
         'role_mode': role_mode,
         'form_data': request.POST if request.method == 'POST' else {},
     })
+
+
+@never_cache
+@require_GET
+def supabase_confirm_view(request):
+    token_hash = request.GET.get('token_hash', '').strip()
+    token_type = request.GET.get('type', '').strip()
+    next_url = request.GET.get('next', '/').strip() or '/'
+
+    if (
+        not token_hash
+        or len(token_hash) > 2048
+        or token_type not in ('email', 'signup', 'recovery')
+    ):
+        messages.error(request, 'This email confirmation link is invalid or incomplete.')
+        return redirect('accounts:login')
+
+    if (
+        not url_has_allowed_host_and_scheme(
+            next_url,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        )
+        or next_url.startswith('//')
+    ):
+        next_url = '/'
+
+    try:
+        auth_response = supabase_auth.verify_otp(token_hash, token_type)
+        user, status_message = _finish_supabase_login(
+            request,
+            auth_response,
+            action='email_confirm',
+        )
+    except supabase_auth.SupabaseAuthError as error:
+        logger.warning(
+            'Supabase email confirmation failed (code=%s status=%s): %s',
+            error.code,
+            error.status_code,
+            error,
+        )
+        messages.error(request, 'This confirmation link is invalid or expired. Request a new link and try again.')
+        return redirect('accounts:login')
+
+    if user:
+        if token_type == 'recovery':
+            access_token = auth_response.get('access_token')
+            if not isinstance(access_token, str) or not access_token:
+                messages.error(request, 'The password reset link did not create a valid session. Request a new link.')
+                return redirect('accounts:login')
+            request.session['_supabase_recovery_access_token'] = access_token
+            messages.success(request, 'Your reset link is confirmed. Choose a new password to continue.')
+            return redirect('accounts:reset_password')
+        messages.success(request, 'Your email is confirmed. You are now signed in.')
+        return redirect(_post_login_redirect_target(user, next_url))
+
+    messages.warning(request, status_message)
+    return redirect('accounts:login')
 
 
 @never_cache
@@ -454,10 +693,66 @@ def logout_view(request):
 
 def forgot_password_view(request):
     if request.method == 'POST':
-        email = request.POST.get('email', '').strip()
-        messages.success(request, f"If an account exists for {email}, a password reset link has been dispatched.")
+        email = request.POST.get('email', '').strip().lower()
+        if email:
+            try:
+                supabase_auth.request_password_reset(
+                    email,
+                    _supabase_confirmation_url(
+                        request,
+                        next_url=reverse('accounts:reset_password'),
+                    ),
+                )
+            except supabase_auth.SupabaseAuthError as error:
+                logger.warning(
+                    'Supabase password reset request failed (code=%s status=%s).',
+                    error.code,
+                    error.status_code,
+                )
+        messages.success(
+            request,
+            'If an account exists for that email, password reset instructions have been sent.',
+        )
         return redirect('accounts:login')
     return render(request, 'accounts/forgot_password.html')
+
+
+@login_required
+def reset_password_view(request):
+    access_token = request.session.get('_supabase_recovery_access_token')
+    if not access_token or not request.user.supabase_auth_id:
+        messages.error(request, 'Use the password reset link sent to your email to set a new password.')
+        return redirect('accounts:forgot_password')
+
+    if request.method == 'POST':
+        new_password = request.POST.get('new_password', '')
+        confirm_password = request.POST.get('confirm_password', '')
+        if len(new_password) < 8:
+            messages.error(request, 'Password must be at least 8 characters long.')
+        elif new_password != confirm_password:
+            messages.error(request, 'Passwords do not match.')
+        else:
+            try:
+                supabase_auth.update_password(access_token, new_password)
+            except supabase_auth.SupabaseAuthError as error:
+                logger.warning(
+                    'Supabase password reset update failed for user_id=%s (code=%s).',
+                    request.user.pk,
+                    error.code,
+                )
+                messages.error(request, 'This password reset link has expired. Request a new one and try again.')
+            else:
+                if request.user.is_staff or request.user.is_superuser:
+                    request.user.set_password(new_password)
+                else:
+                    request.user.set_unusable_password()
+                request.user.save(update_fields=['password'])
+                request.session.pop('_supabase_recovery_access_token', None)
+                update_session_auth_hash(request, request.user)
+                messages.success(request, 'Your password has been updated.')
+                return redirect(_post_login_redirect_target(request.user))
+
+    return render(request, 'accounts/reset_password.html')
 
 
 @login_required
@@ -473,7 +768,23 @@ def force_password_change_view(request):
         elif new_password != confirm_password:
             messages.error(request, 'Passwords do not match.')
         else:
-            request.user.set_password(new_password)
+            if request.user.supabase_auth_id:
+                try:
+                    supabase_auth.update_user_password(
+                        request.user.supabase_auth_id,
+                        new_password,
+                    )
+                except supabase_auth.SupabaseAuthError as error:
+                    logger.warning(
+                        'Supabase password update failed for user_id=%s (code=%s).',
+                        request.user.pk,
+                        error.code,
+                    )
+                    messages.error(request, 'Could not update your Supabase password. Please contact support.')
+                    return render(request, 'accounts/force_password_change.html')
+                request.user.set_unusable_password()
+            else:
+                request.user.set_password(new_password)
             request.user.must_change_password = False
             request.user.save(update_fields=['password', 'must_change_password'])
             update_session_auth_hash(request, request.user)
@@ -640,15 +951,55 @@ def settings_view(request, *, portal=False):
             new_password = request.POST.get('new_password', '')
             confirm_password = request.POST.get('confirm_password', '')
 
-            if not request.user.check_password(old_password):
+            access_token = ''
+            if request.user.supabase_auth_id:
+                try:
+                    auth_response = supabase_auth.sign_in_with_password(
+                        request.user.email,
+                        old_password,
+                    )
+                except supabase_auth.SupabaseAuthError:
+                    auth_response = {}
+                auth_user = _auth_user_from_response(auth_response)
+                access_token = auth_response.get('access_token', '')
+                current_password_valid = (
+                    str(auth_user.get('id', '')) == str(request.user.supabase_auth_id)
+                )
+                if auth_response and not current_password_valid:
+                    logger.warning(
+                        'Supabase returned a different identity while validating a password change (user_id=%s).',
+                        request.user.pk,
+                    )
+            else:
+                current_password_valid = request.user.check_password(old_password)
+
+            if not current_password_valid:
                 messages.error(request, "Current password was entered incorrectly.")
             elif new_password != confirm_password:
                 messages.error(request, "New passwords do not match.")
             elif len(new_password) < 8:
                 messages.error(request, "New password must be at least 8 characters.")
             else:
-                request.user.set_password(new_password)
-                request.user.save()
+                try:
+                    if request.user.supabase_auth_id:
+                        if not access_token:
+                            raise supabase_auth.SupabaseAuthError(
+                                'Supabase did not return a password-update session.',
+                                code='invalid_session',
+                            )
+                        supabase_auth.update_password(access_token, new_password)
+                        request.user.set_unusable_password()
+                    else:
+                        request.user.set_password(new_password)
+                    request.user.save(update_fields=['password'])
+                except supabase_auth.SupabaseAuthError as error:
+                    logger.warning(
+                        'Password update failed for user_id=%s (code=%s).',
+                        request.user.pk,
+                        error.code,
+                    )
+                    messages.error(request, 'Could not update your password. Please try again later.')
+                    return redirect(settings_url)
                 update_session_auth_hash(request, request.user)
                 messages.success(request, "Password updated successfully.")
             return redirect(settings_url)
@@ -718,7 +1069,7 @@ def update_theme_api(request):
 
 
 def google_auth_view(request):
-    """Verify a Google ID token and log the matching Django account in."""
+    """Verify a Google ID token through Supabase Auth and establish a Django session."""
     if request.method != 'POST':
         return JsonResponse({'status': 'error', 'message': 'Method not allowed.'}, status=405)
     if not settings.GOOGLE_CLIENT_ID:
@@ -785,69 +1136,44 @@ def google_auth_view(request):
     picture_claim = claims.get('picture', '')
     google_picture = picture_claim if isinstance(picture_claim, str) else ''
 
-    created = False
+    created = not User.objects.filter(email__iexact=google_email).exists()
     try:
-        user = User.objects.filter(email__iexact=google_email).first()
-        if user is None:
-            base_username = re.sub(r'[^a-zA-Z0-9_.-]', '_', google_email.split('@')[0])[:28] or 'google_user'
-            username = base_username
-            counter = 1
-            while User.objects.filter(username__iexact=username).exists():
-                suffix = str(counter)
-                username = f'{base_username[:28 - len(suffix)]}{suffix}'
-                counter += 1
-
-            user = User.objects.create_user(
-                username=username,
-                email=google_email,
-                password=None,
-                full_name=google_name,
-                first_name=google_first[:150],
-                last_name=google_last[:150],
-                role='user',
-            )
-            if google_picture:
-                user.avatar_url = google_picture
-                user.save(update_fields=['avatar_url'])
-            created = True
-        else:
-            updated_fields = []
-            if not user.email_verified:
-                return JsonResponse({
-                    'status': 'error',
-                    'message': 'Confirm the email verification link sent during registration before signing in.',
-                }, status=403)
-            if not user.full_name and google_name:
-                user.full_name = google_name
-                updated_fields.append('full_name')
-            if not user.first_name and google_first:
-                user.first_name = google_first[:150]
-                updated_fields.append('first_name')
-            if not user.last_name and google_last:
-                user.last_name = google_last[:150]
-                updated_fields.append('last_name')
-            if updated_fields:
-                user.save(update_fields=updated_fields)
-
-        UserSettings.objects.get_or_create(user=user, defaults={'theme': 'light'})
-
-        if not user.is_active:
-            return JsonResponse({'status': 'error', 'message': 'This account is suspended. Please contact support.'}, status=403)
-
-        login(request, user, backend='django.contrib.auth.backends.ModelBackend')
-        UserActivityLog.objects.create(
-            user=user,
+        auth_response = supabase_auth.sign_in_with_google_id_token(credential)
+        user, status_message = _finish_supabase_login(
+            request,
+            auth_response,
             action='google_register' if created else 'google_login',
-            details='Google Identity Services sign-in',
-            ip_address=request.META.get('REMOTE_ADDR'),
-            user_agent=request.META.get('HTTP_USER_AGENT', '')[:500],
         )
-    except Exception:
-        logger.exception('Database error during Google sign-in for %s', google_email)
+    except supabase_auth.SupabaseAuthError as error:
+        logger.warning(
+            'Supabase Google sign-in failed (code=%s status=%s).',
+            error.code,
+            error.status_code,
+        )
         return JsonResponse({
             'status': 'error',
-            'message': 'Could not complete Google sign-in on the server. Ensure database migrations are applied.',
-        }, status=500)
+            'message': 'Google sign-in through Supabase Auth is unavailable. Check that the Google provider is enabled in Supabase.',
+        }, status=503)
+
+    if not user:
+        return JsonResponse({'status': 'error', 'message': status_message}, status=403)
+
+    updated_fields = []
+    if not user.full_name and google_name:
+        user.full_name = google_name
+        updated_fields.append('full_name')
+    if not user.first_name and google_first:
+        user.first_name = google_first[:150]
+        updated_fields.append('first_name')
+    if not user.last_name and google_last:
+        user.last_name = google_last[:150]
+        updated_fields.append('last_name')
+    if google_picture and not user.avatar_url:
+        user.avatar_url = google_picture
+        updated_fields.append('avatar_url')
+    if updated_fields:
+        user.save(update_fields=updated_fields)
+
     return JsonResponse({
         'status': 'ok',
         'created': created,

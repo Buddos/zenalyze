@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 import json
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -382,20 +383,29 @@ class TherapistPortalAndUITests(TestCase):
         )
 
         # Therapist applies via existing accounts:register
-        reg_res = self.client.post(reverse('accounts:register'), {
-            'account_role': 'therapist',
-            'full_name': 'Dr. Peter Kamau',
-            'username': 'dr_peter',
-            'email': 'peter@clinic.test',
-            'specialization': 'Cognitive Behavioral Therapy',
-            'credentials': 'KCPA License #9981',
-            'experience_years': '6',
-            'professional_type': 'school_counsellor',
-            'languages': 'English, Swahili',
-            'bio': 'Experienced CBT practitioner.',
-            'password': 'safe-test-pass-123',
-            'confirm_password': 'safe-test-pass-123',
-        })
+        with patch(
+            'apps.accounts.views.supabase_auth.sign_up',
+            return_value={
+                'id': '88888888-8888-4888-8888-888888888888',
+                'email': 'peter@clinic.test',
+                'identities': [{'identity_id': 'supabase-identity'}],
+                'user_metadata': {'username': 'dr_peter'},
+            },
+        ):
+            reg_res = self.client.post(reverse('accounts:register'), {
+                'account_role': 'therapist',
+                'full_name': 'Dr. Peter Kamau',
+                'username': 'dr_peter',
+                'email': 'peter@clinic.test',
+                'specialization': 'Cognitive Behavioral Therapy',
+                'credentials': 'KCPA License #9981',
+                'experience_years': '6',
+                'professional_type': 'school_counsellor',
+                'languages': 'English, Swahili',
+                'bio': 'Experienced CBT practitioner.',
+                'password': 'safe-test-pass-123',
+                'confirm_password': 'safe-test-pass-123',
+            })
         self.assertRedirects(reg_res, '/auth/login/?role=therapist')
 
         therapist_user = User.objects.get(username='dr_peter')
@@ -435,10 +445,21 @@ class TherapistPortalAndUITests(TestCase):
         self.client.logout()
 
         # Approved therapist signs in via existing accounts:login -> routed to portal_dashboard
-        login_res = self.client.post(reverse('accounts:login'), {
-            'username': 'peter@clinic.test',
-            'password': 'safe-test-pass-123',
-        })
+        with patch(
+            'apps.accounts.views.supabase_auth.sign_in_with_password',
+            return_value={
+                'user': {
+                    'id': '88888888-8888-4888-8888-888888888888',
+                    'email': 'peter@clinic.test',
+                    'email_confirmed_at': '2026-01-01T00:00:00Z',
+                },
+                'access_token': 'therapist-session-token',
+            },
+        ):
+            login_res = self.client.post(reverse('accounts:login'), {
+                'username': 'peter@clinic.test',
+                'password': 'safe-test-pass-123',
+            })
         self.assertRedirects(login_res, '/pro/')
 
         # Verify portal dashboard renders bookings, wallet, and notifications

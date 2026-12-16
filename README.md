@@ -112,13 +112,15 @@ Virtual group counselling uses LiveKit for real-time video, audio, screen sharin
 
 ### Email confirmation
 
-Copy `.env.example` to `.env` and set your verified sender and SMTP credentials. Brevo on port `587` uses STARTTLS: keep `EMAIL_USE_TLS=True` and `EMAIL_USE_SSL=False`. The Django registration flow sends a confirmation link; users cannot sign in until they confirm. Counsellor applications still require administrator approval after email confirmation.
+Password sign-up, email confirmation, and password recovery use Supabase Auth. Configure Gmail SMTP in the Supabase Dashboard under **Authentication → SMTP Settings** (Gmail host `smtp.gmail.com`, port `587` with STARTTLS, and a Google app password). Set the sender to an address verified for that Gmail account. Keep these SMTP credentials in Supabase; they are not browser-side environment variables.
 
-Verify the configured port and TLS mode with:
+Set the Vercel server-side variable `SUPABASE_AUTH_REDIRECT_URL` to the deployed callback URL, for example `https://zenalyze-peach.vercel.app/auth/confirm`, and add that exact URL to Supabase **Authentication → URL Configuration → Redirect URLs**. Set the Supabase Site URL to the deployed site and enable email confirmation. The confirmation email template should link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`; the password-recovery template should use the same callback with `type=recovery&next=/auth/reset-password/`.
 
-```powershell
-python manage.py shell -c "from django.conf import settings; print(settings.EMAIL_PORT, settings.EMAIL_USE_TLS)"
-```
+This repository is Django, so the callback is a Django route that exchanges the token hash through Supabase Auth's server API. It then establishes the Django session used by the existing application; there is no Next.js SSR middleware in this project. Configure the Google provider in Supabase Auth as well if Google sign-in is enabled.
+
+Other Django transactional messages are separate from Supabase Auth and continue to use Django's SMTP backend. If those messages should use Gmail too, set the server-side Vercel variables `GMAIL_USER` and `GMAIL_APP_PASSWORD` (a Google app password); Django then uses `smtp.gmail.com:587` with STARTTLS. Optional `EMAIL_*` variables can override those defaults, and `DEFAULT_FROM_EMAIL` defaults to `GMAIL_USER`. Supabase SMTP settings alone do not configure Django's separate mail backend.
+
+Existing Django accounts are linked to Supabase Auth after a successful legacy sign-in when the server-side `SUPABASE_SERVICE_ROLE_KEY` is configured. Keep that key private and never expose it to browser code.
 
 
 
