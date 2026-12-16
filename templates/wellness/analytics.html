@@ -3,12 +3,12 @@
 
 {% block title %}Wellness &amp; Insights - Zenalyze{% endblock %}
 {% block topbar_title %}Wellness &amp; Insights{% endblock %}
-{% block topbar_subtitle %}A clear, private summary of how you use Zenalyze{% endblock %}
+{% block topbar_subtitle %}Understand your patterns. Build healthier habits.{% endblock %}
 
 {% block extra_css %}
 <style>
-    .insights-page { display: grid; gap: 1.25rem; }
-    .insights-hero {
+    .wellness-insights { display: grid; gap: 1.15rem; }
+    .wellness-hero {
         display: flex;
         align-items: flex-start;
         justify-content: space-between;
@@ -16,228 +16,471 @@
         padding: clamp(1.25rem, 3vw, 2rem);
         border: 1px solid var(--border-color);
         border-radius: 22px;
-        background: linear-gradient(125deg, rgba(102, 126, 234, 0.12), rgba(56, 189, 248, 0.08));
+        background: linear-gradient(125deg, rgba(102, 126, 234, .14), rgba(56, 189, 248, .08));
     }
-    .insights-hero h1 { margin: 0 0 0.4rem; color: var(--text-primary); font-size: clamp(1.35rem, 3vw, 1.9rem); font-weight: 750; }
-    .insights-hero p { max-width: 680px; margin: 0; color: var(--text-secondary); }
-    .insights-updated { flex: 0 0 auto; color: var(--text-secondary); font-size: 0.78rem; }
-    .insights-panel {
+    .wellness-hero h1 { margin: 0 0 .4rem; color: var(--text-primary); font-size: clamp(1.4rem, 3vw, 1.9rem); font-weight: 750; }
+    .wellness-hero p { max-width: 680px; margin: 0; color: var(--text-secondary); }
+    .wellness-updated { flex: 0 0 auto; color: var(--text-secondary); font-size: .78rem; }
+    .wellness-panel {
         padding: clamp(1rem, 2.5vw, 1.5rem);
         border: 1px solid var(--border-color);
         border-radius: 18px;
         background: var(--card-bg);
         box-shadow: var(--shadow-sm);
     }
-    .insights-panel h2 { margin: 0; color: var(--text-primary); font-size: 1.08rem; font-weight: 700; }
-    .insights-period { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    .insights-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.85rem; }
-    .insights-summary-card {
-        min-width: 0;
-        padding: 1.1rem;
+    .wellness-panel h2 { margin: 0; color: var(--text-primary); font-size: 1.08rem; font-weight: 700; }
+    .wellness-panel h3 { margin: 0; color: var(--text-primary); font-size: .95rem; font-weight: 700; }
+    .wellness-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .85rem; }
+    .wellness-period { display: flex; flex-wrap: wrap; gap: .45rem; }
+    .wellness-tabs { display: flex; overflow-x: auto; gap: .4rem; padding: .25rem 0; }
+    .wellness-tab {
+        flex: 0 0 auto;
+        padding: .65rem .95rem;
         border: 1px solid var(--border-color);
-        border-radius: 15px;
-        background: var(--bg-primary);
+        border-radius: 999px;
+        background: var(--card-bg);
+        color: var(--text-secondary);
+        font-size: .84rem;
+        font-weight: 650;
     }
-    .insights-summary-label { color: var(--text-secondary); font-size: 0.78rem; }
-    .insights-summary-value { margin-top: 0.3rem; color: var(--text-primary); font-size: clamp(1.45rem, 3vw, 2rem); font-weight: 750; line-height: 1.1; }
-    .insights-summary-detail { margin-top: 0.35rem; color: var(--text-secondary); font-size: 0.76rem; }
-    .insights-chart-wrap { position: relative; min-height: 250px; margin-top: 1rem; }
-    .insights-feature-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.85rem; }
-    .insights-feature-card {
-        display: flex;
-        align-items: flex-start;
-        gap: 0.85rem;
+    .wellness-tab[aria-selected="true"] { border-color: #667eea; background: rgba(102, 126, 234, .13); color: #5366cf; }
+    .wellness-tab:focus-visible { outline: 3px solid rgba(102, 126, 234, .35); outline-offset: 2px; }
+    .wellness-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; }
+    .wellness-stat {
         min-width: 0;
         padding: 1rem;
         border: 1px solid var(--border-color);
         border-radius: 15px;
         background: var(--bg-primary);
     }
-    .insights-feature-icon {
-        display: grid;
-        place-items: center;
-        flex: 0 0 40px;
-        width: 40px;
-        height: 40px;
-        border-radius: 12px;
-        font-size: 1.1rem;
+    .wellness-stat-label { color: var(--text-secondary); font-size: .78rem; }
+    .wellness-stat-value { margin-top: .3rem; color: var(--text-primary); font-size: clamp(1.35rem, 2.8vw, 1.9rem); font-weight: 750; line-height: 1.1; }
+    .wellness-stat-detail { margin-top: .35rem; color: var(--text-secondary); font-size: .75rem; }
+    .wellness-stat-accent { color: #596bd5; }
+    .wellness-chart-wrap { position: relative; min-height: 260px; margin-top: 1rem; }
+    .wellness-chart-wrap canvas { max-height: 320px; }
+    .wellness-empty { padding: 2rem 1rem; color: var(--text-secondary); text-align: center; }
+    .wellness-empty p { margin: .4rem auto 0; max-width: 480px; font-size: .86rem; }
+    .wellness-two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    .wellness-emotion-list { display: grid; gap: .6rem; padding: 0; margin: 1rem 0 0; list-style: none; }
+    .wellness-emotion-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .7rem .8rem; border-radius: 12px; background: var(--bg-primary); color: var(--text-primary); }
+    .wellness-emotion-count { color: var(--text-secondary); font-size: .8rem; }
+    .wellness-day-card { padding: 1rem; border: 1px solid var(--border-color); border-radius: 14px; background: var(--bg-primary); }
+    .wellness-day-value { margin-top: .35rem; color: var(--text-primary); font-size: 1.35rem; font-weight: 750; }
+    .wellness-observation-list { display: grid; gap: .8rem; }
+    .wellness-observation {
+        padding: 1rem;
+        border: 1px solid var(--border-color);
+        border-left: 4px solid #667eea;
+        border-radius: 14px;
+        background: var(--bg-primary);
     }
-    .insights-feature-icon.blue { background: rgba(59, 130, 246, 0.12); color: #3b82f6; }
-    .insights-feature-icon.purple { background: rgba(139, 92, 246, 0.12); color: #8b5cf6; }
-    .insights-feature-icon.green { background: rgba(16, 185, 129, 0.12); color: #10b981; }
-    .insights-feature-icon.teal { background: rgba(20, 184, 166, 0.12); color: #0f9f92; }
-    .insights-feature-icon.orange { background: rgba(245, 158, 11, 0.14); color: #d97706; }
-    .insights-feature-icon.pink { background: rgba(236, 72, 153, 0.12); color: #db2777; }
-    .insights-feature-title { color: var(--text-primary); font-size: 0.9rem; font-weight: 700; }
-    .insights-feature-count { margin-top: 0.15rem; color: var(--text-primary); font-size: 1.45rem; font-weight: 750; line-height: 1.2; }
-    .insights-feature-detail { margin-top: 0.35rem; color: var(--text-secondary); font-size: 0.75rem; line-height: 1.45; }
-    .insights-privacy {
+    .wellness-observation p { margin: .45rem 0; color: var(--text-primary); }
+    .wellness-observation-meta { color: var(--text-secondary); font-size: .76rem; line-height: 1.5; }
+    .wellness-recommendations { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
+    .wellness-recommendation { padding: 1rem; border: 1px solid var(--border-color); border-radius: 14px; background: var(--bg-primary); }
+    .wellness-recommendation p { margin: .35rem 0 .8rem; color: var(--text-secondary); font-size: .8rem; }
+    .wellness-progress { height: .65rem; overflow: hidden; border-radius: 99px; background: rgba(102, 126, 234, .13); }
+    .wellness-progress > span { display: block; height: 100%; border-radius: inherit; background: #667eea; }
+    .wellness-privacy {
         display: flex;
         align-items: flex-start;
-        gap: 0.75rem;
+        gap: .75rem;
         padding: 1rem 1.1rem;
-        border: 1px solid rgba(16, 185, 129, 0.25);
+        border: 1px solid rgba(16, 185, 129, .25);
         border-radius: 15px;
-        background: rgba(16, 185, 129, 0.07);
+        background: rgba(16, 185, 129, .07);
         color: var(--text-secondary);
-        font-size: 0.82rem;
-        line-height: 1.5;
+        font-size: .82rem;
+        line-height: 1.55;
     }
-    .insights-privacy i { color: #059669; font-size: 1.1rem; }
-    .insights-empty { color: var(--text-secondary); font-size: 0.86rem; }
-    .insights-chart-fallback[hidden] { display: none; }
+    .wellness-privacy i { color: #059669; font-size: 1.1rem; }
+    .wellness-privacy strong { color: var(--text-primary); }
+    [role="tabpanel"][hidden] { display: none; }
     @media (max-width: 900px) {
-        .insights-feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .wellness-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .wellness-recommendations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 650px) {
-        .insights-hero { flex-direction: column; }
-        .insights-summary-grid { grid-template-columns: 1fr; }
-        .insights-feature-grid { grid-template-columns: 1fr; }
-        .insights-chart-wrap { min-height: 210px; }
+        .wellness-hero { flex-direction: column; }
+        .wellness-summary-grid, .wellness-two-col, .wellness-recommendations { grid-template-columns: 1fr; }
+        .wellness-chart-wrap { min-height: 220px; }
     }
 </style>
 {% endblock %}
 
 {% block dashboard_content %}
-<div class="container-fluid insights-page">
-    <section class="insights-hero" aria-labelledby="insightsHeading">
+<div class="container-fluid wellness-insights" data-wellness-insights>
+    <header class="wellness-hero">
         <div>
-            <h1 id="insightsHeading">Your Zenalyze activity</h1>
-            <p>See how you have been using wellness tools, summarized as counts—not personal content or health ratings.</p>
+            <h1>Wellness &amp; Insights</h1>
+            <p>Your private view of recorded wellbeing patterns and progress. Insights describe your check-ins; they do not diagnose or predict.</p>
         </div>
-        <div class="insights-updated" aria-live="polite">
+        <div class="wellness-updated" aria-live="polite">
             <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>
             Updated {{ updated_at|date:"M j, Y · H:i" }}
         </div>
-    </section>
+    </header>
 
-    <section class="insights-panel" aria-label="Select activity date range">
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <section class="wellness-panel" aria-label="Wellness dashboard controls">
+        <div class="wellness-toolbar">
             <div>
-                <h2>Activity period</h2>
-                <div class="small text-muted mt-1">Counts are recalculated from your latest saved activity.</div>
+                <h2 class="h6 mb-1">Analysis period</h2>
+                <div class="small text-muted">Showing your records from {{ period_label }}.</div>
             </div>
-            <nav class="insights-period" aria-label="Activity period">
-                <a href="?period=7days" class="btn btn-sm {% if period == '7days' %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3" {% if period == '7days' %}aria-current="true"{% endif %}>7 days</a>
-                <a href="?period=30days" class="btn btn-sm {% if period == '30days' %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3" {% if period == '30days' %}aria-current="true"{% endif %}>30 days</a>
-                <a href="?period=90days" class="btn btn-sm {% if period == '90days' %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3" {% if period == '90days' %}aria-current="true"{% endif %}>90 days</a>
-                <a href="?period=year" class="btn btn-sm {% if period == 'year' %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3" {% if period == 'year' %}aria-current="true"{% endif %}>1 year</a>
+            <nav class="wellness-period" aria-label="Choose analysis period">
+                <a href="?period=7days#overview" class="btn btn-sm {% if period == '7days' %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3" {% if period == '7days' %}aria-current="true"{% endif %}>7 days</a>
+                <a href="?period=30days#overview" class="btn btn-sm {% if period == '30days' %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3" {% if period == '30days' %}aria-current="true"{% endif %}>30 days</a>
+                <a href="?period=90days#overview" class="btn btn-sm {% if period == '90days' %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3" {% if period == '90days' %}aria-current="true"{% endif %}>90 days</a>
+                <a href="?period=year#overview" class="btn btn-sm {% if period == 'year' %}btn-primary{% else %}btn-outline-secondary{% endif %} rounded-pill px-3" {% if period == 'year' %}aria-current="true"{% endif %}>1 year</a>
             </nav>
         </div>
     </section>
 
-    <section class="insights-summary-grid" aria-label="Activity summary">
-        <article class="insights-summary-card">
-            <div class="insights-summary-label">Recorded interactions</div>
-            <div class="insights-summary-value">{{ total_interactions }}</div>
-            <div class="insights-summary-detail">Across selected Zenalyze features</div>
-        </article>
-        <article class="insights-summary-card">
-            <div class="insights-summary-label">Features used</div>
-            <div class="insights-summary-value">{{ active_features }} <span class="fs-6 fw-normal">/ {{ feature_activity|length }}</span></div>
-            <div class="insights-summary-detail">Features with activity in this period</div>
-        </article>
-        <article class="insights-summary-card">
-            <div class="insights-summary-label">Most-used feature</div>
-            <div class="insights-summary-value fs-4">{% if peak_feature %}{{ peak_feature.title }}{% else %}—{% endif %}</div>
-            <div class="insights-summary-detail">{% if peak_feature %}{{ peak_feature.count }} interactions in this period{% else %}No recorded activity in this period{% endif %}</div>
-        </article>
+    <div class="wellness-tabs" role="tablist" aria-label="Wellness sections">
+        <button class="wellness-tab" id="tab-overview" type="button" role="tab" aria-controls="panel-overview" aria-selected="true" data-tab="overview">Overview</button>
+        <button class="wellness-tab" id="tab-mood" type="button" role="tab" aria-controls="panel-mood" aria-selected="false" data-tab="mood" tabindex="-1">Mood &amp; Emotions</button>
+        <button class="wellness-tab" id="tab-stress" type="button" role="tab" aria-controls="panel-stress" aria-selected="false" data-tab="stress" tabindex="-1">Stress &amp; Lifestyle</button>
+        <button class="wellness-tab" id="tab-insights" type="button" role="tab" aria-controls="panel-insights" aria-selected="false" data-tab="insights" tabindex="-1">Insights</button>
+        <button class="wellness-tab" id="tab-goals" type="button" role="tab" aria-controls="panel-goals" aria-selected="false" data-tab="goals" tabindex="-1">Goals &amp; Progress</button>
+        <button class="wellness-tab" id="tab-reports" type="button" role="tab" aria-controls="panel-reports" aria-selected="false" data-tab="reports" tabindex="-1">Reports &amp; Privacy</button>
+    </div>
+
+    <section id="panel-overview" class="wellness-panel" role="tabpanel" aria-labelledby="tab-overview" tabindex="0" data-panel="overview">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+            <div>
+                <h2>Your wellbeing at a glance</h2>
+                <p class="small text-muted mb-0 mt-1">Based on {{ mood_count }} mood check-in{{ mood_count|pluralize }} {{ period_label }}.</p>
+            </div>
+            <a href="{% url 'wellness:mood_log' %}" class="btn btn-primary btn-sm rounded-pill px-3">
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Check in
+            </a>
+        </div>
+
+        <div class="wellness-summary-grid">
+            <article class="wellness-stat">
+                <div class="wellness-stat-label">Average mood</div>
+                <div class="wellness-stat-value">{% if mood_average != None %}{{ mood_average|floatformat:1 }}<span class="fs-6 fw-normal">/10</span>{% else %}—{% endif %}</div>
+                <div class="wellness-stat-detail">{% if mood_change != None %}{% if mood_change > 0 %}+{% endif %}{{ mood_change|floatformat:1 }} vs previous period{% else %}{{ mood_count }} recorded check-ins{% endif %}</div>
+            </article>
+            <article class="wellness-stat">
+                <div class="wellness-stat-label">Average stress</div>
+                <div class="wellness-stat-value">{% if stress_average != None %}{{ stress_average|floatformat:1 }}<span class="fs-6 fw-normal">/10</span>{% else %}—{% endif %}</div>
+                <div class="wellness-stat-detail">Self-reported ratings</div>
+            </article>
+            <article class="wellness-stat">
+                <div class="wellness-stat-label">Sleep quality</div>
+                <div class="wellness-stat-value">{% if sleep_average != None %}{{ sleep_average|floatformat:1 }}<span class="fs-6 fw-normal">/5</span>{% else %}—{% endif %}</div>
+                <div class="wellness-stat-detail">Average recorded sleep rating</div>
+            </article>
+            <article class="wellness-stat">
+                <div class="wellness-stat-label">Energy level</div>
+                <div class="wellness-stat-value">{% if energy_average != None %}{{ energy_average|floatformat:1 }}<span class="fs-6 fw-normal">/10</span>{% else %}—{% endif %}</div>
+                <div class="wellness-stat-detail">Average recorded energy rating</div>
+            </article>
+        </div>
+
+        {% if mood_count %}
+        <div class="mt-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                <div>
+                    <h3>Mood trend</h3>
+                    <p class="small text-muted mb-0 mt-1">Your average recorded mood by {% if period == '90days' %}week{% elif period == 'year' %}month{% else %}day{% endif %}.</p>
+                </div>
+            </div>
+            <div class="wellness-chart-wrap">
+                <canvas id="moodTrendChart" role="img" aria-label="Chart of your average mood over {{ period_label }}"></canvas>
+                <p id="moodChartFallback" class="wellness-empty" hidden>The chart could not load, but your averages and observations remain available.</p>
+            </div>
+        </div>
+        {% else %}
+        <div class="wellness-empty">
+            <i class="bi bi-graph-up fs-3" aria-hidden="true"></i>
+            <p>No mood check-ins in this period yet. Your dashboard will show a trend after you record one.</p>
+        </div>
+        {% endif %}
+
+        <div class="wellness-two-col mt-3">
+            <div>
+                <h3 class="mb-2">Latest observation</h3>
+                {% if observations %}
+                    <p class="mb-0 text-secondary">{{ observations.0.observation }}</p>
+                {% else %}
+                    <p class="mb-0 text-secondary">Check in when it feels useful to begin building your personal overview.</p>
+                {% endif %}
+            </div>
+            <div>
+                <h3 class="mb-2">Helpful next steps</h3>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="{% url 'wellness:exercises' %}" class="btn btn-outline-primary btn-sm rounded-pill">Explore guided practices</a>
+                    <a href="{% url 'wellness:goals' %}" class="btn btn-outline-primary btn-sm rounded-pill">Review wellness goals</a>
+                </div>
+            </div>
+        </div>
+        <div class="mt-4">
+            <h3>Suggested activities</h3>
+            {% if recommendations %}
+                <p class="small text-secondary mt-2">{{ recommendation_reason }} If it feels useful, try one of these guided practices.</p>
+                <div class="wellness-recommendations">
+                    {% for exercise in recommendations %}
+                    <article class="wellness-recommendation">
+                        <h3>{{ exercise.title }}</h3>
+                        <p>{{ exercise.duration_minutes }} minutes · {{ exercise.get_category_display }}</p>
+                        <a href="{% url 'wellness:exercises' %}?cat={{ exercise.category|urlencode }}" class="btn btn-outline-primary btn-sm rounded-pill">Explore practice</a>
+                    </article>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <p class="small text-secondary mt-2 mb-0">No specific activity suggestion is generated from this period's records. You can browse practices and choose what suits you.</p>
+            {% endif %}
+        </div>
     </section>
 
-    <section class="insights-panel" aria-labelledby="activityTrendHeading">
+    <section id="panel-mood" class="wellness-panel" role="tabpanel" aria-labelledby="tab-mood" tabindex="0" data-panel="mood" hidden>
+        <h2>Mood &amp; Emotions</h2>
+        <p class="small text-muted mt-1">Your daily highs and lows use averages when you made more than one check-in on a day.</p>
+        <div class="wellness-two-col mt-3">
+            <article class="wellness-day-card">
+                <div class="wellness-stat-label">Highest average mood day</div>
+                {% if highest_mood_day %}
+                    <div class="wellness-day-value">{{ highest_mood_day.average|floatformat:1 }}/10</div>
+                    <div class="wellness-stat-detail">{{ highest_mood_day.date|date:"M j, Y" }}</div>
+                {% else %}
+                    <div class="wellness-day-value">—</div>
+                    <div class="wellness-stat-detail">No check-ins in this period</div>
+                {% endif %}
+            </article>
+            <article class="wellness-day-card">
+                <div class="wellness-stat-label">Lowest average mood day</div>
+                {% if lowest_mood_day %}
+                    <div class="wellness-day-value">{{ lowest_mood_day.average|floatformat:1 }}/10</div>
+                    <div class="wellness-stat-detail">{{ lowest_mood_day.date|date:"M j, Y" }}</div>
+                {% else %}
+                    <div class="wellness-day-value">—</div>
+                    <div class="wellness-stat-detail">No check-ins in this period</div>
+                {% endif %}
+            </article>
+        </div>
+        <div class="wellness-two-col mt-3">
+            <div class="wellness-panel p-3">
+                <h3>Most recorded emotions</h3>
+                {% if top_emotions %}
+                    <ul class="wellness-emotion-list">
+                        {% for emotion, count in top_emotions %}
+                        <li class="wellness-emotion-row"><span>{{ emotion }}</span><span class="wellness-emotion-count">{{ count }} record{{ count|pluralize }}</span></li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="small text-muted mb-0 mt-2">No emotions were recorded in this period.</p>
+                {% endif %}
+            </div>
+            <div class="wellness-panel p-3">
+                <h3>Reading these patterns</h3>
+                <p class="small text-secondary mt-2 mb-0">These summaries describe the ratings and emotions you chose to record. They are not a diagnosis, and a high or low score alone does not determine your wellbeing.</p>
+            </div>
+        </div>
+    </section>
+
+    <section id="panel-stress" class="wellness-panel" role="tabpanel" aria-labelledby="tab-stress" tabindex="0" data-panel="stress" hidden>
+        <h2>Stress &amp; Lifestyle</h2>
+        <p class="small text-muted mt-1">Compare recorded stress, sleep and energy ratings. Trends show association only—not cause.</p>
+        {% if mood_count %}
+            <div class="wellness-chart-wrap">
+                <canvas id="lifestyleTrendChart" role="img" aria-label="Chart comparing your recorded stress, sleep, and energy ratings over {{ period_label }}"></canvas>
+                <p id="lifestyleChartFallback" class="wellness-empty" hidden>The chart could not load, but your recorded averages remain available.</p>
+            </div>
+            <div class="wellness-summary-grid mt-3">
+                <article class="wellness-stat"><div class="wellness-stat-label">Check-ins included</div><div class="wellness-stat-value">{{ mood_count }}</div><div class="wellness-stat-detail">Structured records in this period</div></article>
+                <article class="wellness-stat"><div class="wellness-stat-label">Average stress</div><div class="wellness-stat-value">{% if stress_average != None %}{{ stress_average|floatformat:1 }}/10{% else %}—{% endif %}</div><div class="wellness-stat-detail">Self-reported</div></article>
+                <article class="wellness-stat"><div class="wellness-stat-label">Average sleep quality</div><div class="wellness-stat-value">{% if sleep_average != None %}{{ sleep_average|floatformat:1 }}/5{% else %}—{% endif %}</div><div class="wellness-stat-detail">Self-reported</div></article>
+                <article class="wellness-stat"><div class="wellness-stat-label">Average energy</div><div class="wellness-stat-value">{% if energy_average != None %}{{ energy_average|floatformat:1 }}/10{% else %}—{% endif %}</div><div class="wellness-stat-detail">Self-reported</div></article>
+            </div>
+        {% else %}
+            <div class="wellness-empty"><i class="bi bi-heart-pulse fs-3" aria-hidden="true"></i><p>No structured wellness records are available for this period.</p></div>
+        {% endif %}
+        <p class="small text-secondary mt-3 mb-0">Free-text triggers, journal entries and gratitude notes are not analyzed on this page.</p>
+    </section>
+
+    <section id="panel-insights" class="wellness-panel" role="tabpanel" aria-labelledby="tab-insights" tabindex="0" data-panel="insights" hidden>
+        <h2>Personal wellness insights</h2>
+        <p class="small text-muted mt-1">Transparent observations based on your structured check-ins—not a diagnosis or a substitute for professional care.</p>
+        {% if observations %}
+            <div class="wellness-observation-list mt-3">
+                {% for item in observations %}
+                <article class="wellness-observation">
+                    <h3>{{ item.title }}</h3>
+                    <p>{{ item.observation }}</p>
+                    <div class="wellness-observation-meta"><strong>Period:</strong> {{ item.period }} · <strong>Evidence:</strong> {{ item.evidence }} · <strong>Data sufficiency:</strong> {{ item.confidence }}</div>
+                    <div class="wellness-observation-meta mt-2"><strong>Possible next step:</strong> {{ item.next_step }}</div>
+                </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="wellness-empty"><i class="bi bi-lightbulb fs-3" aria-hidden="true"></i><p>There is not enough recent information to suggest a pattern. Your dashboard will update when you choose to add check-ins.</p></div>
+        {% endif %}
+        <p class="small text-muted mt-3 mb-0">Observations compare your entries and describe associations. They do not infer causes, diagnose conditions, or assess immediate safety.</p>
+    </section>
+
+    <section id="panel-goals" class="wellness-panel" role="tabpanel" aria-labelledby="tab-goals" tabindex="0" data-panel="goals" hidden>
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
             <div>
-                <h2 id="activityTrendHeading">Activity over time</h2>
-                <p class="small text-muted mb-0 mt-1">
-                    {% if period == '90days' %}Weekly{% elif period == 'year' %}Monthly{% else %}Daily{% endif %}
-                    interaction totals. No personal entries are included.
-                </p>
+                <h2>Goals &amp; Progress</h2>
+                <p class="small text-muted mt-1">A summary of your existing goals and wellness activities.</p>
             </div>
+            <a href="{% url 'wellness:goals' %}" class="btn btn-primary btn-sm rounded-pill px-3">Manage goals</a>
         </div>
-        <div class="insights-chart-wrap">
-            <canvas id="activityTrendChart" role="img" aria-label="Chart of your total feature interactions over the selected period"></canvas>
-            <p id="activityChartFallback" class="insights-empty text-center py-5" hidden>
-                The activity chart could not load; your feature totals are still available below.
-            </p>
+        <div class="wellness-two-col mt-3">
+            <article class="wellness-stat">
+                <div class="wellness-stat-label">Average goal progress</div>
+                <div class="wellness-stat-value">{{ goal_summary.average_progress }}%</div>
+                <div class="wellness-progress mt-3" role="progressbar" aria-label="Average progress across your goals" aria-valuenow="{{ goal_summary.average_progress }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ goal_summary.average_progress }}%"></span></div>
+                <div class="wellness-stat-detail mt-2">{{ goal_summary.completed }} completed · {{ goal_summary.active }} in progress</div>
+            </article>
+            <article class="wellness-stat">
+                <div class="wellness-stat-label">Guided practices {{ period_label }}</div>
+                <div class="wellness-stat-value">{{ practice_summary.completed_sessions }}</div>
+                <div class="wellness-stat-detail">{{ practice_summary.minutes|default:0 }} minutes completed · {{ journal_count }} journal entries created</div>
+            </article>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mt-3">
+            <a href="{% url 'wellness:exercises' %}" class="btn btn-outline-primary btn-sm rounded-pill">Browse guided practices</a>
+            <a href="{% url 'wellness:journal' %}" class="btn btn-outline-secondary btn-sm rounded-pill">Open journal</a>
         </div>
     </section>
 
-    <section class="insights-panel" aria-labelledby="featureActivityHeading">
-        <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
-            <div>
-                <h2 id="featureActivityHeading">Feature activity</h2>
-                <p class="small text-muted mb-0 mt-1">Private content is never included in these summaries.</p>
-            </div>
-        </div>
-        <div class="insights-feature-grid">
-            {% for item in feature_activity %}
-            <article class="insights-feature-card">
-                <div class="insights-feature-icon {{ item.color }}" aria-hidden="true">
-                    <i class="bi {{ item.icon }}"></i>
-                </div>
-                <div class="min-w-0">
-                    <div class="insights-feature-title">{{ item.title }}</div>
-                    <div class="insights-feature-count">{{ item.count }}</div>
-                    <div class="insights-feature-detail">{{ item.detail }}</div>
+    <section id="panel-reports" class="wellness-panel" role="tabpanel" aria-labelledby="tab-reports" tabindex="0" data-panel="reports" hidden>
+        <h2>Reports &amp; Privacy</h2>
+        <div class="wellness-two-col mt-3">
+            <article class="wellness-stat">
+                <h3>Review a wellness report</h3>
+                <p class="small text-secondary mt-2">Open your existing report page to review or download a summary for a selected period. Reports are not shared automatically.</p>
+                <a href="{% url 'wellness:generate_report' %}?range=30days" class="btn btn-primary btn-sm rounded-pill">Open reports</a>
+            </article>
+            <article class="wellness-stat">
+                <h3>Need more support?</h3>
+                <p class="small text-secondary mt-2">If you would like to talk with someone, explore available support or find urgent help.</p>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="{% url 'therapists:therapists' %}" class="btn btn-outline-primary btn-sm rounded-pill">Find a counsellor</a>
+                    <a href="{% url 'wellness:crisis_help' %}" class="btn btn-outline-danger btn-sm rounded-pill">Urgent support</a>
                 </div>
             </article>
-            {% endfor %}
         </div>
+        <aside class="wellness-privacy mt-3" aria-label="Privacy and data use">
+            <i class="bi bi-shield-check" aria-hidden="true"></i>
+            <div>
+                <strong>Your records stay personal.</strong>
+                This dashboard uses only your signed-in account's structured mood, emotion, stress, sleep and energy ratings, plus activity totals. It does not read journal text, free-text triggers, gratitude notes, or conversations, and it does not send records to an external AI service. Insights are descriptive, not diagnostic. Sharing with another person is not initiated from this page.
+            </div>
+        </aside>
     </section>
-
-    <aside class="insights-privacy" aria-label="Privacy notice">
-        <i class="bi bi-shield-check" aria-hidden="true"></i>
-        <div>
-            <strong>Privacy first.</strong>
-            This page displays aggregate interaction counts only. It does not show mood scores or emotions,
-            journal text, relationship details, therapy activity, or chat messages. The summary is calculated
-            from existing records when the page loads and is not saved as a separate activity profile.
-        </div>
-    </aside>
 </div>
+{{ mood_trend|json_script:"wellnessTrendData" }}
 {% endblock %}
 
 {% block extra_js %}
-{{ activity_trend|json_script:"activityTrendData" }}
 <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        const chartCanvas = document.getElementById('activityTrendChart');
-        const chartFallback = document.getElementById('activityChartFallback');
-        if (!chartCanvas) return;
-        if (!window.Chart) {
-            chartCanvas.hidden = true;
-            if (chartFallback) chartFallback.hidden = false;
-            return;
-        }
+    (function() {
+        function initializeWellnessInsights() {
+            const root = document.querySelector('[data-wellness-insights]');
+            if (!root || root.dataset.initialized === 'true') return;
+            root.dataset.initialized = 'true';
 
-        const trend = JSON.parse(document.getElementById('activityTrendData').textContent);
-        new Chart(chartCanvas, {
-            type: 'bar',
-            data: {
-                labels: trend.map(item => item.date),
-                datasets: [{
-                    label: 'Interactions',
-                    data: trend.map(item => item.interactions),
-                    backgroundColor: 'rgba(102, 126, 234, 0.72)',
-                    borderColor: '#667eea',
-                    borderWidth: 1,
-                    borderRadius: 7,
-                    maxBarThickness: 36
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false },
-                    tooltip: { callbacks: { label: context => `${context.parsed.y} interactions` } }
-                },
-                scales: {
-                    y: { beginAtZero: true, ticks: { precision: 0 } },
-                    x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true } }
+            const tabs = Array.from(root.querySelectorAll('[role="tab"]'));
+            const panels = Array.from(root.querySelectorAll('[role="tabpanel"]'));
+            function activateTab(name, focusTab) {
+                const selectedTab = tabs.find(tab => tab.dataset.tab === name) || tabs[0];
+                if (!selectedTab) return;
+                tabs.forEach(tab => {
+                    const selected = tab === selectedTab;
+                    tab.setAttribute('aria-selected', String(selected));
+                    tab.tabIndex = selected ? 0 : -1;
+                });
+                panels.forEach(panel => {
+                    panel.hidden = panel.dataset.panel !== selectedTab.dataset.tab;
+                });
+                if (focusTab) selectedTab.focus();
+                if (window.Chart && window.Chart.instances) {
+                    Object.values(window.Chart.instances).forEach(chart => chart.resize());
                 }
             }
-        });
-    });
+
+            tabs.forEach((tab, index) => {
+                tab.addEventListener('click', function() {
+                    activateTab(tab.dataset.tab, false);
+                    history.replaceState(null, '', '#' + tab.dataset.tab);
+                });
+                tab.addEventListener('keydown', function(event) {
+                    let nextIndex = index;
+                    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+                    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+                    else if (event.key === 'Home') nextIndex = 0;
+                    else if (event.key === 'End') nextIndex = tabs.length - 1;
+                    else return;
+                    event.preventDefault();
+                    activateTab(tabs[nextIndex].dataset.tab, true);
+                });
+            });
+
+            const requestedTab = window.location.hash.slice(1);
+            activateTab(tabs.some(tab => tab.dataset.tab === requestedTab) ? requestedTab : 'overview', false);
+
+            const dataElement = document.getElementById('wellnessTrendData');
+            const trend = dataElement ? JSON.parse(dataElement.textContent) : [];
+            function showChart(canvasId, fallbackId, datasets, scales) {
+                const canvas = document.getElementById(canvasId);
+                if (!canvas) return;
+                if (!window.Chart) {
+                    canvas.hidden = true;
+                    const fallback = document.getElementById(fallbackId);
+                    if (fallback) fallback.hidden = false;
+                    return;
+                }
+                new Chart(canvas, {
+                    type: 'line',
+                    data: {
+                        labels: trend.map(item => item.date),
+                        datasets: datasets.map(({ key, ...dataset }) => ({
+                            ...dataset,
+                            data: trend.map(item => item[key]),
+                            fill: false,
+                            tension: .3,
+                            spanGaps: false,
+                        })),
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { intersect: false, mode: 'index' },
+                        plugins: { legend: { position: 'bottom' } },
+                        scales: scales,
+                    },
+                });
+            }
+
+            showChart('moodTrendChart', 'moodChartFallback', [{
+                key: 'mood',
+                label: 'Average mood',
+                borderColor: '#667eea',
+                backgroundColor: 'rgba(102, 126, 234, .15)',
+                pointBackgroundColor: '#667eea',
+                borderWidth: 3,
+            }], {
+                y: { min: 1, max: 10, ticks: { stepSize: 1 } },
+                x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true } },
+            });
+            showChart('lifestyleTrendChart', 'lifestyleChartFallback', [
+                { key: 'stress', label: 'Stress / 10', borderColor: '#ef8354', backgroundColor: 'rgba(239, 131, 84, .1)', yAxisID: 'rating' },
+                { key: 'energy', label: 'Energy / 10', borderColor: '#20a486', backgroundColor: 'rgba(32, 164, 134, .1)', yAxisID: 'rating' },
+                { key: 'sleep', label: 'Sleep / 5', borderColor: '#8b5cf6', backgroundColor: 'rgba(139, 92, 246, .1)', yAxisID: 'sleep' },
+            ], {
+                rating: { type: 'linear', position: 'left', min: 1, max: 10, ticks: { stepSize: 1 } },
+                sleep: { type: 'linear', position: 'right', min: 1, max: 5, ticks: { stepSize: 1 }, grid: { drawOnChartArea: false } },
+                x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true } },
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', initializeWellnessInsights);
+        document.addEventListener('zenalyze:page:loaded', initializeWellnessInsights);
+    })();
 </script>
 {% endblock %}
