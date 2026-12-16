@@ -178,6 +178,9 @@ class AccountRegistrationTests(TestCase):
                 self.assertContains(response, 'https://accounts.google.com/gsi/client')
                 self.assertContains(response, 'google-client-id')
                 self.assertContains(response, button_text)
+                self.assertContains(response, 'id="googleSignInProgress"')
+                self.assertContains(response, 'Signing you in with Google')
+                self.assertContains(response, 'Do not select Google again')
 
         self.assertEqual(reverse('accounts:google_auth'), '/auth/google/')
         self.assertEqual(self.client.get(reverse('accounts:google_auth')).status_code, 405)
