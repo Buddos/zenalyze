@@ -9,13 +9,14 @@ from django.utils import timezone
 from .models import (
     DailyMotivation,
     Exercise,
+    JournalEntry,
     MoodEntry,
     RelationshipEntry,
     UserExerciseSession,
     WellnessGoal,
 )
 from apps.accounts.models import UserActivityLog
-from apps.community.models import MediaAsset
+from apps.community.models import CommunityPost, MediaAsset, PostComment, PostLike
 from apps.quotes.models import Quote
 from apps.core.management.commands.seed_zenalyze import Command as SeedZenalyzeCommand
 
@@ -357,7 +358,7 @@ class WellbeingInsightsTests(TestCase):
         )
         self.client.force_login(self.user)
 
-    def test_selected_period_uses_only_current_users_moods_practices_and_relationships(self):
+    def test_selected_period_shows_only_current_users_activity_counts(self):
         now = timezone.now()
         breathing = Exercise.objects.create(
             title='Breathing practice',
@@ -370,7 +371,7 @@ class WellbeingInsightsTests(TestCase):
             primary_emotion='Calm',
             stress_level=2,
             energy_level=8,
-            journal_entry='Private mood note',
+            journal_entry='Private mood note secret-mood-note',
         )
         MoodEntry.objects.create(
             user=self.user,
@@ -410,65 +411,87 @@ class WellbeingInsightsTests(TestCase):
         UserExerciseSession.objects.filter(pk=old_exercise.pk).update(
             created_at=now - timedelta(days=10),
         )
-        RelationshipEntry.objects.create(
+        JournalEntry.objects.create(
             user=self.user,
-            person_name='Supportive friend',
-            relationship_type='friend',
-            emotional_energy='draining',
+            title='Private journal title',
+            content='Private journal body secret-journal-body',
         )
-        old_relationship = RelationshipEntry.objects.create(
+        goal = WellnessGoal.objects.create(
             user=self.user,
-            person_name='Old relationship log',
-            relationship_type='family',
-            emotional_energy='energizing',
+            title='Private goal title',
+            is_completed=True,
+            completed_at=now,
         )
-        RelationshipEntry.objects.filter(pk=old_relationship.pk).update(
-            created_at=now - timedelta(days=10),
+        WellnessGoal.objects.filter(pk=goal.pk).update(created_at=now)
+        motivation = DailyMotivation.objects.create(
+            user=self.user,
+            text='Private affirmation text',
+            is_completed=True,
+            completed_at=now,
         )
+        DailyMotivation.objects.filter(pk=motivation.pk).update(created_at=now)
+        post = CommunityPost.objects.create(
+            user=self.user,
+            title='Private community post title',
+            content='Private community post body',
+        )
+        comment = PostComment.objects.create(
+            post=post,
+            user=self.user,
+            content='Private community comment',
+        )
+        like = PostLike.objects.create(post=post, user=self.user)
+        for model, record in ((PostComment, comment), (PostLike, like)):
+            model.objects.filter(pk=record.pk).update(created_at=now)
 
         response = self.client.get(reverse('wellness:analytics'), {'period': '7days'})
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context['active_nav'], 'analytics')
         self.assertEqual(response.context['period'], '7days')
-        self.assertEqual(response.context['mood_stats'], {
-            'avg_mood': 7.0,
-            'avg_stress': 3.0,
-            'avg_energy': 7.0,
-            'avg_sleep': 3.0,
-            'total_entries': 2,
-            'logged_days': 1,
+        feature_counts = {
+            item['title']: item['count']
+            for item in response.context['feature_activity']
+        }
+        self.assertEqual(feature_counts, {
+            'Wellness check-ins': 2,
+            'Journal entries': 1,
+            'Goals': 2,
+            'Guided practices': 2,
+            'Daily inspiration': 1,
+            'Community actions': 3,
         })
-        self.assertEqual(response.context['top_emotions'], [('Calm', 1), ('Happy', 1)])
-        self.assertEqual(len(response.context['trend_data']), 7)
-        self.assertEqual(
-            response.context['mood_by_day'][timezone.localtime(now).weekday()]['avg_mood'],
-            7.0,
-        )
-        self.assertEqual(response.context['exercise_stats']['total_sessions'], 1)
-        self.assertEqual(response.context['exercise_stats']['total_minutes'], 12)
-        self.assertEqual(response.context['exercise_by_category'][0]['exercise__category'], 'breathing')
-        self.assertEqual(response.context['relationship_stats'], {
-            'energizing': 0,
-            'neutral': 0,
-            'draining': 1,
-        })
-        self.assertContains(response, 'Guided Practice Minutes')
-        self.assertContains(response, 'Mood Check-in Days')
-        self.assertContains(response, 'Commonly Logged Emotions')
-        self.assertContains(response, 'wellbeingChartData')
-        self.assertNotContains(response, 'Private mood note')
+        self.assertEqual(response.context['total_interactions'], 11)
+        self.assertEqual(response.context['active_features'], 6)
+        self.assertEqual(len(response.context['activity_trend']), 7)
+        self.assertContains(response, 'Activity over time')
+        self.assertContains(response, 'Feature activity')
+        for private_content in (
+            'Private mood note',
+            'secret-mood-note',
+            'Calm',
+            'Happy',
+            'Private journal title',
+            'secret-journal-body',
+            'Private goal title',
+            'Private affirmation text',
+            'Private community post title',
+            'Private community post body',
+            'Private community comment',
+        ):
+            self.assertNotContains(response, private_content)
 
-    def test_invalid_period_uses_default_range_and_empty_metrics_are_not_fabricated(self):
+    def test_invalid_period_defaults_and_empty_activity_is_zero(self):
         response = self.client.get(reverse('wellness:analytics'), {'period': 'all-time'})
 
         self.assertEqual(response.context['period'], '30days')
         self.assertEqual(response.context['period_days'], 30)
-        self.assertIsNone(response.context['mood_stats']['avg_mood'])
+        self.assertEqual(response.context['total_interactions'], 0)
+        self.assertEqual(response.context['active_features'], 0)
+        self.assertIsNone(response.context['peak_feature'])
         self.assertTrue(all(
-            item['avg_mood'] is None
-            for item in response.context['mood_by_day']
+            item['interactions'] == 0
+            for item in response.context['activity_trend']
         ))
-        self.assertContains(response, 'Log a mood check-in to see your trend')
 
 

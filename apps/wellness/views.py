@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.cache import cache
 from django.db.models import Count, Q, Sum
+from django.db.models.functions import TruncDate
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -17,7 +18,7 @@ from .models import (
 )
 from django.core.paginator import Paginator
 from apps.quotes.models import Quote, QuoteUserInteraction
-from apps.community.models import CommunityPost
+from apps.community.models import CommunityPost, PostComment, PostLike
 from apps.accounts.models import User, UserActivityLog
 
 
@@ -549,41 +550,8 @@ def analytics_view(request):
     today = timezone.localdate()
     period_days = periods[period]
     start_date = today - timedelta(days=period_days - 1)
-    mood_entries = list(
-        MoodEntry.objects.filter(
-            user=request.user,
-            created_at__date__gte=start_date,
-            created_at__date__lte=today,
-        ).values(
-            'created_at',
-            'mood_score',
-            'stress_level',
-            'energy_level',
-            'sleep_quality',
-            'primary_emotion',
-        ).order_by('created_at')
-    )
-
-    def average(values):
-        return round(sum(values) / len(values), 1) if values else None
-
-    mood_stats = {
-        'avg_mood': average([entry['mood_score'] for entry in mood_entries]),
-        'avg_stress': average([entry['stress_level'] for entry in mood_entries]),
-        'avg_energy': average([entry['energy_level'] for entry in mood_entries]),
-        'avg_sleep': average([entry['sleep_quality'] for entry in mood_entries]),
-        'total_entries': len(mood_entries),
-        'logged_days': len({
-            timezone.localtime(entry['created_at']).date()
-            for entry in mood_entries
-        }),
-    }
-
     if period in ('7days', '30days'):
-        bucket_starts = [
-            start_date + timedelta(days=offset)
-            for offset in range(period_days)
-        ]
+        bucket_starts = [start_date + timedelta(days=offset) for offset in range(period_days)]
         bucket_size = 'day'
     elif period == '90days':
         bucket_starts = [
@@ -601,84 +569,134 @@ def analytics_view(request):
             month_start = date(next_year, next_month + 1, 1)
         bucket_size = 'month'
 
-    bucket_moods = {bucket: [] for bucket in bucket_starts}
-    weekday_moods = {weekday: [] for weekday in range(7)}
-    for entry in mood_entries:
-        entry_date = timezone.localtime(entry['created_at']).date()
-        if bucket_size == 'day':
-            bucket = entry_date
-        elif bucket_size == 'week':
-            bucket = start_date + timedelta(days=((entry_date - start_date).days // 7) * 7)
-        else:
-            bucket = entry_date.replace(day=1)
-        bucket_moods[bucket].append(entry['mood_score'])
-        weekday_moods[entry_date.weekday()].append(entry['mood_score'])
+    activity_by_bucket = {bucket: 0 for bucket in bucket_starts}
 
-    trend_data = []
-    for bucket, scores in bucket_moods.items():
-        if bucket_size == 'month':
-            label = bucket.strftime('%b %Y')
-        else:
-            label = f'{bucket.strftime("%b")} {bucket.day}'
-        trend_data.append({'date': label, 'avg_mood': average(scores)})
+    def add_activity(queryset, timestamp_field='created_at'):
+        date_lookup = f'{timestamp_field}__date__range'
+        grouped_activity = (
+            queryset.filter(**{date_lookup: (start_date, today)})
+            .annotate(activity_date=TruncDate(timestamp_field))
+            .values('activity_date')
+            .annotate(interactions=Count('pk'))
+        )
+        total = 0
+        for row in grouped_activity:
+            activity_date = row['activity_date']
+            if bucket_size == 'day':
+                bucket = activity_date
+            elif bucket_size == 'week':
+                bucket = start_date + timedelta(days=((activity_date - start_date).days // 7) * 7)
+            else:
+                bucket = activity_date.replace(day=1)
+            interactions = row['interactions']
+            activity_by_bucket[bucket] += interactions
+            total += interactions
+        return total
 
-    mood_by_day = [
-        {
-            'day_name': day_name,
-            'avg_mood': average(weekday_moods[weekday]),
-        }
-        for weekday, day_name in enumerate(('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'))
-    ]
-    emotion_counts = {}
-    for entry in mood_entries:
-        emotion = entry['primary_emotion'].strip()
-        if emotion:
-            emotion_counts[emotion] = emotion_counts.get(emotion, 0) + 1
-    top_emotions = sorted(
-        emotion_counts.items(),
-        key=lambda item: (-item[1], item[0].casefold()),
-    )[:5]
+    user = request.user
+    check_ins = add_activity(MoodEntry.objects.filter(user=user))
+    journal_entries = add_activity(JournalEntry.objects.filter(user=user))
+    goals_created = add_activity(WellnessGoal.objects.filter(user=user))
+    goals_completed = add_activity(
+        WellnessGoal.objects.filter(user=user, is_completed=True, completed_at__isnull=False),
+        timestamp_field='completed_at',
+    )
+    practice_sessions = add_activity(UserExerciseSession.objects.filter(user=user))
+    motivation_completions = add_activity(
+        DailyMotivation.objects.filter(user=user, is_completed=True, completed_at__isnull=False),
+        timestamp_field='completed_at',
+    )
+    community_posts = add_activity(CommunityPost.objects.filter(user=user))
+    community_comments = add_activity(PostComment.objects.filter(user=user))
+    community_likes = add_activity(PostLike.objects.filter(user=user))
 
     period_filter = {
-        'user': request.user,
-        'created_at__date__gte': start_date,
-        'created_at__date__lte': today,
+        'user': user,
+        'created_at__date__range': (start_date, today),
     }
-    exercise_sessions = UserExerciseSession.objects.filter(
-        **period_filter,
-        completed=True,
+    practice_summary = UserExerciseSession.objects.filter(**period_filter).aggregate(
+        completed_count=Count('id', filter=Q(completed=True)),
+        total_minutes=Sum('duration_minutes', filter=Q(completed=True)),
     )
-    exercise_stats = exercise_sessions.aggregate(
-        total_sessions=Count('id'),
-        total_minutes=Sum('duration_minutes'),
-    )
-    exercise_by_category = list(
-        exercise_sessions.values('exercise__category').annotate(
-            sessions=Count('id'),
-            total_minutes=Sum('duration_minutes'),
-        ).order_by('-sessions', 'exercise__category')
-    )
-    relationship_stats = RelationshipEntry.objects.filter(**period_filter).aggregate(
-        energizing=Count('id', filter=Q(emotional_energy='energizing')),
-        neutral=Count('id', filter=Q(emotional_energy='neutral')),
-        draining=Count('id', filter=Q(emotional_energy='draining')),
-    )
+    feature_activity = [
+        {
+            'title': 'Wellness check-ins',
+            'count': check_ins,
+            'detail': 'Check-ins recorded; ratings and emotions are not shown.',
+            'icon': 'bi-check2-circle',
+            'color': 'blue',
+        },
+        {
+            'title': 'Journal entries',
+            'count': journal_entries,
+            'detail': 'Entries created; writing and titles remain private.',
+            'icon': 'bi-journal-text',
+            'color': 'purple',
+        },
+        {
+            'title': 'Goals',
+            'count': goals_created + goals_completed,
+            'detail': f'{goals_created} created · {goals_completed} completed.',
+            'icon': 'bi-flag',
+            'color': 'green',
+        },
+        {
+            'title': 'Guided practices',
+            'count': practice_sessions,
+            'detail': (
+                f'{practice_summary["completed_count"]} completed · '
+                f'{practice_summary["total_minutes"] or 0} minutes'
+            ),
+            'icon': 'bi-wind',
+            'color': 'teal',
+        },
+        {
+            'title': 'Daily inspiration',
+            'count': motivation_completions,
+            'detail': 'Motivation activities completed.',
+            'icon': 'bi-sun',
+            'color': 'orange',
+        },
+        {
+            'title': 'Community actions',
+            'count': community_posts + community_comments + community_likes,
+            'detail': (
+                f'{community_posts} posts · {community_comments} comments · '
+                f'{community_likes} likes'
+            ),
+            'icon': 'bi-people',
+            'color': 'pink',
+        },
+    ]
+    total_interactions = sum(item['count'] for item in feature_activity)
+    active_features = sum(item['count'] > 0 for item in feature_activity)
+    peak_feature = max(feature_activity, key=lambda item: item['count'], default=None)
+    if peak_feature and not peak_feature['count']:
+        peak_feature = None
+
+    activity_trend = []
+    for bucket in bucket_starts:
+        if bucket_size == 'month':
+            label = bucket.strftime('%b %Y')
+        elif bucket_size == 'week':
+            label = f'Week of {bucket.strftime("%b")} {bucket.day}'
+        else:
+            label = f'{bucket.strftime("%b")} {bucket.day}'
+        activity_trend.append({
+            'date': label,
+            'interactions': activity_by_bucket[bucket],
+        })
 
     return render(request, 'wellness/analytics.html', {
         'active_nav': 'analytics',
         'period': period,
         'period_days': period_days,
-        'mood_stats': mood_stats,
-        'trend_data': trend_data,
-        'mood_by_day': mood_by_day,
-        'top_emotions': top_emotions,
-        'chart_data': {
-            'trend': trend_data,
-            'mood_by_day': mood_by_day,
-        },
-        'exercise_stats': exercise_stats,
-        'exercise_by_category': exercise_by_category,
-        'relationship_stats': relationship_stats,
+        'feature_activity': feature_activity,
+        'total_interactions': total_interactions,
+        'active_features': active_features,
+        'peak_feature': peak_feature,
+        'activity_trend': activity_trend,
+        'updated_at': timezone.localtime(),
     })
 
 @login_required
