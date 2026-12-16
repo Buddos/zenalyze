@@ -14,6 +14,8 @@ from .models import (
     RelationshipEntry,
     UserExerciseSession,
     WellnessGoal,
+    WellnessGoalProgressSnapshot,
+    WellnessRecommendationFeedback,
 )
 from apps.accounts.models import UserActivityLog
 from apps.community.models import MediaAsset
@@ -320,6 +322,10 @@ class GoalsViewTests(TestCase):
         self.assertEqual(goal.display_title, 'Meditate 5 times this week')
         self.assertEqual(goal.progress_percent, 60)
         self.assertFalse(goal.is_completed)
+        self.assertEqual(
+            WellnessGoalProgressSnapshot.objects.filter(goal=goal).count(),
+            1,
+        )
 
         # Increment progress twice to reach target -> auto-completes
         self.client.post(reverse('wellness:update_goal_progress', args=[goal.id]), {'delta': '1'})
@@ -333,6 +339,10 @@ class GoalsViewTests(TestCase):
         self.assertEqual(goal.current_value, 5)
         self.assertTrue(goal.is_completed)
         self.assertEqual(goal.progress_percent, 100)
+        self.assertEqual(
+            WellnessGoalProgressSnapshot.objects.filter(goal=goal).count(),
+            3,
+        )
 
         # Toggle complete -> reopens
         toggle_res = self.client.post(
@@ -342,11 +352,16 @@ class GoalsViewTests(TestCase):
         self.assertEqual(toggle_res.status_code, 200)
         goal.refresh_from_db()
         self.assertFalse(goal.is_completed)
+        self.assertEqual(
+            WellnessGoalProgressSnapshot.objects.filter(goal=goal).count(),
+            4,
+        )
 
         # Delete goal
         del_res = self.client.post(reverse('wellness:delete_goal', args=[goal.id]))
         self.assertRedirects(del_res, reverse('wellness:goals'))
         self.assertFalse(WellnessGoal.objects.filter(id=goal.id).exists())
+        self.assertFalse(WellnessGoalProgressSnapshot.objects.filter(goal_id=goal.id).exists())
 
 
 class WellbeingInsightsTests(TestCase):
@@ -483,6 +498,40 @@ class WellbeingInsightsTests(TestCase):
         self.assertIn('association, not evidence of cause', association['evidence'])
         self.assertContains(response, 'not a diagnosis')
 
+    def test_calendar_date_selection_shows_only_activity_counts(self):
+        selected_date = timezone.localdate()
+        MoodEntry.objects.create(
+            user=self.user,
+            mood_score=3,
+            journal_entry='Private mood note for calendar test',
+        )
+        JournalEntry.objects.create(
+            user=self.user,
+            title='Private calendar journal title',
+            content='Private calendar journal body',
+        )
+
+        response = self.client.get(reverse('wellness:analytics'), {
+            'period': '30days',
+            'calendar_month': selected_date.strftime('%Y-%m'),
+            'calendar_date': selected_date.isoformat(),
+        })
+
+        self.assertEqual(response.status_code, 200)
+        calendar_data = response.context['wellness_calendar']
+        self.assertEqual(calendar_data['selected_date'], selected_date)
+        self.assertEqual(
+            calendar_data['selected_activities'],
+            [
+                {'label': 'Mood check-ins', 'count': 1},
+                {'label': 'Journal entries', 'count': 1},
+            ],
+        )
+        self.assertContains(response, 'Wellness activity calendar')
+        self.assertNotContains(response, 'Private mood note for calendar test')
+        self.assertNotContains(response, 'Private calendar journal title')
+        self.assertNotContains(response, 'Private calendar journal body')
+
     def test_invalid_period_defaults_and_empty_wellness_metrics_are_not_fabricated(self):
         response = self.client.get(reverse('wellness:analytics'), {'period': 'all-time'})
 
@@ -493,5 +542,120 @@ class WellbeingInsightsTests(TestCase):
         self.assertIsNone(response.context['stress_average'])
         self.assertEqual(response.context['observations'], [])
         self.assertTrue(all(item['mood'] is None for item in response.context['mood_trend']))
+
+
+class WellnessRecommendationFeedbackTests(TestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.user = user_model.objects.create_user(
+            username='recommendation-feedback-user',
+            email='recommendation-feedback@example.test',
+            password='safe-test-pass-123',
+        )
+        self.client.force_login(self.user)
+        self.exercise = Exercise.objects.create(
+            title='Published breathing practice',
+            category='breathing',
+            status='published',
+            is_active=True,
+        )
+        MoodEntry.objects.bulk_create([
+            MoodEntry(
+                user=self.user,
+                mood_score=6,
+                stress_level=8,
+                sleep_quality=3,
+                energy_level=5,
+            )
+            for _ in range(3)
+        ])
+
+    def test_suggestions_can_be_completed_dismissed_and_restored(self):
+        analytics_url = reverse('wellness:analytics')
+        response = self.client.get(analytics_url, {'period': '30days'})
+
+        self.assertEqual(len(response.context['recommendations']), 1)
+        self.assertEqual(
+            response.context['recommendations'][0]['exercise'].pk,
+            self.exercise.pk,
+        )
+        self.assertContains(response, 'Mark completed')
+
+        dismiss_url = reverse(
+            'wellness:update_recommendation_feedback',
+            args=[self.exercise.pk, 'dismissed'],
+        )
+        response = self.client.post(dismiss_url, {'period': '30days'})
+        self.assertRedirects(response, f'{analytics_url}?period=30days')
+        self.assertEqual(
+            WellnessRecommendationFeedback.objects.get(
+                user=self.user,
+                exercise=self.exercise,
+            ).status,
+            'dismissed',
+        )
+
+        response = self.client.get(analytics_url, {'period': '30days'})
+        self.assertEqual(response.context['recommendations'], [])
+        self.assertEqual(len(response.context['recommendation_history']), 1)
+        self.assertContains(response, 'Recommendation history')
+
+        restore_url = reverse(
+            'wellness:update_recommendation_feedback',
+            args=[self.exercise.pk, 'restore'],
+        )
+        response = self.client.post(restore_url, {'period': '30days'})
+        self.assertRedirects(response, f'{analytics_url}?period=30days')
+        self.assertFalse(WellnessRecommendationFeedback.objects.filter(
+            user=self.user,
+            exercise=self.exercise,
+        ).exists())
+
+        completed_url = reverse(
+            'wellness:update_recommendation_feedback',
+            args=[self.exercise.pk, 'completed'],
+        )
+        self.client.post(completed_url, {'period': '30days'})
+        feedback = WellnessRecommendationFeedback.objects.get(
+            user=self.user,
+            exercise=self.exercise,
+        )
+        self.assertEqual(feedback.status, 'completed')
+
+    def test_recommendation_feedback_is_user_scoped_and_requires_post(self):
+        other_user = get_user_model().objects.create_user(
+            username='other-recommendation-user',
+            email='other-recommendation@example.test',
+            password='safe-test-pass-123',
+        )
+        url = reverse(
+            'wellness:update_recommendation_feedback',
+            args=[self.exercise.pk, 'dismissed'],
+        )
+
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 405)
+        response = self.client.post(url, {'period': 'unexpected'})
+        self.assertRedirects(
+            response,
+            f"{reverse('wellness:analytics')}?period=30days",
+        )
+        self.assertFalse(WellnessRecommendationFeedback.objects.filter(
+            user=self.user,
+            exercise=self.exercise,
+        ).exists())
+        self.client.force_login(other_user)
+        response = self.client.post(url, {'period': '30days'})
+
+        self.assertRedirects(response, f"{reverse('wellness:analytics')}?period=30days")
+        self.assertTrue(WellnessRecommendationFeedback.objects.filter(
+            user=other_user,
+            exercise=self.exercise,
+            status='dismissed',
+        ).exists())
+        self.assertFalse(WellnessRecommendationFeedback.objects.filter(
+            user=self.user,
+            exercise=self.exercise,
+        ).exists())
 
 

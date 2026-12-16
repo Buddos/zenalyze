@@ -256,3 +256,57 @@ class WellnessGoal(models.Model):
 
     def __str__(self):
         return f"{self.user.username} Goal: {self.display_title} ({self.current_value}/{self.target_value})"
+
+
+class WellnessGoalProgressSnapshot(models.Model):
+    goal = models.ForeignKey(
+        WellnessGoal,
+        on_delete=models.CASCADE,
+        related_name='progress_snapshots',
+    )
+    current_value = models.IntegerField()
+    target_value = models.IntegerField()
+    is_completed = models.BooleanField(default=False)
+    recorded_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['recorded_at', 'pk']
+        indexes = [
+            models.Index(
+                fields=('goal', 'recorded_at'),
+                name='well_goal_progress_date_idx',
+            ),
+        ]
+
+
+class WellnessRecommendationFeedback(models.Model):
+    STATUS_CHOICES = [
+        ('completed', 'Completed'),
+        ('dismissed', 'Dismissed'),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='wellness_recommendation_feedback',
+    )
+    exercise = models.ForeignKey(
+        Exercise,
+        on_delete=models.CASCADE,
+        related_name='recommendation_feedback',
+    )
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=('user', 'exercise'),
+                name='uniq_user_exercise_feedback',
+            ),
+        ]
+        ordering = ['-updated_at']
+
+    def __str__(self):
+        return f'{self.user.username} - {self.exercise.title} ({self.status})'

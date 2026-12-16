@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     'apps.accounts.apps.AccountsConfig',
     'apps.core.apps.CoreConfig',
     'apps.wellness.apps.WellnessConfig',
+    'apps.wellness_ai.apps.WellnessAIConfig',
     'apps.community.apps.CommunityConfig',
     'apps.quotes.apps.QuotesConfig',
     'apps.therapists.apps.TherapistsConfig',

@@ -82,6 +82,28 @@
     .wellness-recommendation p { margin: .35rem 0 .8rem; color: var(--text-secondary); font-size: .8rem; }
     .wellness-progress { height: .65rem; overflow: hidden; border-radius: 99px; background: rgba(102, 126, 234, .13); }
     .wellness-progress > span { display: block; height: 100%; border-radius: inherit; background: #667eea; }
+    .wellness-calendar-grid { display: grid; gap: .4rem; margin-top: 1rem; }
+    .wellness-calendar-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .4rem; }
+    .wellness-calendar-weekday { padding: .35rem .15rem; color: var(--text-secondary); font-size: .75rem; font-weight: 650; text-align: center; }
+    .wellness-calendar-day {
+        display: flex;
+        min-height: 4.25rem;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: .2rem;
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        background: var(--bg-primary);
+        color: var(--text-primary);
+        text-decoration: none;
+    }
+    .wellness-calendar-day:hover, .wellness-calendar-day:focus-visible { border-color: #667eea; outline: none; }
+    .wellness-calendar-day[aria-current="date"] { border-color: #667eea; background: rgba(102, 126, 234, .12); }
+    .wellness-calendar-day[aria-disabled="true"] { opacity: .42; }
+    .wellness-calendar-day-count { color: #596bd5; font-size: .68rem; font-weight: 700; }
+    .wellness-calendar-empty { min-height: 4.25rem; }
+    .wellness-calendar-detail { padding: 1rem; border: 1px solid var(--border-color); border-radius: 14px; background: var(--bg-primary); }
     .wellness-privacy {
         display: flex;
         align-items: flex-start;
@@ -218,20 +240,189 @@
             </div>
         </div>
         <div class="mt-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                <div>
+                    <h3>Goals &amp; progress</h3>
+                    <p class="small text-muted mb-0">A private summary of your existing goals; goal names and descriptions are not shown here.</p>
+                </div>
+                <a href="{% url 'wellness:goals' %}" class="btn btn-outline-primary btn-sm rounded-pill">Manage goals</a>
+            </div>
+            <div class="wellness-summary-grid mt-3">
+                <article class="wellness-summary-card">
+                    <div class="wellness-stat-label">Active goals</div>
+                    <div class="wellness-stat-value">{{ goal_summary.active }}</div>
+                </article>
+                <article class="wellness-summary-card">
+                    <div class="wellness-stat-label">Completed goals</div>
+                    <div class="wellness-stat-value">{{ goal_summary.completed }}</div>
+                </article>
+                <article class="wellness-summary-card">
+                    <div class="wellness-stat-label">Average progress</div>
+                    <div class="wellness-stat-value">{{ goal_summary.average_progress }}%</div>
+                </article>
+                <article class="wellness-summary-card">
+                    <div class="wellness-stat-label">Due soon</div>
+                    <div class="wellness-stat-value">{{ goal_progress.due_soon_count }}</div>
+                </article>
+            </div>
+            {% if goal_progress.overdue_count %}
+            <p class="small text-secondary mt-2 mb-0">
+                {% if goal_progress.overdue_count == 1 %}
+                    1 active goal has passed its target date.
+                {% else %}
+                    {{ goal_progress.overdue_count }} active goals have passed their target dates.
+                {% endif %}
+            </p>
+            {% endif %}
+            {% if goal_progress.progress_history %}
+            <h4 class="h6 mt-3">Saved progress in this period</h4>
+            <ul class="small text-secondary mb-0">
+                {% for update in goal_progress.progress_history %}
+                <li class="mb-1">
+                    {{ update.date }}: {{ update.goal_update_count }} goal update{{ update.goal_update_count|pluralize }};
+                    average progress among updated goals was
+                    {{ update.average_updated_goal_progress_percent }}%.
+                </li>
+                {% endfor %}
+            </ul>
+            {% elif goal_summary.total %}
+            <p class="small text-secondary mt-3 mb-0">
+                No saved progress updates are available in this period. New goals and future
+                progress changes will appear here; earlier changes cannot be reconstructed.
+            </p>
+            {% else %}
+            <p class="small text-secondary mt-3 mb-0">Create a goal to start tracking progress here.</p>
+            {% endif %}
+        </div>
+        <section id="wellnessCalendar" class="mt-4" aria-labelledby="wellness-calendar-heading">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <div>
+                    <h3 id="wellness-calendar-heading">Wellness activity calendar</h3>
+                    <p class="small text-secondary mb-0 mt-1">Daily activity counts only. This calendar does not display ratings, emotion labels, goal names, journal titles, or notes.</p>
+                </div>
+                <div class="d-flex align-items-center gap-2" aria-label="Calendar month navigation">
+                    {% if wellness_calendar.previous_month_value %}
+                    <a class="btn btn-sm btn-outline-secondary rounded-pill" href="?period={{ period }}&amp;calendar_month={{ wellness_calendar.previous_month_value }}#wellnessCalendar" aria-label="Previous month">
+                        <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                    </a>
+                    {% else %}
+                    <span class="btn btn-sm btn-outline-secondary rounded-pill disabled" aria-disabled="true" aria-label="Previous month unavailable">
+                        <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                    </span>
+                    {% endif %}
+                    <strong class="small text-nowrap" aria-live="polite">{{ wellness_calendar.month_label }}</strong>
+                    {% if wellness_calendar.next_month_value %}
+                    <a class="btn btn-sm btn-outline-secondary rounded-pill" href="?period={{ period }}&amp;calendar_month={{ wellness_calendar.next_month_value }}#wellnessCalendar" aria-label="Next month">
+                        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    </a>
+                    {% else %}
+                    <span class="btn btn-sm btn-outline-secondary rounded-pill disabled" aria-disabled="true" aria-label="Next month unavailable">
+                        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    </span>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="wellness-calendar-grid" role="grid" aria-label="Activity calendar for {{ wellness_calendar.month_label }}">
+                <div class="wellness-calendar-row" role="row">
+                {% for weekday in wellness_calendar.weekdays %}
+                <div class="wellness-calendar-weekday" role="columnheader">{{ weekday }}</div>
+                {% endfor %}
+                </div>
+                {% for week in wellness_calendar.weeks %}
+                <div class="wellness-calendar-row" role="row">
+                    {% for day in week %}
+                        {% if day %}
+                            {% if day.is_future %}
+                            <span class="wellness-calendar-day" role="gridcell" aria-disabled="true">
+                                <span>{{ day.day_number }}</span>
+                            </span>
+                            {% else %}
+                            <a class="wellness-calendar-day" role="gridcell" href="?period={{ period }}&amp;calendar_month={{ wellness_calendar.month_value }}&amp;calendar_date={{ day.date }}#wellnessCalendar" aria-label="{{ day.date }}: {{ day.activity_count }} activity item{{ day.activity_count|pluralize }}"{% if day.is_selected %} aria-current="date"{% endif %}>
+                                <span>{{ day.day_number }}</span>
+                                {% if day.activity_count %}<span class="wellness-calendar-day-count">{{ day.activity_count }} item{{ day.activity_count|pluralize }}</span>{% endif %}
+                            </a>
+                            {% endif %}
+                        {% else %}
+                        <span class="wellness-calendar-empty" role="gridcell" aria-hidden="true"></span>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+                {% endfor %}
+            </div>
+            <div class="wellness-calendar-detail mt-3" aria-live="polite">
+                {% if wellness_calendar.selected_date %}
+                <h4 class="h6 mb-2">{{ wellness_calendar.selected_date|date:"M j, Y" }}</h4>
+                    {% if wellness_calendar.selected_activities %}
+                    <ul class="wellness-emotion-list mt-0">
+                        {% for activity in wellness_calendar.selected_activities %}
+                        <li class="wellness-emotion-row"><span>{{ activity.label }}</span><span class="wellness-emotion-count">{{ activity.count }}</span></li>
+                        {% endfor %}
+                    </ul>
+                    {% else %}
+                    <p class="small text-secondary mb-0">No activity was recorded for this date.</p>
+                    {% endif %}
+                {% else %}
+                <p class="small text-secondary mb-0">Select a date to view its activity counts.</p>
+                {% endif %}
+            </div>
+        </section>
+        <div class="mt-4">
             <h3>Suggested activities</h3>
             {% if recommendations %}
-                <p class="small text-secondary mt-2">{{ recommendation_reason }} If it feels useful, try one of these guided practices.</p>
+                <p class="small text-secondary mt-2">{{ recommendation_reason }} They are optional and based on structured check-in averages.</p>
                 <div class="wellness-recommendations">
-                    {% for exercise in recommendations %}
+                    {% for recommendation in recommendations %}
+                    {% with exercise=recommendation.exercise %}
                     <article class="wellness-recommendation">
                         <h3>{{ exercise.title }}</h3>
                         <p>{{ exercise.duration_minutes }} minutes · {{ exercise.get_category_display }}</p>
+                        <p>{{ recommendation.reason }}</p>
+                        <p class="small text-secondary">
+                            Based on {{ recommendation.supporting_records.evidence.0.record_count }} check-ins
+                            from {{ recommendation.supporting_records.period.start_date }} to
+                            {{ recommendation.supporting_records.period.end_date }}.
+                        </p>
                         <a href="{% url 'wellness:exercises' %}?cat={{ exercise.category|urlencode }}" class="btn btn-outline-primary btn-sm rounded-pill">Explore practice</a>
+                        <div class="d-flex flex-wrap gap-2 mt-3">
+                            <form method="post" action="{% url 'wellness:update_recommendation_feedback' exercise.id 'completed' %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="period" value="{{ period }}">
+                                <button type="submit" class="btn btn-sm btn-primary rounded-pill">Mark completed</button>
+                            </form>
+                            <form method="post" action="{% url 'wellness:update_recommendation_feedback' exercise.id 'dismissed' %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="period" value="{{ period }}">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary rounded-pill">Not for me</button>
+                            </form>
+                        </div>
                     </article>
+                    {% endwith %}
                     {% endfor %}
                 </div>
             {% else %}
-                <p class="small text-secondary mt-2 mb-0">No specific activity suggestion is generated from this period's records. You can browse practices and choose what suits you.</p>
+                <p class="small text-secondary mt-2 mb-0">No specific activity suggestion is available from this period's records and published practices. You can browse practices and choose what suits you.</p>
+            {% endif %}
+            {% if recommendation_history %}
+            <div class="mt-3">
+                <h4 class="h6">Recommendation history</h4>
+                <p class="small text-secondary">
+                    {{ recommendation_feedback_summary.completed_count }} marked completed ·
+                    {{ recommendation_feedback_summary.dismissed_count }} dismissed.
+                    These responses are self-reported.
+                </p>
+                <ul class="small text-secondary">
+                    {% for item in recommendation_history %}
+                    <li class="mb-2">
+                        {{ item.exercise.title }} — {{ item.get_status_display }}
+                        <form class="d-inline" method="post" action="{% url 'wellness:update_recommendation_feedback' item.exercise.id 'restore' %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="period" value="{{ period }}">
+                            <button type="submit" class="btn btn-link btn-sm p-0 ms-1">Show again</button>
+                        </form>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
             {% endif %}
         </div>
     </section>

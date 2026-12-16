@@ -3,6 +3,7 @@ from django.urls import reverse
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.cache import cache
+from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
@@ -14,11 +15,18 @@ import random
 
 from .models import (
     MoodEntry, JournalEntry, Exercise, UserExerciseSession,
-    DailyMotivation, RelationshipEntry, WellnessGoal
+    DailyMotivation, RelationshipEntry, WellnessGoal,
+    WellnessRecommendationFeedback,
 )
 from django.core.paginator import Paginator
 from apps.quotes.models import Quote, QuoteUserInteraction
 from apps.accounts.models import User, UserActivityLog
+from apps.wellness_ai.services.recommendation_service import get_personalized_recommendations
+from apps.wellness_ai.services.goal_progress_service import (
+    get_goal_progress_summary,
+    record_goal_progress,
+)
+from apps.wellness_ai.services.wellness_calendar_service import get_wellness_calendar
 
 
 def _pick_random_obj(cache_key, queryset, ttl=300):
@@ -547,6 +555,38 @@ def analytics_view(request):
         period = '30days'
 
     today = timezone.localdate()
+    current_month = today.replace(day=1)
+    try:
+        calendar_month = datetime.strptime(
+            request.GET.get('calendar_month', ''),
+            '%Y-%m',
+        ).date().replace(day=1)
+    except ValueError:
+        calendar_month = current_month
+    if calendar_month > current_month:
+        calendar_month = current_month
+
+    try:
+        calendar_selected_date = date.fromisoformat(
+            request.GET.get('calendar_date', ''),
+        )
+    except ValueError:
+        calendar_selected_date = None
+    if calendar_selected_date is not None and (
+        calendar_selected_date.replace(day=1) != calendar_month
+        or calendar_selected_date > today
+    ):
+        calendar_selected_date = None
+    if calendar_selected_date is None and calendar_month == current_month:
+        calendar_selected_date = today
+
+    wellness_calendar = get_wellness_calendar(
+        request.user,
+        month=calendar_month,
+        selected_date=calendar_selected_date,
+        today=today,
+    )
+
     period_days = periods[period]
     start_date = today - timedelta(days=period_days - 1)
     previous_end = start_date - timedelta(days=1)
@@ -726,20 +766,12 @@ def analytics_view(request):
             'next_step': 'Use this as a reflection prompt rather than a prediction about future mood.',
         })
 
-    goals = list(WellnessGoal.objects.filter(user=user).values(
-        'is_completed', 'current_value', 'target_value',
-    ))
-    goal_progress = [
-        min(100, max(0, round(goal['current_value'] / goal['target_value'] * 100)))
-        if goal['target_value'] > 0 else 0
-        for goal in goals
-    ]
-    goal_summary = {
-        'total': len(goals),
-        'completed': sum(goal['is_completed'] for goal in goals),
-        'active': sum(not goal['is_completed'] for goal in goals),
-        'average_progress': round(sum(goal_progress) / len(goal_progress)) if goal_progress else 0,
-    }
+    goal_progress = get_goal_progress_summary(
+        user,
+        start_date=start_date,
+        end_date=today,
+    )
+    goal_summary = goal_progress['summary']
 
     activity_filter = {'created_at__date__range': (start_date, today)}
     practice_summary = UserExerciseSession.objects.filter(
@@ -750,20 +782,25 @@ def analytics_view(request):
         minutes=Sum('duration_minutes', filter=Q(completed=True)),
     )
     journal_count = JournalEntry.objects.filter(user=user, **activity_filter).count()
-    recommendations = []
-    recommendation_reason = ''
-    if data_count >= 3 and stress_average is not None and stress_average >= 7:
-        recommendation_reason = (
-            f'Your average recorded stress was {stress_average}/10 across '
-            f'{data_count} check-ins in {period_label}.'
-        )
-        recommendations = list(
-            Exercise.objects.filter(
-                is_active=True,
-                status='published',
-                category__in=('breathing', 'grounding', 'mindfulness'),
-            ).order_by('-is_featured', 'display_order')[:3]
-        )
+    recommendation_result = get_personalized_recommendations(
+        user,
+        start_date=start_date,
+        end_date=today,
+        check_in_count=data_count,
+        mood_average=mood_average,
+        stress_average=stress_average,
+        sleep_average=sleep_average,
+        energy_average=energy_average,
+        mood_change=mood_change,
+    )
+    recommendations = recommendation_result['recommendations']
+    recommendation_history = recommendation_result['history']
+    recommendation_feedback_summary = recommendation_result['feedback_summary']
+    recommendation_reason = (
+        'These optional practices were matched to patterns in your recorded check-ins.'
+        if recommendations
+        else ''
+    )
 
     return render(request, 'wellness/analytics.html', {
         'active_nav': 'analytics',
@@ -783,12 +820,62 @@ def analytics_view(request):
         'mood_trend': mood_trend,
         'observations': observations,
         'goal_summary': goal_summary,
+        'goal_progress': goal_progress,
+        'wellness_calendar': wellness_calendar,
         'practice_summary': practice_summary,
         'journal_count': journal_count,
         'recommendations': recommendations,
         'recommendation_reason': recommendation_reason,
+        'recommendation_history': recommendation_history,
+        'recommendation_feedback_summary': recommendation_feedback_summary,
         'updated_at': timezone.localtime(),
     })
+
+
+@login_required
+@require_POST
+def update_recommendation_feedback_view(request, exercise_id, status):
+    allowed_statuses = {'completed', 'dismissed', 'restore'}
+    allowed_periods = {'7days', '30days', '90days', 'year'}
+    period = request.POST.get('period', '30days')
+    analytics_url = reverse('wellness:analytics')
+    if period not in allowed_periods:
+        messages.error(request, 'The selected analytics period is invalid.')
+        return redirect(f'{analytics_url}?period=30days')
+    analytics_url = f'{analytics_url}?period={period}'
+
+    if status not in allowed_statuses:
+        messages.error(request, 'That recommendation action is not available.')
+        return redirect(analytics_url)
+
+    if status == 'restore':
+        exercise = get_object_or_404(Exercise, pk=exercise_id)
+    else:
+        exercise = get_object_or_404(
+            Exercise,
+            pk=exercise_id,
+            is_active=True,
+            status='published',
+        )
+    feedback_query = WellnessRecommendationFeedback.objects.filter(
+        user=request.user,
+        exercise=exercise,
+    )
+    if status == 'restore':
+        deleted_count, _ = feedback_query.delete()
+        if deleted_count:
+            messages.success(request, 'The recommendation is available again.')
+        else:
+            messages.info(request, 'There was no saved recommendation status to restore.')
+    else:
+        WellnessRecommendationFeedback.objects.update_or_create(
+            user=request.user,
+            exercise=exercise,
+            defaults={'status': status},
+        )
+        messages.success(request, 'Your recommendation response was saved.')
+    return redirect(analytics_url)
+
 
 @login_required
 def history_view(request):
@@ -1065,19 +1152,21 @@ def goals_view(request):
 
         if title:
             is_completed = current_value >= target_value
-            WellnessGoal.objects.create(
-                user=user,
-                title=title[:150],
-                description=description,
-                category=category,
-                goal_type=category,
-                target_value=target_value,
-                current_value=current_value,
-                unit=unit[:30],
-                target_date=target_date,
-                is_completed=is_completed,
-                completed_at=timezone.now() if is_completed else None,
-            )
+            with transaction.atomic():
+                goal = WellnessGoal.objects.create(
+                    user=user,
+                    title=title[:150],
+                    description=description,
+                    category=category,
+                    goal_type=category,
+                    target_value=target_value,
+                    current_value=current_value,
+                    unit=unit[:30],
+                    target_date=target_date,
+                    is_completed=is_completed,
+                    completed_at=timezone.now() if is_completed else None,
+                )
+                record_goal_progress(goal)
             messages.success(request, f'Goal "{title[:60]}" added!')
         else:
             messages.error(request, 'Please enter a goal title.')
@@ -1115,10 +1204,16 @@ def goals_view(request):
 
 
 @login_required
+@transaction.atomic
 def update_goal_progress_view(request, goal_id):
     if request.method != 'POST':
         return redirect('wellness:goals')
-    goal = get_object_or_404(WellnessGoal, id=goal_id, user=request.user)
+    goal = get_object_or_404(
+        WellnessGoal.objects.select_for_update(),
+        id=goal_id,
+        user=request.user,
+    )
+    previous_state = (goal.current_value, goal.target_value, goal.is_completed)
 
     if 'delta' in request.POST:
         try:
@@ -1141,6 +1236,8 @@ def update_goal_progress_view(request, goal_id):
         goal.completed_at = None
 
     goal.save(update_fields=['current_value', 'is_completed', 'completed_at', 'updated_at'])
+    if previous_state != (goal.current_value, goal.target_value, goal.is_completed):
+        record_goal_progress(goal)
 
     if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('Accept', ''):
         return JsonResponse({
@@ -1155,10 +1252,15 @@ def update_goal_progress_view(request, goal_id):
 
 
 @login_required
+@transaction.atomic
 def toggle_goal_complete_view(request, goal_id):
     if request.method != 'POST':
         return redirect('wellness:goals')
-    goal = get_object_or_404(WellnessGoal, id=goal_id, user=request.user)
+    goal = get_object_or_404(
+        WellnessGoal.objects.select_for_update(),
+        id=goal_id,
+        user=request.user,
+    )
     goal.is_completed = not goal.is_completed
     if goal.is_completed:
         goal.completed_at = timezone.now()
@@ -1169,6 +1271,7 @@ def toggle_goal_complete_view(request, goal_id):
         if goal.current_value >= goal.target_value and goal.target_value > 0:
             goal.current_value = max(0, goal.target_value - 1)
     goal.save(update_fields=['is_completed', 'completed_at', 'current_value', 'updated_at'])
+    record_goal_progress(goal)
 
     if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('Accept', ''):
         return JsonResponse({

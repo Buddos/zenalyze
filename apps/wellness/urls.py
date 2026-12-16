@@ -21,6 +21,7 @@ urlpatterns = [
     path('exercises/session/<int:session_id>/progress/', views.update_exercise_session_api, name='update_exercise_session'),
     path('exercises/complete/<int:exercise_id>/', views.complete_exercise_api, name='complete_exercise'),
     path('analytics/', views.analytics_view, name='analytics'),
+    path('recommendations/<int:exercise_id>/<str:status>/', views.update_recommendation_feedback_view, name='update_recommendation_feedback'),
     path('history/', views.history_view, name='history'),
     path('relationships/', views.relationships_view, name='relationships'),
     path('relationships/<int:entry_id>/edit/', views.edit_relationship_view, name='edit_relationship'),
