@@ -263,6 +263,12 @@ class AccountRegistrationTests(TestCase):
         self.assertFalse(user.is_active)
         self.assertFalse(user.email_verified)
         self.assertNotIn('_auth_user_id', self.client.session)
+        dashboard_response = self.client.get(reverse('wellness:dashboard'))
+        self.assertRedirects(
+            dashboard_response,
+            f'{reverse("accounts:login")}?next={reverse("wellness:dashboard")}',
+            fetch_redirect_response=False,
+        )
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn('confirm your zenalyze email', mail.outbox[0].subject.lower())
         unverified_login = self.client.post(reverse('accounts:login'), {
