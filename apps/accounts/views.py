@@ -4,7 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.tokens import default_token_generator
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse, Http404
 from django.urls import reverse
@@ -1069,7 +1069,7 @@ def update_theme_api(request):
 
 
 def google_auth_view(request):
-    """Verify a Google ID token through Supabase Auth and establish a Django session."""
+    """Verify a Google ID token and create or sign in to the matching Django account."""
     if request.method != 'POST':
         return JsonResponse({'status': 'error', 'message': 'Method not allowed.'}, status=405)
     if not settings.GOOGLE_CLIENT_ID:
@@ -1136,43 +1136,84 @@ def google_auth_view(request):
     picture_claim = claims.get('picture', '')
     google_picture = picture_claim if isinstance(picture_claim, str) else ''
 
-    created = not User.objects.filter(email__iexact=google_email).exists()
+    created = False
     try:
-        auth_response = supabase_auth.sign_in_with_google_id_token(credential)
-        user, status_message = _finish_supabase_login(
-            request,
-            auth_response,
-            action='google_register' if created else 'google_login',
-        )
-    except supabase_auth.SupabaseAuthError as error:
-        logger.warning(
-            'Supabase Google sign-in failed (code=%s status=%s).',
-            error.code,
-            error.status_code,
-        )
+        with transaction.atomic():
+            user = User.objects.filter(email__iexact=google_email).first()
+            if user is None:
+                base_username = re.sub(
+                    r'[^a-zA-Z0-9_.-]',
+                    '_',
+                    google_email.split('@')[0],
+                )[:28] or 'google_user'
+                username = base_username
+                counter = 1
+                while User.objects.filter(username__iexact=username).exists():
+                    suffix = str(counter)
+                    username = f'{base_username[:28 - len(suffix)]}{suffix}'
+                    counter += 1
+
+                user = User.objects.create_user(
+                    username=username,
+                    email=google_email,
+                    password=None,
+                    full_name=google_name,
+                    first_name=google_first[:150],
+                    last_name=google_last[:150],
+                    role='user',
+                    is_active=True,
+                    email_verified=True,
+                )
+                if google_picture:
+                    user.avatar_url = google_picture
+                    user.save(update_fields=['avatar_url'])
+                created = True
+            else:
+                if not user.email_verified:
+                    return JsonResponse({
+                        'status': 'error',
+                        'message': (
+                            'Confirm the email verification link sent during registration '
+                            'before signing in.'
+                        ),
+                    }, status=403)
+                if not user.is_active:
+                    return JsonResponse({
+                        'status': 'error',
+                        'message': 'This account is suspended. Please contact support.',
+                    }, status=403)
+
+                updated_fields = []
+                if not user.full_name and google_name:
+                    user.full_name = google_name
+                    updated_fields.append('full_name')
+                if not user.first_name and google_first:
+                    user.first_name = google_first[:150]
+                    updated_fields.append('first_name')
+                if not user.last_name and google_last:
+                    user.last_name = google_last[:150]
+                    updated_fields.append('last_name')
+                if google_picture and not user.avatar_url:
+                    user.avatar_url = google_picture
+                    updated_fields.append('avatar_url')
+                if updated_fields:
+                    user.save(update_fields=updated_fields)
+
+            UserSettings.objects.get_or_create(user=user, defaults={'theme': 'light'})
+            login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+            UserActivityLog.objects.create(
+                user=user,
+                action='google_register' if created else 'google_login',
+                details='Google Identity Services sign-in',
+                ip_address=request.META.get('REMOTE_ADDR'),
+                user_agent=request.META.get('HTTP_USER_AGENT', '')[:500],
+            )
+    except DatabaseError:
+        logger.exception('Database error during Google sign-in for %s.', google_email)
         return JsonResponse({
             'status': 'error',
-            'message': 'Google sign-in through Supabase Auth is unavailable. Check that the Google provider is enabled in Supabase.',
-        }, status=503)
-
-    if not user:
-        return JsonResponse({'status': 'error', 'message': status_message}, status=403)
-
-    updated_fields = []
-    if not user.full_name and google_name:
-        user.full_name = google_name
-        updated_fields.append('full_name')
-    if not user.first_name and google_first:
-        user.first_name = google_first[:150]
-        updated_fields.append('first_name')
-    if not user.last_name and google_last:
-        user.last_name = google_last[:150]
-        updated_fields.append('last_name')
-    if google_picture and not user.avatar_url:
-        user.avatar_url = google_picture
-        updated_fields.append('avatar_url')
-    if updated_fields:
-        user.save(update_fields=updated_fields)
+            'message': 'Could not complete Google sign-in on the server. Please try again.',
+        }, status=500)
 
     return JsonResponse({
         'status': 'ok',

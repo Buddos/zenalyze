@@ -183,9 +183,8 @@ class AccountRegistrationTests(TestCase):
         self.assertEqual(self.client.get(reverse('accounts:google_auth')).status_code, 405)
 
     @override_settings(GOOGLE_CLIENT_ID='google-client-id')
-    @patch('apps.accounts.views.supabase_auth.sign_in_with_google_id_token')
     @patch('apps.accounts.views.http_requests.get')
-    def test_google_id_token_creates_user_and_logs_in(self, token_request, supabase_sign_in):
+    def test_google_id_token_creates_user_and_logs_in(self, token_request):
         token_response = Mock(status_code=200)
         token_response.json.return_value = {
             'aud': 'google-client-id',
@@ -198,15 +197,6 @@ class AccountRegistrationTests(TestCase):
             'picture': 'https://example.test/avatar.png',
         }
         token_request.return_value = token_response
-        supabase_sign_in.return_value = {
-            'user': {
-                'id': '22222222-2222-4222-8222-222222222222',
-                'email': 'google-signup@example.test',
-                'email_confirmed_at': '2026-01-01T00:00:00Z',
-                'user_metadata': {'full_name': 'Google Signup'},
-            },
-            'access_token': 'supabase-session-token',
-        }
 
         response = self.client.post(
             reverse('accounts:google_auth'),
@@ -220,13 +210,23 @@ class AccountRegistrationTests(TestCase):
         user = User.objects.get(email='google-signup@example.test')
         self.assertEqual(user.full_name, 'Google Signup')
         self.assertFalse(user.has_usable_password())
-        self.assertEqual(str(user.supabase_auth_id), '22222222-2222-4222-8222-222222222222')
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.email_verified)
+        self.assertIsNone(user.supabase_auth_id)
         self.assertTrue(UserSettings.objects.filter(user=user).exists())
         self.assertEqual(str(user.pk), self.client.session['_auth_user_id'])
-        supabase_sign_in.assert_called_once_with('signed-google-id-token')
         self.assertEqual(token_request.call_args.kwargs['params'], {
             'id_token': 'signed-google-id-token',
         })
+
+        existing_account_response = self.client.post(
+            reverse('accounts:google_auth'),
+            data='{"credential":"signed-google-id-token"}',
+            content_type='application/json',
+        )
+        self.assertEqual(existing_account_response.status_code, 200)
+        self.assertFalse(existing_account_response.json()['created'])
+        self.assertEqual(str(user.pk), self.client.session['_auth_user_id'])
 
     @override_settings(GOOGLE_CLIENT_ID='google-client-id')
     @patch('apps.accounts.views.http_requests.get')
@@ -252,9 +252,8 @@ class AccountRegistrationTests(TestCase):
         self.assertFalse(User.objects.filter(email='not-created@example.test').exists())
 
     @override_settings(GOOGLE_CLIENT_ID='google-client-id')
-    @patch('apps.accounts.views.supabase_auth.sign_in_with_google_id_token')
     @patch('apps.accounts.views.http_requests.get')
-    def test_google_sign_in_does_not_bypass_email_confirmation(self, token_request, supabase_sign_in):
+    def test_google_sign_in_does_not_bypass_email_confirmation(self, token_request):
         user = User.objects.create_user(
             username='unconfirmed-google-user',
             email='unconfirmed-google@example.test',
@@ -272,14 +271,6 @@ class AccountRegistrationTests(TestCase):
             'email_verified': 'true',
         }
         token_request.return_value = token_response
-        supabase_sign_in.return_value = {
-            'user': {
-                'id': '33333333-3333-4333-8333-333333333333',
-                'email': user.email,
-                'user_metadata': {},
-            },
-            'access_token': 'unconfirmed-session-token',
-        }
 
         response = self.client.post(
             reverse('accounts:google_auth'),

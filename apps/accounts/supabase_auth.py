@@ -93,14 +93,6 @@ def sign_in_with_password(email, password):
     )
 
 
-def sign_in_with_google_id_token(id_token):
-    return _request(
-        'token',
-        {'provider': 'google', 'id_token': id_token},
-        params={'grant_type': 'id_token'},
-    )
-
-
 def verify_otp(token_hash, token_type):
     return _request('verify', {'token_hash': token_hash, 'type': token_type})
 
