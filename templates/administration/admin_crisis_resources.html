@@ -1,0 +1,67 @@
+{% extends "administration/admin_base.html" %}
+
+{% block title %}Crisis Resources - {{ SITE_NAME }} Admin{% endblock %}
+{% block page_title %}Crisis Resource Directory{% endblock %}
+{% block page_subtitle %}Manage the verified emergency contacts shown to users{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-xl-4">
+        <div class="card p-4 border-0 shadow-sm" style="background: var(--card-bg); border-radius: 20px;">
+            <h2 class="h5 fw-bold mb-3">{% if editing_resource %}Edit resource{% else %}Add resource{% endif %}</h2>
+            <form method="post">
+                {% csrf_token %}
+                {% for field in form %}
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% for error in field.errors %}<div class="small text-danger mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                {% endfor %}
+                {% for error in form.non_field_errors %}<div class="small text-danger mb-2">{{ error }}</div>{% endfor %}
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn btn-primary">{% if editing_resource %}Save changes{% else %}Create resource{% endif %}</button>
+                    {% if editing_resource %}<a href="{% url 'administration:crisis_resources' %}" class="btn btn-outline-secondary">Cancel</a>{% endif %}
+                </div>
+            </form>
+        </div>
+    </div>
+    <div class="col-xl-8">
+        <div class="card p-4 border-0 shadow-sm" style="background: var(--card-bg); border-radius: 20px;">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead class="table-light">
+                        <tr><th>Resource</th><th>Contact</th><th>Category</th><th>Priority</th><th>Status</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for resource in resources %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold">{{ resource.resource_name }}</div>
+                                {% if resource.website %}<a class="small" href="{{ resource.website }}" target="_blank" rel="noopener noreferrer">Website</a>{% endif %}
+                                {% if resource.description %}<div class="small text-secondary">{{ resource.description|truncatewords:18 }}</div>{% endif %}
+                            </td>
+                            <td class="small">{{ resource.phone_number }}{% if resource.sms_number %}<br>SMS: {{ resource.sms_number }}{% endif %}<br>{{ resource.hours }}</td>
+                            <td>{{ resource.category }}</td>
+                            <td>{{ resource.priority }}</td>
+                            <td><span class="badge {% if resource.is_active %}bg-success{% else %}bg-secondary{% endif %}">{% if resource.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+                            <td>
+                                <div class="d-flex gap-1">
+                                    <a class="btn btn-sm btn-outline-primary" href="{% url 'administration:edit_crisis_resource' resource.id %}">Edit</a>
+                                    <form method="post" action="{% url 'administration:toggle_crisis_resource' resource.id %}">
+                                        {% csrf_token %}
+                                        <button class="btn btn-sm btn-outline-secondary" type="submit">{% if resource.is_active %}Deactivate{% else %}Activate{% endif %}</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="6" class="text-center text-secondary py-5">No crisis resources have been added.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

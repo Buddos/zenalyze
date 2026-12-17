@@ -32,6 +32,7 @@ from PIL import Image, UnidentifiedImageError
 
 from apps.notifications.models import Notification
 from apps.therapists.models import Therapist
+from apps.administration.platform_settings import get_platform_settings
 from . import supabase_auth
 from .models import User, UserSettings, UserActivityLog
 
@@ -400,6 +401,10 @@ def register_view(request):
     role_mode = request.GET.get('role', request.POST.get('account_role', 'user')).strip()
     if role_mode not in ('user', 'therapist'):
         role_mode = 'user'
+
+    if role_mode == 'user' and not get_platform_settings()['allow_registrations']:
+        messages.info(request, 'New member registrations are currently closed.')
+        return redirect('accounts:login')
         
     if request.method == 'POST':
         username = request.POST.get('username', '').strip()

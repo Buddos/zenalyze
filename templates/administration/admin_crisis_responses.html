@@ -1,0 +1,66 @@
+{% extends "administration/admin_base.html" %}
+
+{% block title %}Crisis Responses - {{ SITE_NAME }} Admin{% endblock %}
+{% block page_title %}Crisis Response Review{% endblock %}
+{% block page_subtitle %}Restricted review of user-submitted responses to crisis alerts{% endblock %}
+
+{% block content %}
+<div class="alert alert-warning small" role="note">
+    These responses may contain sensitive personal information. Review them only for the support purpose for which they were submitted.
+</div>
+<div class="card p-4 border-0 shadow-sm" style="background: var(--card-bg); border-radius: 20px;">
+    <form method="get" class="row g-2 align-items-end mb-4">
+        <div class="col-md-7">
+            <label class="form-label small fw-semibold" for="response-query">Search responses</label>
+            <input id="response-query" type="search" name="q" value="{{ query }}" class="form-control" placeholder="Username, alert, or response text">
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold" for="response-status">Status</label>
+            <select id="response-status" name="status" class="form-select">
+                <option value="">All statuses</option>
+                {% for value, label in status_choices %}
+                <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2 d-grid"><button type="submit" class="btn btn-primary">Filter</button></div>
+    </form>
+
+    <div class="d-flex flex-column gap-3">
+        {% for response in page_obj %}
+        <article class="border rounded-4 p-3">
+            <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
+                <div>
+                    <h2 class="h6 fw-bold mb-1">{{ response.alert.title }}</h2>
+                    <div class="small text-secondary">
+                        From {{ response.user.username }} · {{ response.created_at|date:"M d, Y H:i" }}
+                    </div>
+                </div>
+                <span class="badge bg-secondary align-self-start">{{ response.status|title }}</span>
+            </div>
+            <p class="mb-3" style="white-space: pre-wrap;">{{ response.response_text }}</p>
+            <form method="post" action="{% url 'administration:update_crisis_response_status' response.id %}" class="d-flex gap-2">
+                {% csrf_token %}
+                <select name="status" class="form-select form-select-sm" aria-label="Crisis response status">
+                    {% for value, label in status_choices %}
+                    <option value="{{ value }}" {% if response.status == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="btn btn-sm btn-outline-primary">Save status</button>
+            </form>
+        </article>
+        {% empty %}
+        <div class="text-center text-secondary py-5">No crisis responses match these filters.</div>
+        {% endfor %}
+    </div>
+    {% if page_obj.has_other_pages %}
+    <nav aria-label="Crisis response pages" class="d-flex justify-content-between align-items-center mt-3">
+        <span class="small text-secondary">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        <div class="btn-group">
+            {% if page_obj.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?q={{ query|urlencode }}&status={{ status_filter|urlencode }}&page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+            {% if page_obj.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?q={{ query|urlencode }}&status={{ status_filter|urlencode }}&page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+        </div>
+    </nav>
+    {% endif %}
+</div>
+{% endblock %}

@@ -68,9 +68,9 @@
                     <div class="text-primary small fw-semibold mb-3">{{ member.role }}</div>
                     <p class="text-muted small mb-3">{{ member.bio }}</p>
                     <div class="d-flex justify-content-center gap-2">
-                        {% if member.linkedin %}<a href="{{ member.linkedin }}" target="_blank" class="text-secondary"><i class="bi bi-linkedin"></i></a>{% endif %}
-                        {% if member.twitter %}<a href="{{ member.twitter }}" target="_blank" class="text-secondary"><i class="bi bi-twitter"></i></a>{% endif %}
-                        {% if member.github %}<a href="{{ member.github }}" target="_blank" class="text-secondary"><i class="bi bi-github"></i></a>{% endif %}
+                        {% if member.linkedin %}<a href="{{ member.linkedin }}" target="_blank" rel="noopener noreferrer" class="text-secondary"><i class="bi bi-linkedin"></i></a>{% endif %}
+                        {% if member.twitter %}<a href="{{ member.twitter }}" target="_blank" rel="noopener noreferrer" class="text-secondary"><i class="bi bi-twitter"></i></a>{% endif %}
+                        {% if member.github %}<a href="{{ member.github }}" target="_blank" rel="noopener noreferrer" class="text-secondary"><i class="bi bi-github"></i></a>{% endif %}
                     </div>
                 </div>
             </div>

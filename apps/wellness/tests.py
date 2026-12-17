@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles import finders
+from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -21,6 +22,8 @@ from apps.accounts.models import UserActivityLog
 from apps.community.models import MediaAsset
 from apps.quotes.models import Quote
 from apps.core.management.commands.seed_zenalyze import Command as SeedZenalyzeCommand
+from apps.administration.models import SystemSetting
+from apps.wellness.views import _get_or_create_today_motivation
 
 
 User = get_user_model()
@@ -406,6 +409,21 @@ class MotivationsAndDashboardGreetingTests(TestCase):
         self.assertContains(response, ', Sarah!')
         self.assertNotContains(response, ', Sarah Jenkins!')
         self.assertContains(response, 'syncSystemClockGreeting')
+
+    def test_default_motivation_setting_uses_selected_category_fallback(self):
+        SystemSetting.objects.create(
+            setting_key='default_motivation',
+            setting_value='mindfulness',
+        )
+        cache.delete('pool_motivation_ids_v2_mindfulness')
+
+        motivation = _get_or_create_today_motivation(self.user)
+
+        self.assertEqual(motivation.motivation_type, 'mindfulness')
+        self.assertEqual(
+            motivation.text,
+            'Pause and notice one thing you can see, hear, and feel in this moment.',
+        )
 
 
 class GoalsViewTests(TestCase):

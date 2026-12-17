@@ -1,0 +1,65 @@
+{% extends "administration/admin_base.html" %}
+
+{% block title %}Team Members - {{ SITE_NAME }} Admin{% endblock %}
+{% block page_title %}Team Member Directory{% endblock %}
+{% block page_subtitle %}Manage team profiles shown on the public site{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-xl-4">
+        <div class="card p-4 border-0 shadow-sm" style="background: var(--card-bg); border-radius: 20px;">
+            <h2 class="h5 fw-bold mb-3">{% if editing_member %}Edit team member{% else %}Add team member{% endif %}</h2>
+            <form method="post">
+                {% csrf_token %}
+                {% for field in form %}
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% for error in field.errors %}<div class="small text-danger mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                {% endfor %}
+                {% for error in form.non_field_errors %}<div class="small text-danger mb-2">{{ error }}</div>{% endfor %}
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn btn-primary">{% if editing_member %}Save changes{% else %}Create team member{% endif %}</button>
+                    {% if editing_member %}<a href="{% url 'administration:team_members' %}" class="btn btn-outline-secondary">Cancel</a>{% endif %}
+                </div>
+            </form>
+        </div>
+    </div>
+    <div class="col-xl-8">
+        <div class="card p-4 border-0 shadow-sm" style="background: var(--card-bg); border-radius: 20px;">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead class="table-light">
+                        <tr><th>Member</th><th>Role</th><th>Order</th><th>Status</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for member in team_members %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold">{{ member.full_name }}</div>
+                                {% if member.bio %}<div class="small text-secondary">{{ member.bio|truncatewords:16 }}</div>{% endif %}
+                            </td>
+                            <td>{{ member.role }}</td>
+                            <td>{{ member.display_order }}</td>
+                            <td><span class="badge {% if member.status == 'active' %}bg-success{% else %}bg-secondary{% endif %}">{{ member.status|title }}</span></td>
+                            <td>
+                                <div class="d-flex gap-1">
+                                    <a class="btn btn-sm btn-outline-primary" href="{% url 'administration:edit_team_member' member.id %}">Edit</a>
+                                    <form method="post" action="{% url 'administration:toggle_team_member_status' member.id %}">
+                                        {% csrf_token %}
+                                        <button class="btn btn-sm btn-outline-secondary" type="submit">{% if member.status == 'active' %}Unpublish{% else %}Publish{% endif %}</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="5" class="text-center text-secondary py-5">No team members have been added.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

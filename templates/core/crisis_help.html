@@ -44,7 +44,7 @@
                     {% endif %}
                     <div class="badge bg-light text-secondary mb-3">{{ resource.hours }}</div>
                     {% if resource.website %}
-                    <a href="{{ resource.website }}" target="_blank" class="btn btn-outline-danger btn-sm w-100 rounded-pill">
+                    <a href="{{ resource.website }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-danger btn-sm w-100 rounded-pill">
                         Visit Website <i class="bi bi-box-arrow-up-right ms-1"></i>
                     </a>
                     {% endif %}
@@ -105,7 +105,7 @@
                     {% if resource.sms_number %}<div class="text-muted small mb-2">SMS: {{ resource.sms_number }}</div>{% endif %}
                     <div class="badge bg-light text-secondary mb-3">{{ resource.hours }}</div>
                     {% if resource.website %}
-                    <a href="{{ resource.website }}" target="_blank" class="btn btn-outline-danger btn-sm w-100 rounded-pill">
+                    <a href="{{ resource.website }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-danger btn-sm w-100 rounded-pill">
                         Visit Website
                     </a>
                     {% endif %}

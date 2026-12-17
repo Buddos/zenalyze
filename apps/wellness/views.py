@@ -29,6 +29,7 @@ from apps.wellness_ai.services.goal_progress_service import (
 from apps.wellness_ai.services.wellness_calendar_service import get_wellness_calendar
 from apps.wellness_ai.services.support_service import get_professional_support_summary
 from apps.wellness_ai.services.report_service import build_wellness_report
+from apps.administration.platform_settings import get_platform_settings
 
 
 def _pick_random_obj(cache_key, queryset, ttl=300):
@@ -60,7 +61,12 @@ def _get_or_create_today_motivation(user):
     if latest and timezone.localtime(latest.created_at).date() == today:
         return latest
 
-    pool_mot = _pick_random_obj('pool_motivation_ids_v1', DailyMotivation.objects.filter(user=None), 300)
+    default_type = get_platform_settings()['default_motivation']
+    pool_mot = _pick_random_obj(
+        f'pool_motivation_ids_v2_{default_type}',
+        DailyMotivation.objects.filter(user=None, motivation_type=default_type),
+        300,
+    )
     if pool_mot:
         return DailyMotivation.objects.create(
             user=user,
@@ -68,7 +74,7 @@ def _get_or_create_today_motivation(user):
             motivation_type=pool_mot.motivation_type,
         )
 
-    fallback_quote = _get_random_active_quote()
+    fallback_quote = _get_random_active_quote() if default_type == 'affirmation' else None
     if fallback_quote:
         return DailyMotivation.objects.create(
             user=user,
@@ -78,8 +84,12 @@ def _get_or_create_today_motivation(user):
 
     return DailyMotivation.objects.create(
         user=user,
-        text="Take one gentle breath at a time. Small steady steps create lasting calm.",
-        motivation_type='affirmation',
+        text={
+            'affirmation': 'Take one gentle breath at a time. Small steady steps create lasting calm.',
+            'mindfulness': 'Pause and notice one thing you can see, hear, and feel in this moment.',
+            'tip': 'Try taking a short, comfortable break between tasks today.',
+        }[default_type],
+        motivation_type=default_type,
     )
 
 

@@ -1,7 +1,10 @@
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.mail import send_mail
+from django.core.paginator import Paginator
+from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import Q, Sum
 from django.shortcuts import render, redirect, get_object_or_404
@@ -17,7 +20,17 @@ from apps.therapists.models import Therapist, TherapyPaymentTransaction, Therapy
 from apps.therapists.payments import get_or_create_therapist_wallet, normalize_kenyan_phone
 from apps.wellness.models import MoodEntry
 from apps.community.models import CommunityPost, ChatBlacklist
-from .models import SystemSetting, ContentModeration, CrisisAlert, CrisisResource
+from .forms import CrisisResourceForm, TeamMemberForm
+from .models import (
+    SystemSetting,
+    ContentModeration,
+    CrisisAlert,
+    CrisisResource,
+    CrisisResponse,
+    TeamMember,
+    ContactMessage,
+)
+from .platform_settings import MOTIVATION_TYPES, get_platform_settings
 
 SAFE_ADMIN_LOG_ACTIONS = (
     'login',
@@ -32,6 +45,7 @@ SAFE_ADMIN_LOG_ACTIONS = (
     'admin_activate_user',
     'admin_unblock_user',
     'admin_delete_user',
+    'admin_settings_change',
     'password_change',
 )
 
@@ -679,24 +693,223 @@ def toggle_crisis_alert_view(request, alert_id):
 
 @user_passes_test(is_admin_check, login_url='/auth/login/')
 def admin_settings_view(request):
-    success_message = None
     if request.method == 'POST':
-        for key, val in request.POST.items():
-            if key != 'csrfmiddlewaretoken':
-                SystemSetting.objects.update_or_create(
-                    setting_key=key,
-                    defaults={'setting_value': val}
+        site_name = request.POST.get('site_name', '').strip()
+        contact_email = request.POST.get('contact_email', '').strip()
+        default_motivation = request.POST.get('default_motivation', '').strip()
+        allow_registrations = request.POST.get('allow_registrations') == 'on'
+
+        errors = []
+        if not site_name:
+            errors.append('Provide a platform name.')
+        if len(site_name) > 100:
+            errors.append('The platform name must be 100 characters or fewer.')
+        try:
+            validate_email(contact_email)
+        except ValidationError:
+            errors.append('Provide a valid support email address.')
+        if default_motivation not in MOTIVATION_TYPES:
+            errors.append('Choose a valid daily motivation category.')
+
+        if errors:
+            for error in errors:
+                messages.error(request, error)
+        else:
+            with transaction.atomic():
+                for key, value in (
+                    ('site_name', site_name),
+                    ('contact_email', contact_email),
+                    ('allow_registrations', '1' if allow_registrations else '0'),
+                    ('default_motivation', default_motivation),
+                ):
+                    SystemSetting.objects.update_or_create(
+                        setting_key=key,
+                        defaults={'setting_value': value},
+                    )
+                UserActivityLog.objects.create(
+                    user=request.user,
+                    action='admin_settings_change',
+                    details='Updated platform name, support email, registration availability, or motivation category.',
+                    ip_address=request.META.get('REMOTE_ADDR'),
                 )
-        success_message = "Platform settings saved successfully."
-        
-    settings_dict = {}
-    for s in SystemSetting.objects.all():
-        settings_dict[s.setting_key] = s.setting_value
-        
+            messages.success(request, 'Platform settings saved successfully.')
+            return redirect('administration:settings')
+
     return render(request, 'administration/admin_settings.html', {
-        'settings': settings_dict,
-        'success_message': success_message
+        'settings': get_platform_settings(),
+        'motivation_types': (
+            ('affirmation', 'Affirmation'),
+            ('mindfulness', 'Mindfulness'),
+            ('tip', 'Daily Habit Tip'),
+        ),
     })
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+def admin_contact_messages_view(request):
+    query = request.GET.get('q', '').strip()[:100]
+    status_filter = request.GET.get('status', '').strip()
+    contact_messages = ContactMessage.objects.all()
+    if query:
+        contact_messages = contact_messages.filter(
+            Q(name__icontains=query)
+            | Q(email__icontains=query)
+            | Q(subject__icontains=query)
+            | Q(message__icontains=query)
+        )
+    valid_statuses = dict(ContactMessage.STATUS_CHOICES)
+    if status_filter in valid_statuses:
+        contact_messages = contact_messages.filter(status=status_filter)
+    else:
+        status_filter = ''
+
+    page_obj = Paginator(contact_messages.order_by('-created_at'), 25).get_page(
+        request.GET.get('page')
+    )
+    return render(request, 'administration/admin_contact_messages.html', {
+        'page_obj': page_obj,
+        'query': query,
+        'status_filter': status_filter,
+        'status_choices': ContactMessage.STATUS_CHOICES,
+    })
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def update_contact_message_status_view(request, message_id):
+    contact_message = get_object_or_404(ContactMessage, pk=message_id)
+    status = request.POST.get('status', '').strip()
+    if status not in dict(ContactMessage.STATUS_CHOICES):
+        messages.error(request, 'Choose a valid contact message status.')
+    else:
+        contact_message.status = status
+        contact_message.save(update_fields=['status'])
+        messages.success(request, 'Contact message status updated.')
+    return redirect('administration:contact_messages')
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+def admin_crisis_resources_view(request, resource_id=None):
+    resource = (
+        get_object_or_404(CrisisResource, pk=resource_id)
+        if resource_id is not None
+        else None
+    )
+    if request.method == 'POST':
+        form = CrisisResourceForm(request.POST, instance=resource)
+        if form.is_valid():
+            form.save()
+            messages.success(
+                request,
+                'Crisis resource updated.' if resource else 'Crisis resource created.',
+            )
+            return redirect('administration:crisis_resources')
+    else:
+        form = CrisisResourceForm(instance=resource)
+
+    return render(request, 'administration/admin_crisis_resources.html', {
+        'form': form,
+        'resources': CrisisResource.objects.all().order_by('-priority', 'resource_name'),
+        'editing_resource': resource,
+    })
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def toggle_crisis_resource_view(request, resource_id):
+    resource = get_object_or_404(CrisisResource, pk=resource_id)
+    resource.is_active = not resource.is_active
+    resource.save(update_fields=['is_active'])
+    messages.success(
+        request,
+        f'{resource.resource_name} is now {"active" if resource.is_active else "inactive"}.',
+    )
+    return redirect('administration:crisis_resources')
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+def admin_team_members_view(request, member_id=None):
+    member = (
+        get_object_or_404(TeamMember, pk=member_id)
+        if member_id is not None
+        else None
+    )
+    if request.method == 'POST':
+        form = TeamMemberForm(request.POST, instance=member)
+        if form.is_valid():
+            form.save()
+            messages.success(
+                request,
+                'Team member updated.' if member else 'Team member created.',
+            )
+            return redirect('administration:team_members')
+    else:
+        form = TeamMemberForm(instance=member)
+
+    return render(request, 'administration/admin_team_members.html', {
+        'form': form,
+        'team_members': TeamMember.objects.all().order_by('display_order', 'full_name'),
+        'editing_member': member,
+    })
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def toggle_team_member_status_view(request, member_id):
+    member = get_object_or_404(TeamMember, pk=member_id)
+    member.status = 'inactive' if member.status == 'active' else 'active'
+    member.save(update_fields=['status'])
+    messages.success(
+        request,
+        f'{member.full_name} is now {member.status}.',
+    )
+    return redirect('administration:team_members')
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+def admin_crisis_responses_view(request):
+    query = request.GET.get('q', '').strip()[:100]
+    status_filter = request.GET.get('status', '').strip()
+    responses = CrisisResponse.objects.select_related('alert', 'user')
+    if query:
+        responses = responses.filter(
+            Q(alert__title__icontains=query)
+            | Q(user__username__icontains=query)
+            | Q(response_text__icontains=query)
+        )
+    valid_statuses = {'received', 'reviewed', 'resolved'}
+    if status_filter in valid_statuses:
+        responses = responses.filter(status=status_filter)
+    else:
+        status_filter = ''
+
+    page_obj = Paginator(responses.order_by('-created_at'), 25).get_page(
+        request.GET.get('page')
+    )
+    return render(request, 'administration/admin_crisis_responses.html', {
+        'page_obj': page_obj,
+        'query': query,
+        'status_filter': status_filter,
+        'status_choices': (
+            ('received', 'Received'),
+            ('reviewed', 'Reviewed'),
+            ('resolved', 'Resolved'),
+        ),
+    })
+
+
+@user_passes_test(is_admin_check, login_url='/auth/login/')
+@require_POST
+def update_crisis_response_status_view(request, response_id):
+    response = get_object_or_404(CrisisResponse, pk=response_id)
+    status = request.POST.get('status', '').strip()
+    if status not in {'received', 'reviewed', 'resolved'}:
+        messages.error(request, 'Choose a valid crisis response status.')
+    else:
+        response.status = status
+        response.save(update_fields=['status'])
+        messages.success(request, 'Crisis response status updated.')
+    return redirect('administration:crisis_responses')
 
 @user_passes_test(is_admin_check, login_url='/auth/login/')
 def admin_logs_view(request):

@@ -1,5 +1,6 @@
 from functools import lru_cache
 from django.core.cache import cache
+from apps.administration.platform_settings import get_platform_settings
 
 
 @lru_cache(maxsize=4)
@@ -288,6 +289,7 @@ html[data-theme="dark"] .border-top {
 
 
 def theme_context(request):
+    platform_settings = get_platform_settings()
     theme = None
     if 'user_theme' in request.session:
         theme = request.session['user_theme']
@@ -352,7 +354,8 @@ def theme_context(request):
         'current_theme': theme,
         'theme_css': get_theme_css(theme),
         'calm_colors': calm_colors,
-        'SITE_NAME': 'Zenalyze',
+        'SITE_NAME': platform_settings['site_name'],
+        'SITE_CONTACT_EMAIL': platform_settings['contact_email'],
         'user_stats': user_stats,
         'community_stats': community_stats,
     }

@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Zenalyze - Your Peaceful Mental Wellness Journey{% endblock %}</title>
+    <title>{% block title %}{{ SITE_NAME }} - Your Peaceful Mental Wellness Journey{% endblock %}</title>
     <link rel="icon" href="/favicon.ico" sizes="any">
     
     <!-- Bootstrap 5 CSS -->
@@ -184,7 +184,7 @@
         <div class="container">
             <a class="navbar-brand logo" href="{% url 'core:home' %}">
                 <img class="brand-mark" src="/brand/logo.png" alt="">
-                <span>Zenalyze</span>
+                <span>{{ SITE_NAME }}</span>
             </a>
             
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false" aria-label="Toggle navigation">
@@ -248,7 +248,7 @@
                 <div class="col-lg-4 col-md-6">
                     <div class="navbar-brand logo text-white mb-3" style="color:white !important;">
                         <img class="brand-mark" src="/brand/logo.png" alt="">
-                        <span style="color: white;">Zenalyze</span>
+                        <span style="color: white;">{{ SITE_NAME }}</span>
                     </div>
                     <p class="text-secondary small">
                         Zenalyze is a comprehensive mental wellness companion designed to support emotional regulation, mindful reflection, stress relief, and peer connection.
@@ -290,7 +290,7 @@
             </div>
             
             <div class="footer-bottom">
-                <p class="mb-0">© {% now "Y" %} Zenalyze. All rights reserved. Designed for peace of mind.</p>
+                <p class="mb-0">© {% now "Y" %} {{ SITE_NAME }}. All rights reserved. Designed for peace of mind.</p>
             </div>
         </div>
     </footer>

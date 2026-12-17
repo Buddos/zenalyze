@@ -1,0 +1,80 @@
+{% extends "administration/admin_base.html" %}
+
+{% block title %}Contact Messages - {{ SITE_NAME }} Admin{% endblock %}
+{% block page_title %}Contact Message Inbox{% endblock %}
+{% block page_subtitle %}Review enquiries submitted through the public contact form{% endblock %}
+
+{% block content %}
+<div class="card p-4 border-0 shadow-sm" style="background: var(--card-bg); border-radius: 20px;">
+    <form method="get" class="row g-2 align-items-end mb-4">
+        <div class="col-md-7">
+            <label class="form-label small fw-semibold" for="contact-query">Search messages</label>
+            <input id="contact-query" type="search" name="q" value="{{ query }}" class="form-control" placeholder="Name, email, subject, or message">
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold" for="contact-status">Status</label>
+            <select id="contact-status" name="status" class="form-select">
+                <option value="">All statuses</option>
+                {% for value, label in status_choices %}
+                <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2 d-grid">
+            <button type="submit" class="btn btn-primary">Filter</button>
+        </div>
+    </form>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>Received</th>
+                    <th>Sender</th>
+                    <th>Subject &amp; message</th>
+                    <th>Status</th>
+                    <th>Update</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for contact_message in page_obj %}
+                <tr>
+                    <td class="small text-nowrap">{{ contact_message.created_at|date:"M d, Y H:i" }}</td>
+                    <td>
+                        <div class="fw-semibold">{{ contact_message.name }}</div>
+                        <a class="small" href="mailto:{{ contact_message.email }}">{{ contact_message.email }}</a>
+                    </td>
+                    <td>
+                        <div class="fw-semibold">{{ contact_message.subject|default:"No subject" }}</div>
+                        <div class="small text-secondary" style="white-space: pre-wrap;">{{ contact_message.message }}</div>
+                    </td>
+                    <td><span class="badge bg-secondary">{{ contact_message.get_status_display }}</span></td>
+                    <td>
+                        <form method="post" action="{% url 'administration:update_contact_message_status' contact_message.id %}" class="d-flex gap-1">
+                            {% csrf_token %}
+                            <select name="status" class="form-select form-select-sm" aria-label="Status for {{ contact_message.subject|default:'contact message' }}">
+                                {% for value, label in status_choices %}
+                                <option value="{{ value }}" {% if contact_message.status == value %}selected{% endif %}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                            <button type="submit" class="btn btn-sm btn-outline-primary">Save</button>
+                        </form>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-center text-secondary py-5">No contact messages match these filters.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.has_other_pages %}
+    <nav aria-label="Contact message pages" class="d-flex justify-content-between align-items-center mt-3">
+        <span class="small text-secondary">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        <div class="btn-group">
+            {% if page_obj.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?q={{ query|urlencode }}&status={{ status_filter|urlencode }}&page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+            {% if page_obj.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?q={{ query|urlencode }}&status={{ status_filter|urlencode }}&page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+        </div>
+    </nav>
+    {% endif %}
+</div>
+{% endblock %}

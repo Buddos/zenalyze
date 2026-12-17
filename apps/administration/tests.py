@@ -9,6 +9,14 @@ from apps.accounts.models import UserActivityLog
 from apps.community.models import ChatBlacklist
 from apps.notifications.models import Notification
 from apps.therapists.models import Therapist, TherapistWallet
+from .models import (
+    ContactMessage,
+    CrisisAlert,
+    CrisisResource,
+    CrisisResponse,
+    SystemSetting,
+    TeamMember,
+)
 
 User = get_user_model()
 
@@ -56,6 +64,8 @@ class AdminDashboardAccessAndRoutingTests(TestCase):
         self.assertContains(admin_dash, 'Admin Command Center')
         self.assertContains(admin_dash, 'User &amp; Role Governance')
         self.assertContains(admin_dash, 'Zenalyze Platform Revenue')
+        self.assertNotContains(admin_dash, 'href="/admin/"')
+        self.assertNotContains(admin_dash, 'Django Admin (Database)')
         # Admin dashboard must NOT link to therapist wallet or therapist portal
         self.assertNotContains(admin_dash, '/therapy/wallet/')
         self.assertNotContains(admin_dash, '/therapy/portal/')
@@ -190,3 +200,220 @@ class AdminDashboardAccessAndRoutingTests(TestCase):
 
         self.client.post(reverse('administration:execute_user_action', args=[self.normal_user.id]), {'user_action': 'remove'})
         self.assertFalse(User.objects.filter(id=self.normal_user.id).exists())
+
+
+class MissingAdminSectionsTests(TestCase):
+    def setUp(self):
+        self.admin_user = User.objects.create_user(
+            username='sections_admin',
+            email='sections-admin@example.test',
+            password='safe-test-pass-123',
+            role='admin',
+            is_staff=True,
+        )
+        self.normal_user = User.objects.create_user(
+            username='sections_member',
+            email='sections-member@example.test',
+            password='safe-test-pass-123',
+            role='user',
+        )
+        self.client.force_login(self.admin_user)
+
+    def test_all_new_admin_sections_render_and_are_linked_from_dashboard(self):
+        sections = (
+            ('administration:contact_messages', 'Contact Message Inbox'),
+            ('administration:crisis_resources', 'Crisis Resource Directory'),
+            ('administration:team_members', 'Team Member Directory'),
+            ('administration:crisis_responses', 'Crisis Response Review'),
+        )
+        dashboard = self.client.get(reverse('administration:dashboard'))
+        self.assertEqual(dashboard.status_code, 200)
+
+        for route_name, heading in sections:
+            response = self.client.get(reverse(route_name))
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, heading)
+            self.assertContains(dashboard, reverse(route_name))
+
+    def test_contact_messages_can_be_searched_filtered_and_updated(self):
+        message = ContactMessage.objects.create(
+            name='Taylor Example',
+            email='taylor@example.test',
+            subject='Support request',
+            message='Please help with my account.',
+        )
+        response = self.client.get(
+            reverse('administration:contact_messages'),
+            {'q': 'Taylor', 'status': 'new'},
+        )
+        self.assertContains(response, 'Support request')
+        self.assertContains(response, 'Please help with my account.')
+
+        update = self.client.post(
+            reverse('administration:update_contact_message_status', args=[message.id]),
+            {'status': 'replied'},
+        )
+        self.assertRedirects(update, reverse('administration:contact_messages'))
+        message.refresh_from_db()
+        self.assertEqual(message.status, 'replied')
+
+        self.client.post(
+            reverse('administration:update_contact_message_status', args=[message.id]),
+            {'status': 'invalid'},
+        )
+        message.refresh_from_db()
+        self.assertEqual(message.status, 'replied')
+
+    def test_crisis_resources_can_be_created_edited_and_deactivated(self):
+        resource_data = {
+            'resource_name': 'Community Support Line',
+            'phone_number': '1199',
+            'sms_number': '',
+            'website': 'https://example.test/support',
+            'description': 'Confidential support.',
+            'category': 'Mental Health',
+            'hours': '24/7',
+            'priority': '5',
+            'is_active': 'on',
+        }
+        invalid_resource_data = resource_data.copy()
+        invalid_resource_data['resource_name'] = 'Invalid Link Resource'
+        invalid_resource_data['website'] = 'javascript:alert(1)'
+        invalid = self.client.post(
+            reverse('administration:crisis_resources'),
+            invalid_resource_data,
+        )
+        self.assertEqual(invalid.status_code, 200)
+        self.assertFalse(
+            CrisisResource.objects.filter(resource_name='Invalid Link Resource').exists()
+        )
+
+        created = self.client.post(
+            reverse('administration:crisis_resources'),
+            resource_data,
+        )
+        self.assertRedirects(created, reverse('administration:crisis_resources'))
+        resource = CrisisResource.objects.get(resource_name='Community Support Line')
+        self.assertTrue(resource.is_active)
+
+        resource_data['resource_name'] = 'Updated Support Line'
+        edited = self.client.post(
+            reverse('administration:edit_crisis_resource', args=[resource.id]),
+            resource_data,
+        )
+        self.assertRedirects(edited, reverse('administration:crisis_resources'))
+        resource.refresh_from_db()
+        self.assertEqual(resource.resource_name, 'Updated Support Line')
+
+        self.client.post(
+            reverse('administration:toggle_crisis_resource', args=[resource.id]),
+        )
+        resource.refresh_from_db()
+        self.assertFalse(resource.is_active)
+
+    def test_team_members_can_be_created_edited_and_unpublished(self):
+        member_data = {
+            'full_name': 'Jordan Example',
+            'role': 'Counsellor',
+            'bio': 'Provides community support.',
+            'photo': '',
+            'initials': 'JE',
+            'linkedin': 'https://linkedin.com/in/jordan-example',
+            'twitter': '',
+            'github': '',
+            'display_order': '2',
+            'status': 'active',
+        }
+        created = self.client.post(
+            reverse('administration:team_members'),
+            member_data,
+        )
+        self.assertRedirects(created, reverse('administration:team_members'))
+        member = TeamMember.objects.get(full_name='Jordan Example')
+
+        member_data['role'] = 'Senior Counsellor'
+        edited = self.client.post(
+            reverse('administration:edit_team_member', args=[member.id]),
+            member_data,
+        )
+        self.assertRedirects(edited, reverse('administration:team_members'))
+        member.refresh_from_db()
+        self.assertEqual(member.role, 'Senior Counsellor')
+
+        self.client.post(
+            reverse('administration:toggle_team_member_status', args=[member.id]),
+        )
+        member.refresh_from_db()
+        self.assertEqual(member.status, 'inactive')
+
+    def test_crisis_responses_can_be_searched_and_status_updated(self):
+        alert = CrisisAlert.objects.create(
+            title='Support check-in',
+            message='Please reach out for support.',
+            created_by=self.admin_user,
+        )
+        crisis_response = CrisisResponse.objects.create(
+            alert=alert,
+            user=self.normal_user,
+            response_text='I would like someone to contact me.',
+        )
+
+        response = self.client.get(
+            reverse('administration:crisis_responses'),
+            {'q': 'contact me', 'status': 'received'},
+        )
+        self.assertContains(response, 'I would like someone to contact me.')
+        self.assertContains(response, 'Restricted review')
+
+        update = self.client.post(
+            reverse('administration:update_crisis_response_status', args=[crisis_response.id]),
+            {'status': 'reviewed'},
+        )
+        self.assertRedirects(update, reverse('administration:crisis_responses'))
+        crisis_response.refresh_from_db()
+        self.assertEqual(crisis_response.status, 'reviewed')
+
+    def test_settings_apply_site_identity_and_only_close_member_registration(self):
+        saved = self.client.post(reverse('administration:settings'), {
+            'site_name': 'Calm Harbor',
+            'contact_email': 'care@example.test',
+            'default_motivation': 'mindfulness',
+        })
+        self.assertRedirects(saved, reverse('administration:settings'))
+        self.assertEqual(
+            SystemSetting.objects.get(setting_key='site_name').setting_value,
+            'Calm Harbor',
+        )
+        self.assertEqual(
+            SystemSetting.objects.get(setting_key='allow_registrations').setting_value,
+            '0',
+        )
+
+        admin_settings = self.client.get(reverse('administration:settings'))
+        self.assertContains(admin_settings, 'Calm Harbor Control')
+        self.assertContains(admin_settings, 'Email confirmation remains required')
+        contact_page = self.client.get(reverse('core:contact'))
+        self.assertContains(contact_page, 'Calm Harbor')
+        self.assertContains(contact_page, 'care@example.test')
+
+        self.client.logout()
+        member_registration = self.client.get(reverse('accounts:register'))
+        self.assertRedirects(member_registration, reverse('accounts:login'))
+        counsellor_registration = self.client.get(
+            reverse('accounts:register'),
+            {'role': 'therapist'},
+        )
+        self.assertEqual(counsellor_registration.status_code, 200)
+
+    def test_non_admins_cannot_access_new_admin_sections(self):
+        self.client.force_login(self.normal_user)
+        for route_name in (
+            'administration:contact_messages',
+            'administration:crisis_resources',
+            'administration:team_members',
+            'administration:crisis_responses',
+        ):
+            self.assertNotEqual(
+                self.client.get(reverse(route_name)).status_code,
+                200,
+            )
