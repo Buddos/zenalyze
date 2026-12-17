@@ -52,8 +52,36 @@ class SupabaseAuthRequestTests(TestCase):
                 'Authorization': 'Bearer public-test-key',
                 'Content-Type': 'application/json',
             },
-            timeout=10,
+            timeout=30,
         )
+
+    @override_settings(
+        SUPABASE_URL='https://project.supabase.co',
+        SUPABASE_ANON_KEY='public-test-key',
+        EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend',
+    )
+    @patch('apps.accounts.supabase_auth.requests.post')
+    def test_signup_logs_transport_failure_without_exposing_credentials(
+        self,
+        post_request,
+    ):
+        post_request.side_effect = supabase_auth.requests.Timeout('read timed out')
+
+        with self.assertLogs('apps.accounts.supabase_auth', level='WARNING') as logs:
+            with self.assertRaises(SupabaseAuthError) as error:
+                supabase_auth.sign_up(
+                    'person@example.test',
+                    'private-test-password',
+                    {'username': 'person'},
+                    'https://zenalyze.example/auth/confirm',
+                )
+
+        self.assertEqual(error.exception.code, 'service_unavailable')
+        self.assertIn('Timeout', logs.output[0])
+        self.assertIn('read timed out', logs.output[0])
+        self.assertNotIn('person@example.test', logs.output[0])
+        self.assertNotIn('private-test-password', logs.output[0])
+        self.assertEqual(post_request.call_args.kwargs['timeout'], 30)
 
 
 class UserProfileDropdownTests(TestCase):

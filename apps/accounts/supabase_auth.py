@@ -1,7 +1,11 @@
+import logging
 import os
 
 import requests
 from django.conf import settings
+
+
+logger = logging.getLogger(__name__)
 
 
 class SupabaseAuthError(Exception):
@@ -11,7 +15,16 @@ class SupabaseAuthError(Exception):
         self.status_code = status_code
 
 
-def _request(path, payload, *, params=None, admin=False, method='post', access_token=''):
+def _request(
+    path,
+    payload,
+    *,
+    params=None,
+    admin=False,
+    method='post',
+    access_token='',
+    timeout=10,
+):
     if getattr(settings, 'EMAIL_BACKEND', '') == 'django.core.mail.backends.locmem.EmailBackend':
         raise SupabaseAuthError(
             'Supabase Auth requests are disabled in the local email-test environment.',
@@ -43,9 +56,16 @@ def _request(path, payload, *, params=None, admin=False, method='post', access_t
                 'Authorization': f'Bearer {access_token or api_key}',
                 'Content-Type': 'application/json',
             },
-            timeout=10,
+            timeout=timeout,
         )
     except requests.RequestException as error:
+        logger.warning(
+            'Supabase Auth request failed before receiving a response '
+            '(path=%s, error_type=%s): %s',
+            path,
+            type(error).__name__,
+            error,
+        )
         raise SupabaseAuthError(
             'Supabase Auth is temporarily unavailable.',
             code='service_unavailable',
@@ -74,6 +94,7 @@ def sign_up(email, password, metadata, redirect_to):
         'signup',
         {'email': email, 'password': password, 'data': metadata},
         params={'redirect_to': redirect_to},
+        timeout=30,
     )
 
 
