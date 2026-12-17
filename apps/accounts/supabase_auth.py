@@ -61,10 +61,9 @@ def _request(
     except requests.RequestException as error:
         logger.warning(
             'Supabase Auth request failed before receiving a response '
-            '(path=%s, error_type=%s): %s',
+            '(path=%s, error_type=%s)',
             path,
             type(error).__name__,
-            error,
         )
         raise SupabaseAuthError(
             'Supabase Auth is temporarily unavailable.',

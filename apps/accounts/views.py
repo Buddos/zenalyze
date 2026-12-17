@@ -567,15 +567,15 @@ def register_view(request):
             if role_mode == 'therapist':
                 messages.success(
                     request,
-                    f"We asked Supabase Auth to send a confirmation email to {email}. "
-                    "Your counsellor application will be reviewed after your email is confirmed.",
+                    f"A confirmation email has been sent to {email}. "
+                    "Please confirm your email; your counsellor application will be reviewed afterward.",
                 )
                 return redirect('/auth/login/?role=therapist')
 
             messages.success(
                 request,
-                f"We asked Supabase Auth to send a confirmation email to {email}. "
-                "Confirm your email before signing in.",
+                f"A confirmation email has been sent to {email}. "
+                "Please confirm your email before signing in.",
             )
             return redirect('accounts:login')
             

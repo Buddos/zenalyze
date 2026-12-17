@@ -65,7 +65,9 @@ class SupabaseAuthRequestTests(TestCase):
         self,
         post_request,
     ):
-        post_request.side_effect = supabase_auth.requests.Timeout('read timed out')
+        post_request.side_effect = supabase_auth.requests.exceptions.InvalidHeader(
+            'Invalid header includes private-test-key'
+        )
 
         with self.assertLogs('apps.accounts.supabase_auth', level='WARNING') as logs:
             with self.assertRaises(SupabaseAuthError) as error:
@@ -77,10 +79,11 @@ class SupabaseAuthRequestTests(TestCase):
                 )
 
         self.assertEqual(error.exception.code, 'service_unavailable')
-        self.assertIn('Timeout', logs.output[0])
-        self.assertIn('read timed out', logs.output[0])
+        self.assertIn('InvalidHeader', logs.output[0])
+        self.assertIn('path=signup', logs.output[0])
         self.assertNotIn('person@example.test', logs.output[0])
         self.assertNotIn('private-test-password', logs.output[0])
+        self.assertNotIn('private-test-key', logs.output[0])
         self.assertEqual(post_request.call_args.kwargs['timeout'], 30)
 
 
@@ -355,7 +358,11 @@ class AccountRegistrationTests(TestCase):
         }, follow=True)
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'We asked Supabase Auth to send a confirmation email')
+        self.assertContains(
+            response,
+            'A confirmation email has been sent to signup-confirmation@example.test',
+        )
+        self.assertContains(response, 'Please confirm your email before signing in.')
         user = User.objects.get(username='signup-confirmation-test')
         self.assertEqual(user.email, 'signup-confirmation@example.test')
         self.assertFalse(user.has_usable_password())
