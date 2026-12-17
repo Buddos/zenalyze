@@ -1,4 +1,6 @@
 from datetime import date, datetime, timedelta
+import hashlib
+import json
 from typing import Any
 
 from django.contrib.auth.base_user import AbstractBaseUser
@@ -8,6 +10,7 @@ from apps.wellness_ai.engines.emotion_analyzer import analyze_emotions
 from apps.wellness_ai.engines.lifestyle_analyzer import analyze_lifestyle
 from apps.wellness_ai.engines.mood_analyzer import analyze_mood
 from apps.wellness_ai.engines.stress_analyzer import analyze_stress
+from apps.wellness_ai.models import AIModelRun, WellnessInsight
 
 
 _TITLES = {
@@ -242,3 +245,96 @@ def generate_personalized_insights(
             'Data-sufficiency levels describe record coverage, not clinical confidence or risk.',
         ],
     }
+
+
+def generate_and_store_insights(
+    user: AbstractBaseUser,
+    *,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> dict[str, Any]:
+    """Persist deduplicated structured insights and an auditable engine run."""
+    run = AIModelRun.objects.create(
+        user=user,
+        engine_name='wellness_insight_service',
+        engine_version='1',
+        analysis_period={
+            'start_date': start_date.isoformat() if start_date else None,
+            'end_date': end_date.isoformat() if end_date else None,
+        },
+    )
+    try:
+        result = generate_personalized_insights(
+            user,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        for item in result['insights']:
+            fingerprint_payload = json.dumps(
+                {
+                    'category': item['source'],
+                    'type': item['type'],
+                    'title': item['title'],
+                    'description': item['what_was_observed'],
+                    'evidence': item['supporting_records'],
+                    'engine_version': '1',
+                },
+                sort_keys=True,
+                separators=(',', ':'),
+            )
+            fingerprint = hashlib.sha256(fingerprint_payload.encode()).hexdigest()
+            WellnessInsight.objects.get_or_create(
+                user=user,
+                fingerprint=fingerprint,
+                period_start=date.fromisoformat(item['period']['start_date']),
+                period_end=date.fromisoformat(item['period']['end_date']),
+                defaults={
+                    'category': item['source'],
+                    'insight_type': item['type'],
+                    'title': item['title'],
+                    'description': item['what_was_observed'],
+                    'evidence': item['supporting_records'],
+                    'data_sufficiency': item['data_sufficiency'],
+                    'recommended_next_step': item['recommended_next_step'],
+                    'engine_version': '1',
+                },
+            )
+
+        persisted = list(
+            WellnessInsight.objects.filter(
+                user=user,
+                period_start=date.fromisoformat(result['period']['start_date']),
+                period_end=date.fromisoformat(result['period']['end_date']),
+                is_dismissed=False,
+            ).order_by('-created_at')
+        )
+        result['insights'] = [
+            {
+                'id': str(item.pk),
+                'source': item.category,
+                'type': item.insight_type,
+                'title': item.title,
+                'what_was_observed': item.description,
+                'period': {
+                    'start_date': item.period_start.isoformat(),
+                    'end_date': item.period_end.isoformat(),
+                },
+                'supporting_records': item.evidence,
+                'data_sufficiency': item.data_sufficiency,
+                'recommended_next_step': item.recommended_next_step,
+                'is_read': item.is_read,
+            }
+            for item in persisted
+        ]
+    except Exception:
+        run.execution_status = 'failed'
+        run.error_details = 'analysis_failed'
+        run.completed_at = timezone.now()
+        run.save(update_fields=('execution_status', 'error_details', 'completed_at'))
+        raise
+
+    run.execution_status = 'succeeded'
+    run.analysis_period = result['period']
+    run.completed_at = timezone.now()
+    run.save(update_fields=('execution_status', 'analysis_period', 'completed_at'))
+    return result

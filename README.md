@@ -62,10 +62,11 @@ Zenalyze is a full-stack **mental health & wellness platform** built with **Djan
 - Session history and completion tracking
 
 ### 💬 AI Chat Assistant
-- 24/7 AI companion for emotional support
-- Sentiment analysis on user messages
-- Personalized coping strategy suggestions
-- Crisis detection with escalation paths
+- Authenticated, user-owned conversations with server-side safety routing
+- Deterministic, evidence-linked wellness analysis and recommendations
+- Optional OpenAI-compatible provider, disabled until configured and enabled
+- Explicit user consent before chat content or relevant structured summaries leave the app
+- Crisis support guidance routes users to verified resources; it does not automatically contact a responder
 
 ### 👥 Community
 - Anonymous and named community posts
@@ -98,6 +99,36 @@ Zenalyze is a full-stack **mental health & wellness platform** built with **Djan
 | **Local Dev DB** | SQLite (automatic fallback) |
 | **ORM** | Django ORM |
 | **Authentication** | Django Auth + Custom User Model |
+
+## Wellness AI privacy and deployment
+
+The Wellness AI API is available under `/api/wellness-ai/`. Apply the reviewed Django
+migrations with `python manage.py migrate` before enabling the API in a deployed
+environment. The analysis engines operate on the signed-in user's structured mood,
+stress, emotion, sleep, energy, exercise, and goal-progress records. They do not read
+journal text, peer chats, counselling messages, or session notes.
+For a release sequence and smoke-test list, see the
+[Wellness AI deployment checklist](./WELLNESS_AI_DEPLOYMENT_CHECKLIST.md).
+
+The in-app assistant remains useful with the external language-model provider
+disabled: it can route requests to narrowly scoped, deterministic analysis and show
+platform help. To configure an optional OpenAI-compatible chat-completions provider,
+set `WELLNESS_AI_ENABLED=True`, `WELLNESS_AI_PROVIDER_URL`, `WELLNESS_AI_API_KEY`,
+`WELLNESS_AI_MODEL`, and optionally `WELLNESS_AI_TIMEOUT_SECONDS` as server-side
+environment variables. Never expose the API key to the browser. Users must explicitly
+opt in before their chat messages and relevant structured summaries are sent to the
+provider; withdrawing consent stops subsequent external calls. If the provider is
+unconfigured, unavailable, or returns an invalid response, the app uses a deterministic
+fallback. The deterministic analysis APIs do not depend on the provider.
+
+Users can delete individual conversations, dismiss insights, withdraw consent, or
+delete their assistant and insight records from the assistant screen. The deletion
+action retains a minimal audit event confirming that deletion occurred. Urgent
+conversation language displays crisis guidance and platform resource links; it does
+not notify counsellors or emergency services automatically. Review the crisis
+workflow with qualified professionals and applicable Kenyan data-protection counsel
+before production use. Provider configuration and live service status must be tested
+in the actual deployment environment.
 | **Image Processing** | Pillow 12.3.0 |
 | **DB Driver** | psycopg2-binary |
 | **Environment Config** | python-dotenv |

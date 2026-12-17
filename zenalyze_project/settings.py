@@ -166,6 +166,13 @@ INSTALLED_APPS = [
     'apps.notifications.apps.NotificationsConfig',
 ]
 
+REST_FRAMEWORK = {
+    'EXCEPTION_HANDLER': 'apps.wellness_ai.exceptions.wellness_ai_exception_handler',
+    'DEFAULT_THROTTLE_RATES': {
+        'wellness_ai': '60/hour',
+    },
+}
+
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',

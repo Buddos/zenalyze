@@ -248,7 +248,17 @@ def login_view(request):
     if request.user.is_authenticated:
         return redirect(_post_login_redirect_target(request.user))
 
-    next_url = request.GET.get('next', '')
+    next_url = request.GET.get('next', request.POST.get('next', '')).strip()
+    if next_url and (
+        not next_url.startswith('/')
+        or next_url.startswith('//')
+        or not url_has_allowed_host_and_scheme(
+            next_url,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        )
+    ):
+        next_url = ''
     role_mode = request.GET.get('role', request.POST.get('role_mode', '')).strip()
 
     if request.method == 'POST':
@@ -365,6 +375,7 @@ def login_view(request):
     return render(request, 'accounts/login.html', {
         'google_client_id': settings.GOOGLE_CLIENT_ID,
         'role_mode': role_mode,
+        'next_url': next_url,
     })
 
 
@@ -596,8 +607,6 @@ def register_view(request):
 def supabase_confirm_view(request):
     token_hash = request.GET.get('token_hash', '').strip()
     token_type = request.GET.get('type', '').strip()
-    next_url = request.GET.get('next', '/').strip() or '/'
-
     if (
         not token_hash
         or len(token_hash) > 2048
@@ -606,23 +615,28 @@ def supabase_confirm_view(request):
         messages.error(request, 'This email confirmation link is invalid or incomplete.')
         return redirect('accounts:login')
 
-    if (
-        not url_has_allowed_host_and_scheme(
-            next_url,
-            allowed_hosts={request.get_host()},
-            require_https=request.is_secure(),
-        )
-        or next_url.startswith('//')
-    ):
-        next_url = '/'
-
     try:
         auth_response = supabase_auth.verify_otp(token_hash, token_type)
-        user, status_message = _finish_supabase_login(
-            request,
-            auth_response,
-            action='email_confirm',
-        )
+        if token_type == 'recovery':
+            user, status_message = _finish_supabase_login(
+                request,
+                auth_response,
+                action='email_confirm',
+            )
+        else:
+            auth_user = _auth_user_from_response(auth_response)
+            if _auth_user_is_verified(auth_user):
+                user = _sync_supabase_user(auth_user, verified=True)
+                UserActivityLog.objects.create(
+                    user=user,
+                    action='email_confirm',
+                    ip_address=request.META.get('REMOTE_ADDR'),
+                    user_agent=request.META.get('HTTP_USER_AGENT', '')[:500],
+                )
+                status_message = ''
+            else:
+                user = None
+                status_message = 'Please confirm your email address before signing in.'
     except supabase_auth.SupabaseAuthError as error:
         logger.warning(
             'Supabase email confirmation failed (code=%s status=%s): %s',
@@ -642,8 +656,17 @@ def supabase_confirm_view(request):
             request.session['_supabase_recovery_access_token'] = access_token
             messages.success(request, 'Your reset link is confirmed. Choose a new password to continue.')
             return redirect('accounts:reset_password')
-        messages.success(request, 'Your email is confirmed. You are now signed in.')
-        return redirect(_post_login_redirect_target(user, next_url))
+        if user.role == 'therapist' and not (user.is_superuser or user.is_staff):
+            messages.success(
+                request,
+                'Your email is confirmed. Your counsellor account will be available after administrator approval.',
+            )
+            return redirect('/auth/login/?role=therapist')
+
+        messages.success(request, 'Your email is confirmed. Please sign in to continue.')
+        login_url = reverse('accounts:login')
+        dashboard_url = reverse('wellness:dashboard')
+        return redirect(f'{login_url}?{urlencode({"next": dashboard_url})}')
 
     messages.warning(request, status_message)
     return redirect('accounts:login')

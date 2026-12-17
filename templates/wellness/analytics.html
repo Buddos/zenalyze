@@ -135,7 +135,7 @@
 {% endblock %}
 
 {% block dashboard_content %}
-<div class="container-fluid wellness-insights" data-wellness-insights>
+<div class="container-fluid wellness-insights" data-wellness-insights data-period-days="{{ period_days }}">
     <header class="wellness-hero">
         <div>
             <h1>Wellness &amp; Insights</h1>
@@ -444,6 +444,18 @@
             </div>
             {% endif %}
         </div>
+        <section class="wellness-panel mt-4" aria-labelledby="ai-recommendations-heading">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                <div>
+                    <h3 id="ai-recommendations-heading">More personalized support options</h3>
+                    <p class="small text-secondary mb-0">Optional suggestions from the Wellness AI API, based on your structured records and published platform resources.</p>
+                </div>
+                <a href="{% url 'community:ai_chat' %}" class="btn btn-outline-primary btn-sm rounded-pill">Ask Zenalyze AI</a>
+            </div>
+            <div class="mt-3" data-api-recommendations aria-live="polite">
+                <p class="small text-secondary">Loading personalized options...</p>
+            </div>
+        </section>
     </section>
 
     <section id="panel-mood" class="wellness-panel" role="tabpanel" aria-labelledby="tab-mood" tabindex="0" data-panel="mood" hidden>
@@ -509,11 +521,23 @@
             <div class="wellness-empty"><i class="bi bi-heart-pulse fs-3" aria-hidden="true"></i><p>No structured wellness records are available for this period.</p></div>
         {% endif %}
         <p class="small text-secondary mt-3 mb-0">Free-text triggers, journal entries and gratitude notes are not analyzed on this page.</p>
+        <section class="wellness-panel mt-4" aria-labelledby="ai-trend-heading">
+            <h3 id="ai-trend-heading">Recorded wellness trends</h3>
+            <p class="small text-secondary">Comparisons use available ratings; missing check-ins are shown as gaps and are not treated as negative results.</p>
+            <div data-api-trends aria-live="polite"><p class="small text-secondary">Loading trend analysis...</p></div>
+        </section>
     </section>
 
     <section id="panel-insights" class="wellness-panel" role="tabpanel" aria-labelledby="tab-insights" tabindex="0" data-panel="insights" hidden>
         <h2>Personal wellness insights</h2>
         <p class="small text-muted mt-1">Transparent observations based on your structured check-ins—not a diagnosis or a substitute for professional care.</p>
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+            <button type="button" class="btn btn-primary btn-sm rounded-pill" data-generate-api-insights>Generate and save insights</button>
+            <span class="small text-secondary" data-api-insight-status role="status" aria-live="polite"></span>
+        </div>
+        <div class="wellness-observation-list mt-3" data-api-insights aria-live="polite">
+            <p class="small text-secondary">Generate insights to save evidence-linked observations for this period.</p>
+        </div>
         {% if observations %}
             <div class="wellness-observation-list mt-3">
                 {% for item in observations %}
@@ -714,6 +738,168 @@
 
         document.addEventListener('DOMContentLoaded', initializeWellnessInsights);
         document.addEventListener('zenalyze:page:loaded', initializeWellnessInsights);
+    })();
+</script>
+<script>
+    (function() {
+        function initializeWellnessAISections() {
+            const root = document.querySelector('[data-wellness-insights]');
+            if (!root || root.dataset.aiSectionsInitialized === 'true') return;
+            root.dataset.aiSectionsInitialized = 'true';
+            const periodDays = Number(root.dataset.periodDays || 30);
+            const apiRoot = '/api/wellness-ai/';
+            const params = new URLSearchParams();
+            const end = new Date();
+            const start = new Date(end);
+            start.setDate(start.getDate() - periodDays + 1);
+            function dateValue(value) {
+                return value.getFullYear() + '-' +
+                    String(value.getMonth() + 1).padStart(2, '0') + '-' +
+                    String(value.getDate()).padStart(2, '0');
+            }
+            params.set('start_date', dateValue(start));
+            params.set('end_date', dateValue(end));
+
+            function csrfToken() {
+                const match = document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);
+                return match ? decodeURIComponent(match[1]) : '';
+            }
+            async function api(path, options) {
+                const requestOptions = Object.assign({ credentials: 'same-origin' }, options || {});
+                requestOptions.headers = Object.assign({ 'Accept': 'application/json' }, requestOptions.headers || {});
+                if (requestOptions.body) {
+                    requestOptions.headers['Content-Type'] = 'application/json';
+                    requestOptions.headers['X-CSRFToken'] = csrfToken();
+                }
+                const response = await fetch(apiRoot + path, requestOptions);
+                if (!response.ok) {
+                    let detail = 'Unable to load Wellness AI data.';
+                    try {
+                        const payload = await response.json();
+                        detail = payload.detail || detail;
+                    } catch (_) {}
+                    throw new Error(detail);
+                }
+                return response.status === 204 ? null : response.json();
+            }
+            function element(tag, className, text) {
+                const node = document.createElement(tag);
+                if (className) node.className = className;
+                if (text) node.textContent = text;
+                return node;
+            }
+
+            const recommendations = root.querySelector('[data-api-recommendations]');
+            api('recommendations/?' + params.toString()).then(function(payload) {
+                recommendations.replaceChildren();
+                if (!payload.recommendations.length) {
+                    recommendations.appendChild(element('p', 'small text-secondary', 'There are no specific suggestions for this period. Browse activities or support options whenever you choose.'));
+                    return;
+                }
+                payload.recommendations.forEach(function(item) {
+                    const card = element('article', 'wellness-recommendation');
+                    card.appendChild(element('h4', 'h6 fw-bold', item.title));
+                    card.appendChild(element('p', 'mb-2', item.description));
+                    card.appendChild(element('p', 'small text-secondary', item.reason));
+                    const link = element('a', 'btn btn-sm btn-outline-primary rounded-pill', 'Explore');
+                    if (item.href && item.href.startsWith('/') && !item.href.startsWith('//')) {
+                        link.href = item.href;
+                        card.appendChild(link);
+                    }
+                    card.appendChild(element('span', 'badge bg-light text-secondary ms-2', item.status));
+                    if (item.status === 'suggested') {
+                        [['complete', 'Mark completed'], ['dismiss', 'Not for me']].forEach(function(action) {
+                            const button = element('button', 'btn btn-sm btn-link', action[1]);
+                            button.type = 'button';
+                            button.addEventListener('click', async function() {
+                                button.disabled = true;
+                                try {
+                                    await api('recommendations/' + item.id + '/' + action[0] + '/', { method: 'POST', body: '{}' });
+                                    card.querySelector('.badge').textContent = action[0] === 'complete' ? 'completed' : 'dismissed';
+                                    button.remove();
+                                } catch (error) {
+                                    button.disabled = false;
+                                    button.title = error.message;
+                                }
+                            });
+                            card.appendChild(button);
+                        });
+                    }
+                    recommendations.appendChild(card);
+                });
+            }).catch(function(error) {
+                recommendations.replaceChildren(element('p', 'small text-danger', error.message));
+            });
+
+            const trends = root.querySelector('[data-api-trends]');
+            api('trends/?' + params.toString()).then(function(payload) {
+                trends.replaceChildren();
+                const list = element('ul', 'list-group list-group-flush');
+                payload.trends.forEach(function(item) {
+                    const row = element('li', 'list-group-item px-0');
+                    const title = element('strong', '', item.metric.replaceAll('_', ' ') + ': ');
+                    row.appendChild(title);
+                    row.appendChild(document.createTextNode(item.status.replaceAll('_', ' ') + ' — ' + item.evidence));
+                    list.appendChild(row);
+                });
+                trends.appendChild(list);
+                if (payload.missing_check_in_periods.length) {
+                    trends.appendChild(element('p', 'small text-secondary mt-2', payload.missing_check_in_periods.length + ' gap period(s) in this range. Gaps are not interpreted as negative outcomes.'));
+                }
+            }).catch(function(error) {
+                trends.replaceChildren(element('p', 'small text-danger', error.message));
+            });
+
+            const insightList = root.querySelector('[data-api-insights]');
+            const insightStatus = root.querySelector('[data-api-insight-status]');
+            root.querySelector('[data-generate-api-insights]').addEventListener('click', async function(event) {
+                const button = event.currentTarget;
+                button.disabled = true;
+                insightStatus.textContent = 'Analyzing your structured records...';
+                try {
+                    const payload = await api('insights/?' + params.toString(), { method: 'POST', body: '{}' });
+                    insightList.replaceChildren();
+                    if (!payload.insights.length) {
+                        insightList.appendChild(element('p', 'small text-secondary', 'There is not enough information in this period to identify a pattern.'));
+                    }
+                    payload.insights.forEach(function(item) {
+                        const card = element('article', 'wellness-observation');
+                        card.appendChild(element('h3', '', item.title));
+                        card.appendChild(element('p', '', item.what_was_observed));
+                        const evidence = item.supporting_records || {};
+                        const sufficiency = item.data_sufficiency || {};
+                        card.appendChild(element('div', 'wellness-observation-meta', 'Evidence: ' + (evidence.evidence_count || 0) + ' records · Data sufficiency: ' + (sufficiency.level || 'unknown')));
+                        card.appendChild(element('div', 'wellness-observation-meta mt-2', 'Possible next step: ' + item.recommended_next_step));
+                        if (item.id) {
+                            const dismiss = element('button', 'btn btn-sm btn-link px-0', 'Dismiss insight');
+                            dismiss.type = 'button';
+                            dismiss.addEventListener('click', async function() {
+                                dismiss.disabled = true;
+                                try {
+                                    await api('insights/' + item.id + '/', {
+                                        method: 'PATCH',
+                                        body: JSON.stringify({ is_read: true, is_dismissed: true })
+                                    });
+                                    card.remove();
+                                } catch (error) {
+                                    dismiss.disabled = false;
+                                    dismiss.title = error.message;
+                                }
+                            });
+                            card.appendChild(dismiss);
+                        }
+                        insightList.appendChild(card);
+                    });
+                    insightStatus.textContent = 'Evidence-linked insights saved for this period. No external provider was used.';
+                } catch (error) {
+                    insightStatus.textContent = error.message;
+                } finally {
+                    button.disabled = false;
+                }
+            });
+        }
+        document.addEventListener('DOMContentLoaded', initializeWellnessAISections);
+        document.addEventListener('zenalyze:page:loaded', initializeWellnessAISections);
     })();
 </script>
 {% endblock %}

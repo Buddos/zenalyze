@@ -31,6 +31,7 @@ urlpatterns = [
     path('', include('apps.therapists.urls')),
     path('pro/', include('apps.professional_portal.urls')),
     path('', include('apps.notifications.urls')),
+    path('api/wellness-ai/', include('apps.wellness_ai.urls')),
 
     # Django Admin site
     path('admin/', admin.site.urls),

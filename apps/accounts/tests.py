@@ -418,12 +418,37 @@ class AccountRegistrationTests(TestCase):
             confirmation = self.client.get(
                 f'{reverse("accounts:confirm")}?token_hash=test-token-hash&type=email&next=%2Fdashboard%2F'
             )
-        self.assertRedirects(confirmation, reverse('wellness:dashboard'), fetch_redirect_response=False)
+        login_url = f'{reverse("accounts:login")}?next=%2Fdashboard%2F'
+        self.assertRedirects(confirmation, login_url, fetch_redirect_response=False)
         verify_otp.assert_called_once_with('test-token-hash', 'email')
 
         user.refresh_from_db()
         self.assertTrue(user.is_active)
         self.assertTrue(user.email_verified)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+        login_page = self.client.get(login_url)
+        self.assertEqual(login_page.status_code, 200)
+        self.assertContains(login_page, 'Your email is confirmed. Please sign in to continue.')
+        self.assertContains(login_page, f'name="next" value="{reverse("wellness:dashboard")}"')
+        with patch(
+            'apps.accounts.views.supabase_auth.sign_in_with_password',
+            return_value={
+                'user': {
+                    'id': auth_id,
+                    'email': user.email,
+                    'email_confirmed_at': '2026-01-01T00:00:00Z',
+                },
+                'access_token': 'signed-in-session-token',
+            },
+        ) as sign_in:
+            signed_in = self.client.post(reverse('accounts:login'), {
+                'username': user.email,
+                'password': 'safe-test-pass-123',
+                'next': reverse('wellness:dashboard'),
+            })
+        sign_in.assert_called_once_with(user.email, 'safe-test-pass-123')
+        self.assertRedirects(signed_in, reverse('wellness:dashboard'), fetch_redirect_response=False)
         self.assertEqual(str(user.pk), self.client.session['_auth_user_id'])
         self.assertEqual(self.client.get(reverse('wellness:dashboard')).status_code, 200)
 
@@ -464,7 +489,11 @@ class AccountRegistrationTests(TestCase):
         confirmation = self.client.get(
             f'{reverse("accounts:confirm")}?token_hash=counsellor-token&type=email'
         )
-        self.assertRedirects(confirmation, reverse('accounts:login'), fetch_redirect_response=False)
+        self.assertRedirects(
+            confirmation,
+            '/auth/login/?role=therapist',
+            fetch_redirect_response=False,
+        )
 
         user.refresh_from_db()
         self.assertTrue(user.email_verified)

@@ -121,6 +121,7 @@
             <form method="POST" action="{% url 'accounts:login' %}">
                 {% csrf_token %}
                 {% if role_mode %}<input type="hidden" name="role_mode" value="{{ role_mode }}">{% endif %}
+                {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
                 <div class="mb-3">
                     <label class="form-label" for="username">Username or Email</label>
                     <input type="text" class="form-control" id="username" name="username" value="{{ form_data.username|default:'' }}" placeholder="e.g. bonnie or bonnie@zenalyze.com" required autofocus>
