@@ -574,8 +574,8 @@ def register_view(request):
 
             messages.success(
                 request,
-                f"A confirmation email has been sent to {email}. "
-                "Please confirm your email before signing in.",
+                "A confirmation email was sent. Check your inbox or spam folder, then "
+                "confirm your email before signing in.",
             )
             return redirect('accounts:login')
             

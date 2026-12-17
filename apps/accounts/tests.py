@@ -360,9 +360,10 @@ class AccountRegistrationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(
             response,
-            'A confirmation email has been sent to signup-confirmation@example.test',
+            'A confirmation email was sent. Check your inbox or spam folder, then '
+            'confirm your email before signing in.',
         )
-        self.assertContains(response, 'Please confirm your email before signing in.')
+        self.assertNotContains(response, 'signup-confirmation@example.test')
         user = User.objects.get(username='signup-confirmation-test')
         self.assertEqual(user.email, 'signup-confirmation@example.test')
         self.assertFalse(user.has_usable_password())
