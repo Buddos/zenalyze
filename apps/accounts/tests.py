@@ -81,6 +81,15 @@ class UserProfileDropdownTests(TestCase):
             self.assertContains(response, label)
         self.assertNotContains(response, 'Full History')
 
+    def test_account_settings_explains_record_controls_and_deletion_requests(self):
+        response = self.client.get(reverse('accounts:settings'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Generate a private wellness summary')
+        self.assertContains(response, reverse('wellness:report'))
+        self.assertContains(response, reverse('core:contact'))
+        self.assertNotContains(response, 'permanently wipe your account')
+
     def test_theme_preference_api_persists_each_supported_mode(self):
         for theme in ('light', 'dark', 'auto'):
             with self.subTest(theme=theme):
@@ -105,6 +114,7 @@ class LoginCSRFTests(TestCase):
         )
         self.client = Client(enforce_csrf_checks=True)
 
+    @override_settings(CSRF_TRUSTED_ORIGINS=['https://csrf-test.example.test'])
     def test_login_form_posts_its_csrf_token_and_is_not_cacheable(self):
         response = self.client.get(reverse('accounts:login'), secure=True)
 
@@ -118,7 +128,7 @@ class LoginCSRFTests(TestCase):
             'username': self.user.username,
             'password': 'safe-test-pass-123',
             'csrfmiddlewaretoken': token_match.group(1).decode(),
-        }, secure=True, HTTP_ORIGIN='https://zenalyze-six.vercel.app')
+        }, secure=True, HTTP_ORIGIN='https://csrf-test.example.test')
 
         self.assertEqual(post_response.status_code, 302)
         self.assertEqual(post_response.url, reverse('wellness:dashboard'))

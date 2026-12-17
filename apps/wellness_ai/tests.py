@@ -15,6 +15,8 @@ from apps.wellness.models import (
     WellnessGoalProgressSnapshot,
     WellnessRecommendationFeedback,
 )
+from apps.administration.models import CrisisResource
+from apps.therapists.models import Therapist
 from apps.wellness_ai.engines.mood_analyzer import (
     _build_analysis,
     _percentage_change,
@@ -41,6 +43,7 @@ from apps.wellness_ai.services.goal_progress_service import (
     record_goal_progress,
 )
 from apps.wellness_ai.services.wellness_calendar_service import get_wellness_calendar
+from apps.wellness_ai.services.support_service import get_professional_support_summary
 
 
 User = get_user_model()
@@ -108,6 +111,11 @@ class MoodAnalyzerTests(TestCase):
         self.assertEqual(result['period_comparison']['difference'], 3.0)
         self.assertEqual(result['period_comparison']['percentage_change'], 75.0)
         self.assertEqual(result['trend_direction'], 'increasing')
+        self.assertTrue(any(
+            item['type'] == 'recorded_trend'
+            and 'are trending upward' in item['text']
+            for item in result['observations']
+        ))
         self.assertEqual(len(result['daily_summaries']), 3)
         self.assertEqual(len(result['weekly_summaries']), 2)
         self.assertEqual(len(result['monthly_summaries']), 1)
@@ -260,6 +268,27 @@ class StressAnalyzerTests(TestCase):
         self.assertEqual(len(result['daily_summaries']), 3)
         self.assertEqual(len(result['weekly_summaries']), 2)
         self.assertEqual(len(result['monthly_summaries']), 1)
+
+    def test_decreasing_stress_trend_uses_clear_directional_wording(self):
+        start = date(2026, 1, 1)
+        for offset, stress in enumerate((8, 6, 4)):
+            self.create_entry(
+                self.user,
+                start + timedelta(days=offset),
+                stress,
+            )
+
+        result = analyze_stress(
+            self.user,
+            start_date=start,
+            end_date=start + timedelta(days=2),
+        )
+
+        self.assertTrue(any(
+            item['type'] == 'recorded_trend'
+            and 'are trending downward' in item['text']
+            for item in result['observations']
+        ))
 
     def test_trigger_categories_repeated_stress_and_associations_are_descriptive(self):
         records = (
@@ -648,6 +677,30 @@ class LifestyleAnalyzerTests(TestCase):
         self.assertEqual(result['daily_summaries'][0]['activity']['completed_session_count'], 1)
         self.assertEqual(result['daily_summaries'][1]['record_count'], 1)
         self.assertEqual(result['data_sufficiency']['level'], 'insufficient')
+
+    def test_decreasing_lifestyle_trend_uses_clear_directional_wording(self):
+        start = date(2026, 9, 10)
+        for offset, rating in enumerate((5, 3, 1)):
+            self.create_entry(
+                self.user,
+                start + timedelta(days=offset),
+                mood=5,
+                stress=5,
+                sleep=rating,
+                energy=rating,
+            )
+
+        result = analyze_lifestyle(
+            self.user,
+            start_date=start,
+            end_date=start + timedelta(days=2),
+        )
+
+        self.assertTrue(any(
+            item['type'] == 'recorded_trend'
+            and 'are trending downward' in item['text']
+            for item in result['observations']
+        ))
 
     def test_user_scope_authentication_and_invalid_options(self):
         other_user = User.objects.create_user(
@@ -1240,3 +1293,89 @@ class WellnessCalendarServiceTests(TestCase):
                 month=date(self.month.year, self.month.month, 2),
                 today=self.today,
             )
+
+
+class ProfessionalSupportServiceTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='support-service-user',
+            email='support-service@example.test',
+            password='safe-test-pass-123',
+        )
+        CrisisResource.objects.create(
+            resource_name='Test crisis line',
+            phone_number='1199',
+            is_active=True,
+        )
+        counsellor_user = User.objects.create_user(
+            username='support-counsellor',
+            email='support-counsellor@example.test',
+            password='safe-test-pass-123',
+            role='therapist',
+        )
+        Therapist.objects.create(
+            user=counsellor_user,
+            name='Test Counsellor',
+            is_verified=True,
+            is_active=True,
+        )
+
+    def test_repeated_low_mood_and_elevated_stress_suggest_support(self):
+        for _ in range(3):
+            MoodEntry.objects.create(
+                user=self.user,
+                mood_score=3,
+                stress_level=8,
+            )
+
+        result = get_professional_support_summary(
+            self.user,
+            immediate_safety_concern=False,
+        )
+
+        self.assertEqual(result['level'], 'support_suggested')
+        self.assertEqual(result['evidence']['check_in_count'], 3)
+        self.assertEqual(result['evidence']['elevated_stress_count'], 3)
+        self.assertEqual(result['evidence']['low_mood_count'], 3)
+        self.assertEqual(result['available_resources']['crisis_resource_count'], 1)
+        self.assertEqual(result['available_resources']['verified_counsellor_count'], 1)
+        self.assertIn('not a clinical diagnosis', ' '.join(result['limitations']))
+
+    def test_explicit_immediate_safety_concern_is_urgent(self):
+        result = get_professional_support_summary(
+            self.user,
+            immediate_safety_concern=True,
+        )
+
+        self.assertEqual(result['level'], 'urgent')
+        self.assertIn('trusted person', result['next_step'])
+
+    def test_mood_scores_alone_do_not_create_urgent_status(self):
+        MoodEntry.objects.create(
+            user=self.user,
+            mood_score=1,
+            stress_level=10,
+        )
+        result = get_professional_support_summary(
+            self.user,
+            immediate_safety_concern=False,
+        )
+
+        self.assertNotEqual(result['level'], 'urgent')
+
+    def test_support_summary_is_user_scoped_and_requires_authentication(self):
+        other_user = User.objects.create_user(
+            username='other-support-user',
+            email='other-support@example.test',
+            password='safe-test-pass-123',
+        )
+        MoodEntry.objects.create(
+            user=other_user,
+            mood_score=1,
+            stress_level=10,
+        )
+        result = get_professional_support_summary(self.user)
+        self.assertEqual(result['evidence']['check_in_count'], 0)
+
+        with self.assertRaises(PermissionError):
+            get_professional_support_summary(AnonymousUser())

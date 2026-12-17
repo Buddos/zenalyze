@@ -443,7 +443,7 @@
         const url = new URL(link.getAttribute('href'), currentViewUrl);
         const currentUrl = new URL(currentViewUrl);
         if (url.origin !== window.location.origin) return;
-        if (url.pathname === currentUrl.pathname && url.hash) {
+        if (url.pathname === currentUrl.pathname && url.search === currentUrl.search && url.hash) {
             event.preventDefault();
             let targetId;
             try {

@@ -18,27 +18,124 @@ load_dotenv(BASE_DIR / '.env')
 # Add apps to sys.path
 sys.path.insert(0, str(BASE_DIR / 'apps'))
 
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or 'django-insecure-zenalyze-mental-wellness-platform-2026-key'
-SESSION_NOTE_ENCRYPTION_KEY = os.environ.get('SESSION_NOTE_ENCRYPTION_KEY', '')
-ANONYMOUS_CHAT_ENCRYPTION_KEY = os.environ.get('ANONYMOUS_CHAT_ENCRYPTION_KEY', '')
+IS_VERCEL = bool(os.environ.get('VERCEL'))
+
+
+def _environment_bool(name, default):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    normalized = value.strip().lower()
+    if normalized in {'1', 'true', 'yes', 'on'}:
+        return True
+    if normalized in {'0', 'false', 'no', 'off', ''}:
+        return False
+    raise ImproperlyConfigured(f'{name} must be a boolean value.')
+
+
+def _environment_csv(name):
+    return [
+        item.strip()
+        for item in os.environ.get(name, '').split(',')
+        if item.strip()
+    ]
+
+
+DEBUG = (
+    _environment_bool('VERCEL_DEBUG', False)
+    if IS_VERCEL
+    else _environment_bool('DEBUG', True)
+)
+if IS_VERCEL and DEBUG:
+    raise ImproperlyConfigured('DEBUG must be disabled on Vercel.')
+
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '').strip()
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            'Set DJANGO_SECRET_KEY to a unique, random value in production.'
+        )
+    SECRET_KEY = 'django-insecure-local-development-only-key'
+elif not DEBUG and (
+    len(SECRET_KEY) < 50
+    or len(set(SECRET_KEY)) < 5
+    or SECRET_KEY.startswith('django-insecure-')
+):
+    raise ImproperlyConfigured(
+        'DJANGO_SECRET_KEY must be at least 50 characters and contain at least five distinct characters.'
+    )
+
+SESSION_NOTE_ENCRYPTION_KEY = os.environ.get(
+    'SESSION_NOTE_ENCRYPTION_KEY',
+    '',
+).strip()
+ANONYMOUS_CHAT_ENCRYPTION_KEY = os.environ.get(
+    'ANONYMOUS_CHAT_ENCRYPTION_KEY',
+    '',
+).strip()
 LIVEKIT_URL = os.environ.get('LIVEKIT_URL', '').strip().rstrip('/')
 LIVEKIT_API_KEY = os.environ.get('LIVEKIT_API_KEY', '').strip()
 LIVEKIT_API_SECRET = os.environ.get('LIVEKIT_API_SECRET', '').strip()
 
-debug_setting = os.environ.get('VERCEL_DEBUG', 'False') if os.environ.get('VERCEL') else os.environ.get('DEBUG', 'True')
-DEBUG = debug_setting.lower() in ('true', '1', 'yes')
+if IS_VERCEL:
+    if not SESSION_NOTE_ENCRYPTION_KEY.strip():
+        raise ImproperlyConfigured(
+            'Set SESSION_NOTE_ENCRYPTION_KEY to the stable key used for therapist notes.'
+        )
+    if not ANONYMOUS_CHAT_ENCRYPTION_KEY.strip():
+        raise ImproperlyConfigured(
+            'Set ANONYMOUS_CHAT_ENCRYPTION_KEY to the stable key used for anonymous chat.'
+        )
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = _environment_csv('ALLOWED_HOSTS')
+vercel_hostname = os.environ.get('VERCEL_URL', '').strip().strip('/')
+if IS_VERCEL and vercel_hostname and vercel_hostname not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(vercel_hostname)
+if not ALLOWED_HOSTS:
+    if DEBUG:
+        ALLOWED_HOSTS = ['localhost', '127.0.0.1']
+    else:
+        raise ImproperlyConfigured(
+            'Set ALLOWED_HOSTS to the exact hostnames served by this deployment.'
+        )
+if not DEBUG and any(
+    '*' in host or host.startswith('.')
+    for host in ALLOWED_HOSTS
+):
+    raise ImproperlyConfigured(
+        'Use exact hostnames in ALLOWED_HOSTS; wildcard hosts are not allowed in production.'
+    )
 
 # CSRF trusted origins — required for Vercel / any HTTPS reverse-proxy
-CSRF_TRUSTED_ORIGINS = [
-    'https://zenalyze-six.vercel.app',
-    'https://zenalyze-peach.vercel.app',
-    'https://*.vercel.app',
-    'http://localhost:8000',
-    'http://127.0.0.1:8000',
-]
+CSRF_TRUSTED_ORIGINS = _environment_csv('CSRF_TRUSTED_ORIGINS')
+if not CSRF_TRUSTED_ORIGINS and DEBUG:
+    CSRF_TRUSTED_ORIGINS = [
+        'http://localhost:8000',
+        'http://127.0.0.1:8000',
+    ]
+if not DEBUG and any('*' in origin for origin in CSRF_TRUSTED_ORIGINS):
+    raise ImproperlyConfigured(
+        'Use exact origins in CSRF_TRUSTED_ORIGINS; wildcard origins are not allowed in production.'
+    )
+
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+SECURE_SSL_REDIRECT = _environment_bool('SECURE_SSL_REDIRECT', not DEBUG)
+try:
+    SECURE_HSTS_SECONDS = int(os.environ.get(
+        'SECURE_HSTS_SECONDS',
+        '31536000' if not DEBUG else '0',
+    ))
+except ValueError as error:
+    raise ImproperlyConfigured('SECURE_HSTS_SECONDS must be an integer.') from error
+if SECURE_HSTS_SECONDS < 0:
+    raise ImproperlyConfigured('SECURE_HSTS_SECONDS cannot be negative.')
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _environment_bool(
+    'SECURE_HSTS_INCLUDE_SUBDOMAINS',
+    False,
+)
+SECURE_HSTS_PRELOAD = _environment_bool('SECURE_HSTS_PRELOAD', False)
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = 'same-origin'
 CSRF_COOKIE_SECURE = not DEBUG
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SAMESITE = 'Lax'
@@ -107,19 +204,20 @@ WSGI_APPLICATION = 'zenalyze_project.wsgi.application'
 # Otherwise, fall back gracefully to local SQLite for development.
 DATABASE_URL = os.environ.get('DATABASE_URL')
 SUPABASE_DB_PASSWORD = os.environ.get('SUPABASE_DB_PASSWORD')
-IS_VERCEL = bool(os.environ.get('VERCEL'))
 
 if DATABASE_URL:
     import dj_database_url
     DATABASES = {
         'default': dj_database_url.config(
             default=DATABASE_URL,
-            conn_max_age=600,
+            conn_max_age=0 if IS_VERCEL else 600,
             conn_health_checks=True,
         )
     }
     if DATABASES['default'].get('ENGINE') == 'django.db.backends.postgresql':
         DATABASES['default'].setdefault('DISABLE_SERVER_SIDE_CURSORS', True)
+        if IS_VERCEL:
+            DATABASES['default'].setdefault('OPTIONS', {})['sslmode'] = 'require'
 elif SUPABASE_DB_PASSWORD:
     SUPABASE_DB_HOST = os.environ.get('SUPABASE_DB_HOST')
     SUPABASE_DB_USER = os.environ.get('SUPABASE_DB_USER')
@@ -137,6 +235,9 @@ elif SUPABASE_DB_PASSWORD:
             'PASSWORD': SUPABASE_DB_PASSWORD,
             'HOST': SUPABASE_DB_HOST,
             'PORT': os.environ.get('SUPABASE_DB_PORT', '6543'),
+            'CONN_MAX_AGE': 0 if IS_VERCEL else 600,
+            'CONN_HEALTH_CHECKS': True,
+            'OPTIONS': {'sslmode': 'require'} if IS_VERCEL else {},
         }
     }
 else:
@@ -154,10 +255,20 @@ if IS_VERCEL and DATABASES['default']['ENGINE'] != 'django.db.backends.postgresq
     )
 
 # Supabase API Configuration
-SUPABASE_URL = os.environ.get('SUPABASE_URL') or 'https://cpmjwdmjgkqxehjkvhgb.supabase.co'
-SUPABASE_ANON_KEY = os.environ.get('SUPABASE_ANON_KEY') or os.environ.get('SUPABASE_PUBLISHABLE_KEY') or 'sb_publishable_XVquVHtAOOOi5UDp9N2O7w_RZCHK4uS'
-SUPABASE_PROJECT_ID = os.environ.get('SUPABASE_PROJECT_ID') or 'cpmjwdmjgkqxehjkvhgb'
+SUPABASE_URL = os.environ.get('SUPABASE_URL', '').strip().rstrip('/')
+SUPABASE_ANON_KEY = (
+    os.environ.get('SUPABASE_ANON_KEY')
+    or os.environ.get('SUPABASE_PUBLISHABLE_KEY')
+    or ''
+).strip()
+SUPABASE_PROJECT_ID = os.environ.get('SUPABASE_PROJECT_ID', '').strip()
 SUPABASE_AUTH_REDIRECT_URL = os.environ.get('SUPABASE_AUTH_REDIRECT_URL', '').strip()
+if IS_VERCEL and (not SUPABASE_URL or not SUPABASE_ANON_KEY):
+    raise ImproperlyConfigured(
+        'Set SUPABASE_URL and SUPABASE_ANON_KEY (or SUPABASE_PUBLISHABLE_KEY) on Vercel.'
+    )
+if IS_VERCEL and not SUPABASE_URL.startswith('https://'):
+    raise ImproperlyConfigured('SUPABASE_URL must use HTTPS on Vercel.')
 
 # Google Identity Services uses a public OAuth client ID in the browser.
 GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
@@ -225,19 +336,34 @@ GMAIL_APP_PASSWORD = os.environ.get('GMAIL_APP_PASSWORD', '').strip()
 EMAIL_HOST = os.environ.get('EMAIL_HOST', '').strip()
 if not EMAIL_HOST and GMAIL_USER and GMAIL_APP_PASSWORD:
     EMAIL_HOST = 'smtp.gmail.com'
-EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
-EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'True').lower() in ('1', 'true', 'yes')
+try:
+    EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+except ValueError as error:
+    raise ImproperlyConfigured('EMAIL_PORT must be an integer.') from error
+EMAIL_USE_TLS = _environment_bool('EMAIL_USE_TLS', True)
 EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '').strip() or GMAIL_USER
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '').strip() or GMAIL_APP_PASSWORD
-DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', '').strip() or GMAIL_USER or 'Zenalyze <noreply@zenalyze.app>'
-EMAIL_USE_SSL = os.environ.get('EMAIL_USE_SSL', 'False').lower() in ('1', 'true', 'yes')
+DEFAULT_FROM_EMAIL = (
+    os.environ.get('DEFAULT_FROM_EMAIL', '').strip()
+    or EMAIL_HOST_USER
+    or 'Zenalyze <noreply@zenalyze.app>'
+)
+EMAIL_USE_SSL = _environment_bool('EMAIL_USE_SSL', False)
 if EMAIL_USE_TLS and EMAIL_USE_SSL:
     raise ImproperlyConfigured('Set only one of EMAIL_USE_TLS or EMAIL_USE_SSL.')
 if EMAIL_PORT == 587 and EMAIL_USE_SSL:
     raise ImproperlyConfigured('Port 587 requires STARTTLS; set EMAIL_USE_TLS=True and EMAIL_USE_SSL=False.')
+if not DEBUG and not ('test' in sys.argv) and not (
+    EMAIL_HOST and EMAIL_HOST_USER and EMAIL_HOST_PASSWORD
+):
+    raise ImproperlyConfigured(
+        'Configure SMTP credentials for Django transactional email; the console backend is development-only.'
+    )
+if not DEBUG and not ('test' in sys.argv) and not (EMAIL_USE_TLS or EMAIL_USE_SSL):
+    raise ImproperlyConfigured('Enable TLS or SSL for production SMTP.')
 if 'test' in sys.argv:
     EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
-elif EMAIL_HOST:
+elif EMAIL_HOST and EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
     EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 else:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'

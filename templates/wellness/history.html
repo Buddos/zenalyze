@@ -86,6 +86,10 @@
                                     data-note="{{ act.mood_entry.journal_entry|default:'' }}">
                                 <i class="bi bi-pencil-square me-1"></i>Edit
                             </button>
+                            <form method="post" action="{% url 'wellness:delete_mood' act.mood_entry.id %}" onsubmit="return confirm('Delete this mood check-in? This cannot be undone.');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-2 py-0">Delete</button>
+                            </form>
                             {% endif %}
                         </div>
                     </div>

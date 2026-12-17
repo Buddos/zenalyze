@@ -21,3 +21,4 @@ media/
 .idea/
 .vercel
 .env*
+/private_key.pem

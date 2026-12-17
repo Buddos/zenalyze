@@ -342,12 +342,13 @@ def _build_analysis(
         if result['direction'] not in ('increasing', 'decreasing'):
             continue
         label = 'Sleep quality' if field == 'sleep_quality' else 'Energy'
+        trend_word = 'upward' if result['direction'] == 'increasing' else 'downward'
         observations.append({
             'type': 'recorded_trend',
             'metric': field,
             'text': (
-                f'Daily recorded {label.lower()} averages show an '
-                f'{result["direction"]} pattern of '
+                f'Daily recorded {label.lower()} averages are trending '
+                f'{trend_word} by '
                 f'{abs(result["slope_points_per_day"]):g} points per day.'
             ),
             'evidence_count': sum(bool(scores) for scores in daily_ratings[field].values()),

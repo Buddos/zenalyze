@@ -145,7 +145,13 @@ class MoodStreakAndEditingTests(TestCase):
 
         self.user.refresh_from_db()
         self.assertEqual(self.user.streak_days, 2)
-        self.assertTrue(UserActivityLog.objects.filter(user=self.user, action='mood_log').exists())
+        mood_activity_details = list(
+            UserActivityLog.objects.filter(
+                user=self.user,
+                action='mood_log',
+            ).values_list('details', flat=True)
+        )
+        self.assertEqual(mood_activity_details, ['Mood check-in recorded.'] * 2)
 
         mood_page = self.client.get(reverse('wellness:mood_log'))
         self.assertContains(mood_page, '2 Day Mood Streak')
@@ -190,6 +196,8 @@ class MoodStreakAndEditingTests(TestCase):
         self.assertEqual(entry.stress_level, 3)
         self.assertEqual(entry.energy_level, 7)
         self.assertEqual(entry.journal_entry, 'Updated note after reflection')
+        activity = UserActivityLog.objects.get(user=self.user, action='mood_edit')
+        self.assertEqual(activity.details, 'Mood check-in updated.')
 
     def test_user_cannot_edit_another_users_mood_entry(self):
         other = User.objects.create_user(
@@ -201,6 +209,114 @@ class MoodStreakAndEditingTests(TestCase):
 
         response = self.client.post(reverse('wellness:edit_mood', args=[other_entry.id]), {'mood_score': '9'})
         self.assertEqual(response.status_code, 404)
+
+    def test_user_can_delete_only_their_own_mood_entry(self):
+        entry = MoodEntry.objects.create(user=self.user, mood_score=4)
+        other = User.objects.create_user(
+            username='mood-delete-other',
+            email='mood-delete-other@example.test',
+            password='safe-test-pass-123',
+        )
+        other_entry = MoodEntry.objects.create(user=other, mood_score=6)
+
+        forbidden_response = self.client.post(
+            reverse('wellness:delete_mood', args=[other_entry.pk]),
+        )
+        self.assertEqual(forbidden_response.status_code, 404)
+        self.assertTrue(MoodEntry.objects.filter(pk=other_entry.pk).exists())
+
+        response = self.client.post(
+            reverse('wellness:delete_mood', args=[entry.pk]),
+        )
+        self.assertRedirects(response, reverse('wellness:history'))
+        self.assertFalse(MoodEntry.objects.filter(pk=entry.pk).exists())
+
+
+class JournalPrivacyControlTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='journal-privacy-user',
+            email='journal-privacy@example.test',
+            password='safe-test-pass-123',
+        )
+        self.client.force_login(self.user)
+
+    def test_user_can_correct_private_journal_entry(self):
+        entry = JournalEntry.objects.create(
+            user=self.user,
+            title='Original title',
+            content='Original private reflection',
+        )
+
+        response = self.client.get(reverse('wellness:edit_journal', args=[entry.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'does not change any sharing settings.')
+
+        response = self.client.post(
+            reverse('wellness:edit_journal', args=[entry.pk]),
+            {
+                'title': 'Updated title',
+                'entry_type': 'reflection',
+                'mood': 'Calm',
+                'tags': 'rest, walking',
+                'content': 'Corrected private reflection',
+            },
+        )
+
+        self.assertRedirects(response, reverse('wellness:journal'))
+        entry.refresh_from_db()
+        self.assertEqual(entry.title, 'Updated title')
+        self.assertEqual(entry.content, 'Corrected private reflection')
+        self.assertEqual(entry.mood, 'Calm')
+        self.assertEqual(entry.tags, 'rest, walking')
+        self.assertTrue(entry.is_private)
+
+    def test_user_cannot_edit_another_users_journal_entry(self):
+        other = User.objects.create_user(
+            username='journal-privacy-other',
+            email='journal-privacy-other@example.test',
+            password='safe-test-pass-123',
+        )
+        entry = JournalEntry.objects.create(
+            user=other,
+            title='Other private title',
+            content='Other private reflection',
+        )
+
+        response = self.client.get(reverse('wellness:edit_journal', args=[entry.pk]))
+
+        self.assertEqual(response.status_code, 404)
+        entry.refresh_from_db()
+        self.assertEqual(entry.title, 'Other private title')
+
+    def test_user_can_delete_only_their_own_journal_entry(self):
+        entry = JournalEntry.objects.create(
+            user=self.user,
+            title='Private title',
+            content='Private reflection',
+        )
+        other = User.objects.create_user(
+            username='journal-delete-other',
+            email='journal-delete-other@example.test',
+            password='safe-test-pass-123',
+        )
+        other_entry = JournalEntry.objects.create(
+            user=other,
+            title='Other private title',
+            content='Other private reflection',
+        )
+
+        forbidden_response = self.client.post(
+            reverse('wellness:journal_delete', args=[other_entry.pk]),
+        )
+        self.assertEqual(forbidden_response.status_code, 404)
+        self.assertTrue(JournalEntry.objects.filter(pk=other_entry.pk).exists())
+
+        response = self.client.post(
+            reverse('wellness:journal_delete', args=[entry.pk]),
+        )
+        self.assertRedirects(response, reverse('wellness:journal'))
+        self.assertFalse(JournalEntry.objects.filter(pk=entry.pk).exists())
 
 
 class RelationshipEditingTests(TestCase):
@@ -532,6 +648,29 @@ class WellbeingInsightsTests(TestCase):
         self.assertNotContains(response, 'Private calendar journal title')
         self.assertNotContains(response, 'Private calendar journal body')
 
+    def test_privacy_controls_explain_processing_and_link_record_management(self):
+        response = self.client.get(reverse('wellness:analytics'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Sharing is your choice')
+        self.assertContains(response, 'not share records with a counsellor')
+        self.assertContains(response, 'external AI service')
+        self.assertContains(response, reverse('wellness:history'))
+        self.assertContains(response, reverse('wellness:journal'))
+        self.assertContains(response, reverse('wellness:goals'))
+        self.assertContains(response, reverse('accounts:settings'))
+
+    def test_explicit_safety_concern_routes_to_urgent_support_card(self):
+        response = self.client.post(
+            reverse('wellness:analytics'),
+            {'immediate_safety_concern': '1'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['support_summary']['level'], 'urgent')
+        self.assertContains(response, 'Immediate support may help')
+        self.assertContains(response, 'Urgent support')
+
     def test_invalid_period_defaults_and_empty_wellness_metrics_are_not_fabricated(self):
         response = self.client.get(reverse('wellness:analytics'), {'period': 'all-time'})
 
@@ -542,6 +681,128 @@ class WellbeingInsightsTests(TestCase):
         self.assertIsNone(response.context['stress_average'])
         self.assertEqual(response.context['observations'], [])
         self.assertTrue(all(item['mood'] is None for item in response.context['mood_trend']))
+
+
+class WellnessReportTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='report-user',
+            email='report@example.test',
+            password='safe-test-pass-123',
+        )
+        self.client.force_login(self.user)
+
+    def test_report_and_download_exclude_free_text_and_other_users_records(self):
+        MoodEntry.objects.create(
+            user=self.user,
+            mood_score=8,
+            stress_level=4,
+            sleep_quality=4,
+            energy_level=7,
+            primary_emotion='Calm',
+            gratitude='Private gratitude secret-report-gratitude',
+            journal_entry='Private journal secret-report-journal',
+            triggers_factors='Private trigger secret-report-trigger',
+        )
+        other_user = User.objects.create_user(
+            username='other-report-user',
+            email='other-report@example.test',
+            password='safe-test-pass-123',
+        )
+        MoodEntry.objects.create(
+            user=other_user,
+            mood_score=1,
+            stress_level=10,
+        )
+        exercise = Exercise.objects.create(
+            title='Private practice name',
+            category='breathing',
+        )
+        UserExerciseSession.objects.create(
+            user=self.user,
+            exercise=exercise,
+            duration_minutes=12,
+            completed=True,
+        )
+        goal = WellnessGoal.objects.create(
+            user=self.user,
+            title='Private goal name',
+            current_value=2,
+            target_value=2,
+            is_completed=True,
+        )
+        WellnessGoalProgressSnapshot.objects.create(
+            goal=goal,
+            current_value=2,
+            target_value=2,
+            is_completed=True,
+        )
+
+        report_url = reverse('wellness:generate_report')
+        response = self.client.get(report_url, {
+            'range': '7days',
+            'type': 'comprehensive',
+        })
+
+        self.assertEqual(response.status_code, 200)
+        report = response.context['report']
+        self.assertEqual(report['metrics']['check_in_count'], 1)
+        self.assertEqual(report['metrics']['average_mood'], 8.0)
+        self.assertEqual(report['activities']['completed_practice_count'], 1)
+        self.assertEqual(report['activities']['completed_practice_minutes'], 12)
+        self.assertEqual(report['activities']['completed_goal_update_count'], 1)
+        self.assertContains(response, 'Print / Save as PDF')
+        for private_content in (
+            'secret-report-gratitude',
+            'secret-report-journal',
+            'secret-report-trigger',
+            'Private practice name',
+            'Private goal name',
+        ):
+            self.assertNotContains(response, private_content)
+
+        download = self.client.get(report_url, {
+            'range': '7days',
+            'type': 'comprehensive',
+            'download': 'true',
+        })
+        self.assertEqual(download.status_code, 200)
+        self.assertIn('text/plain', download['Content-Type'])
+        self.assertIn('attachment;', download['Content-Disposition'])
+        for private_content in (
+            'secret-report-gratitude',
+            'secret-report-journal',
+            'secret-report-trigger',
+            'Private practice name',
+            'Private goal name',
+        ):
+            self.assertNotContains(download, private_content)
+
+    def test_report_focus_limits_observations_and_invalid_options_use_safe_defaults(self):
+        MoodEntry.objects.create(
+            user=self.user,
+            mood_score=3,
+            stress_level=8,
+            sleep_quality=2,
+        )
+
+        mood_report = self.client.get(reverse('wellness:generate_report'), {
+            'range': 'invalid',
+            'type': 'mood',
+        })
+        self.assertEqual(mood_report.context['date_range'], '30days')
+        self.assertEqual(mood_report.context['report_type'], 'mood')
+        self.assertTrue(all(
+            insight['source'] in {'mood', 'emotions'}
+            for insight in mood_report.context['report']['insights']
+        ))
+
+        fallback_report = self.client.get(reverse('wellness:generate_report'), {
+            'range': 'all',
+            'type': 'unexpected',
+        })
+        self.assertEqual(fallback_report.context['date_range'], '30days')
+        self.assertEqual(fallback_report.context['report_type'], 'comprehensive')
 
 
 class WellnessRecommendationFeedbackTests(TestCase):

@@ -243,11 +243,12 @@ def _build_analysis(
             ),
         })
     if trend_direction in ('increasing', 'decreasing'):
+        trend_word = 'upward' if trend_direction == 'increasing' else 'downward'
         observations.append({
             'type': 'recorded_trend',
             'text': (
-                f'Recorded daily mood averages show an {trend_direction} pattern '
-                f'of {abs(trend_slope):g} points per day.'
+                f'Recorded daily mood averages are trending {trend_word} '
+                f'by {abs(trend_slope):g} points per day.'
             ),
         })
     if not scores and rows:

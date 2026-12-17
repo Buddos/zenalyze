@@ -368,11 +368,12 @@ def _build_analysis(
             'evidence_count': len(stress_scores),
         })
     if stress_trend in ('increasing', 'decreasing'):
+        trend_word = 'upward' if stress_trend == 'increasing' else 'downward'
         observations.append({
             'type': 'recorded_trend',
             'text': (
-                f'Daily recorded stress averages show an {stress_trend} pattern '
-                f'of {abs(stress_slope):g} points per day.'
+                f'Daily recorded stress averages are trending {trend_word} '
+                f'by {abs(stress_slope):g} points per day.'
             ),
             'evidence_count': distinct_days,
         })

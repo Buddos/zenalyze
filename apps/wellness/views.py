@@ -7,7 +7,7 @@ from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 from datetime import date, datetime, timedelta
 from collections import Counter, defaultdict
 import json
@@ -27,6 +27,8 @@ from apps.wellness_ai.services.goal_progress_service import (
     record_goal_progress,
 )
 from apps.wellness_ai.services.wellness_calendar_service import get_wellness_calendar
+from apps.wellness_ai.services.support_service import get_professional_support_summary
+from apps.wellness_ai.services.report_service import build_wellness_report
 
 
 def _pick_random_obj(cache_key, queryset, ttl=300):
@@ -308,7 +310,7 @@ def mood_log_view(request):
         UserActivityLog.objects.create(
             user=user,
             action='mood_log',
-            details=f"Logged mood {mood_score}/10 ({primary_emotion or 'Check-in'}) • {streak}-day streak",
+            details='Mood check-in recorded.',
             ip_address=request.META.get('REMOTE_ADDR'),
             user_agent=request.META.get('HTTP_USER_AGENT', '')[:500],
         )
@@ -346,11 +348,11 @@ def edit_mood_view(request, entry_id):
     entry.journal_entry = request.POST.get('journal_entry', '').strip()
     entry.save()
 
-    streak, _, _ = _sync_mood_streak(request.user)
+    _sync_mood_streak(request.user)
     UserActivityLog.objects.create(
         user=request.user,
         action='mood_edit',
-        details=f"Updated mood #{entry.id} to {entry.mood_score}/10 ({entry.primary_emotion or 'Check-in'}) • {streak}-day streak",
+        details='Mood check-in updated.',
         ip_address=request.META.get('REMOTE_ADDR'),
         user_agent=request.META.get('HTTP_USER_AGENT', '')[:500],
     )
@@ -360,6 +362,17 @@ def edit_mood_view(request, entry_id):
     if next_url in {reverse('wellness:history'), reverse('wellness:mood_log'), reverse('wellness:dashboard')}:
         return redirect(next_url)
     return redirect('wellness:mood_log')
+
+
+@login_required
+@require_POST
+def delete_mood_entry_view(request, entry_id):
+    entry = get_object_or_404(MoodEntry, id=entry_id, user=request.user)
+    entry.delete()
+    _sync_mood_streak(request.user)
+    messages.success(request, 'Mood check-in deleted.')
+    return redirect('wellness:history')
+
 
 @login_required
 def journal_view(request):
@@ -397,6 +410,35 @@ def journal_view(request):
         'total_entries': JournalEntry.objects.filter(user=user).count(),
         'fav_count': JournalEntry.objects.filter(user=user, is_favorite=True).count(),
     })
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def edit_journal_entry_view(request, entry_id):
+    entry = get_object_or_404(JournalEntry, id=entry_id, user=request.user)
+    if request.method == 'POST':
+        title = request.POST.get('title', '').strip()
+        content = request.POST.get('content', '').strip()
+        entry_type = request.POST.get('entry_type', entry.entry_type).strip()
+        valid_entry_types = {choice[0] for choice in JournalEntry.ENTRY_TYPE_CHOICES}
+        if entry_type not in valid_entry_types:
+            messages.error(request, 'Choose a valid journal entry type.')
+            return render(request, 'wellness/edit_journal.html', {'entry': entry})
+        if not content:
+            messages.error(request, 'Journal content cannot be empty.')
+            return render(request, 'wellness/edit_journal.html', {'entry': entry})
+
+        entry.title = title[:255]
+        entry.content = content
+        entry.entry_type = entry_type
+        entry.mood = request.POST.get('mood', '').strip()[:50]
+        entry.tags = request.POST.get('tags', '').strip()[:500]
+        entry.save()
+        messages.success(request, 'Journal entry updated.')
+        return redirect('wellness:journal')
+
+    return render(request, 'wellness/edit_journal.html', {'entry': entry})
+
 
 @login_required
 def toggle_journal_favorite(request, entry_id):
@@ -585,6 +627,10 @@ def analytics_view(request):
         month=calendar_month,
         selected_date=calendar_selected_date,
         today=today,
+    )
+    immediate_safety_concern = (
+        request.method == 'POST'
+        and request.POST.get('immediate_safety_concern') == '1'
     )
 
     period_days = periods[period]
@@ -801,6 +847,12 @@ def analytics_view(request):
         if recommendations
         else ''
     )
+    support_summary = get_professional_support_summary(
+        user,
+        start_date=start_date,
+        end_date=today,
+        immediate_safety_concern=immediate_safety_concern,
+    )
 
     return render(request, 'wellness/analytics.html', {
         'active_nav': 'analytics',
@@ -822,6 +874,7 @@ def analytics_view(request):
         'goal_summary': goal_summary,
         'goal_progress': goal_progress,
         'wellness_calendar': wellness_calendar,
+        'support_summary': support_summary,
         'practice_summary': practice_summary,
         'journal_count': journal_count,
         'recommendations': recommendations,
@@ -1045,75 +1098,96 @@ def complete_motivation_view(request, motivation_id):
 
 @login_required
 def generate_report_view(request):
-    user = request.user
-    report_type = request.GET.get('type', 'comprehensive')
-    date_range = request.GET.get('range', '30days')
-    is_download = request.GET.get('download') == 'true'
-    
-    # Filter entries
-    moods = MoodEntry.objects.filter(user=user)
-    if date_range == '30days':
-        moods = moods.filter(created_at__gte=timezone.now() - timedelta(days=30))
-    elif date_range == '90days':
-        moods = moods.filter(created_at__gte=timezone.now() - timedelta(days=90))
-    elif date_range == '6months':
-        moods = moods.filter(created_at__gte=timezone.now() - timedelta(days=180))
-    elif date_range == 'year':
-        moods = moods.filter(created_at__gte=timezone.now() - timedelta(days=365))
-        
-    total_entries = moods.count()
-    avg_mood = 0.0
-    avg_stress = 0.0
-    avg_energy = 0.0
-    
-    if total_entries > 0:
-        avg_mood = round(sum(m.mood_score for m in moods) / total_entries, 1)
-        avg_stress = round(sum(m.stress_level for m in moods) / total_entries, 1)
-        avg_energy = round(sum(m.energy_level for m in moods) / total_entries, 1)
-        
-    stats = {
-        'total_entries': total_entries,
-        'avg_mood': avg_mood,
-        'avg_stress': avg_stress,
-        'avg_energy': avg_energy,
+    range_days = {
+        '7days': 7,
+        '30days': 30,
+        '90days': 90,
+        '6months': 180,
+        'year': 365,
     }
-    
+    report_type = request.GET.get('type', 'comprehensive')
+    if report_type not in {'comprehensive', 'mood', 'stress_sleep'}:
+        report_type = 'comprehensive'
+    date_range = request.GET.get('range', '30days')
+    if date_range not in range_days:
+        date_range = '30days'
+
+    today = timezone.localdate()
+    start_date = today - timedelta(days=range_days[date_range] - 1)
+    report = build_wellness_report(
+        request.user,
+        start_date=start_date,
+        end_date=today,
+        report_type=report_type,
+    )
+    metrics = report['metrics']
+    activities = report['activities']
     report_lines = [
-        "╔════════════════════════════════════════════════════════════════════════════╗",
-        "║                         ZENALYZE MOOD ANALYSIS REPORT                      ║",
-        "╚════════════════════════════════════════════════════════════════════════════╝\n",
-        f"Generated For: {user.display_title}",
-        f"Generated On : {timezone.now().strftime('%B %d, %Y %I:%M %p')}",
-        f"Report Period: {date_range.upper()}",
-        f"Report Scope : {report_type.upper()}\n",
-        "─────────────────────────────────────────────────────────────────────────────",
-        "SUMMARY METRICS",
-        "─────────────────────────────────────────────────────────────────────────────",
-        f"Total Logged Entries   : {total_entries}",
-        f"Average Mood Score     : {avg_mood} / 10",
-        f"Average Stress Level   : {avg_stress} / 10",
-        f"Average Energy Level   : {avg_energy} / 10\n",
-        "─────────────────────────────────────────────────────────────────────────────",
-        "RECENT OBSERVATIONS",
-        "─────────────────────────────────────────────────────────────────────────────"
+        'ZENALYZE WELLNESS REPORT',
+        f"Period: {report['period']['start_date']} to {report['period']['end_date']}",
+        f"Report focus: {report_type.replace('_', ' ').title()}",
+        '',
+        'STRUCTURED CHECK-IN SUMMARY',
+        f"Check-ins: {metrics['check_in_count']}",
     ]
-    for m in moods[:10]:
-        report_lines.append(f"- {m.created_at.strftime('%Y-%m-%d')}: Mood {m.mood_score}/10, Emotion: {m.primary_emotion or 'Neutral'}, Stress: {m.stress_level}/10")
-        if m.gratitude:
-            report_lines.append(f"  Gratitude: {m.gratitude}")
-            
-    report_lines.append("\n═════════════════════════════════════════════════════════════════════════════")
-    report_lines.append("                    Thank you for using Zenalyze!                            ")
-    report_lines.append("═════════════════════════════════════════════════════════════════════════════")
-    report_text = "\n".join(report_lines)
-    
-    if is_download:
-        response = HttpResponse(report_text, content_type='text/plain')
-        response['Content-Disposition'] = f'attachment; filename="zenalyze-report-{timezone.now().strftime("%Y-%m-%d")}.txt"'
+    metric_labels = (
+        ('average_mood', 'Average mood', '/10'),
+        ('average_stress', 'Average stress', '/10'),
+        ('average_sleep', 'Average sleep quality', '/5'),
+        ('average_energy', 'Average energy', '/10'),
+    )
+    for key, label, scale in metric_labels:
+        if report_type == 'mood' and key != 'average_mood':
+            continue
+        if report_type == 'stress_sleep' and key not in {
+            'average_stress',
+            'average_sleep',
+            'average_energy',
+        }:
+            continue
+        value = metrics[key]
+        report_lines.append(f'{label}: {value if value is not None else "No data"}{scale if value is not None else ""}')
+
+    report_lines.extend([
+        '',
+        'ACTIVITY SUMMARY',
+        f"Completed guided practices: {activities['completed_practice_count']}",
+        f"Practice minutes: {activities['completed_practice_minutes']}",
+        f"Goal progress updates: {activities['goal_update_count']}",
+        f"Goal completion updates: {activities['completed_goal_update_count']}",
+        '',
+        'OBSERVATIONS',
+    ])
+    if report['insights']:
+        for insight in report['insights']:
+            evidence = insight['supporting_records']
+            report_lines.append(
+                f"- {insight['title']}: {insight['what_was_observed']} "
+                f"({evidence['evidence_count']} supporting records)"
+            )
+    else:
+        report_lines.append('No observations were generated for this period.')
+    report_lines.extend(['', 'PRIVACY AND LIMITATIONS', *(
+        f'- {limitation}' for limitation in report['limitations']
+    )])
+    report_text = '\n'.join(report_lines)
+
+    if request.GET.get('download') == 'true':
+        response = HttpResponse(report_text, content_type='text/plain; charset=utf-8')
+        response['Content-Disposition'] = (
+            f'attachment; filename="zenalyze-wellness-report-{today.isoformat()}.txt"'
+        )
         return response
-        
+
     return render(request, 'wellness/generate_report.html', {
-        'stats': stats,
+        'report': report,
+        'stats': {
+            'total_entries': metrics['check_in_count'],
+            'avg_mood': metrics['average_mood'],
+            'avg_stress': metrics['average_stress'],
+            'avg_sleep': metrics['average_sleep'],
+            'avg_energy': metrics['average_energy'],
+        },
         'report_type': report_type,
         'date_range': date_range,
         'report_text': report_text,

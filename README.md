@@ -110,6 +110,14 @@ Zenalyze is a full-stack **mental health & wellness platform** built with **Djan
 
 Virtual group counselling uses LiveKit for real-time video, audio, screen sharing, and room-only chat. Django issues short-lived access tokens only to the assigned verified facilitator and registered participants during the session window. Set `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` in the deployment environment; keep the API secret server-side and out of source control. Sessions are not recorded by Zenalyze.
 
+### Vercel deployment
+
+Vercel detects this Django project from `manage.py` and `WSGI_APPLICATION`; it also runs `collectstatic` because `STATIC_ROOT` is configured. A separate `api/index.py` entrypoint or custom static build command is not required.
+
+Before deploying, configure `DJANGO_SECRET_KEY`, `DATABASE_URL` (Supabase PostgreSQL with `sslmode=require`), `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_AUTH_REDIRECT_URL`, `SESSION_NOTE_ENCRYPTION_KEY`, `ANONYMOUS_CHAT_ENCRYPTION_KEY`, and SMTP credentials for Django transactional email. Set `ALLOWED_HOSTS` to the exact production/custom hostnames; Vercel's `VERCEL_URL` is added automatically. Do not use wildcard hosts or wildcard CSRF origins. Production settings fail at startup when required secrets or integrations are missing, and default to HTTPS redirect plus one-year HSTS.
+
+Keep encryption keys stable. If existing therapist notes or anonymous-chat messages were encrypted using the previous Django key, preserve that key as the corresponding encryption key before changing `DJANGO_SECRET_KEY`, or re-encrypt the records first. Changing encryption keys without a data migration makes existing ciphertext unreadable. The example environment file documents every supported setting; do not copy secrets into browser-side variables.
+
 ### Email confirmation
 
 Password sign-up, email confirmation, and password recovery use Supabase Auth. Configure Gmail SMTP in the Supabase Dashboard under **Authentication → SMTP Settings** (Gmail host `smtp.gmail.com`, port `587` with STARTTLS, and a Google app password). Set the sender to an address verified for that Gmail account. Keep these SMTP credentials in Supabase; they are not browser-side environment variables.
@@ -118,7 +126,7 @@ Set the Vercel server-side variable `SUPABASE_AUTH_REDIRECT_URL` to the deployed
 
 This repository is Django, so the callback is a Django route that exchanges the token hash through Supabase Auth's server API. It then establishes the Django session used by the existing application; there is no Next.js SSR middleware in this project. Configure the Google provider in Supabase Auth as well if Google sign-in is enabled.
 
-Other Django transactional messages are separate from Supabase Auth and continue to use Django's SMTP backend. If those messages should use Gmail too, set the server-side Vercel variables `GMAIL_USER` and `GMAIL_APP_PASSWORD` (a Google app password); Django then uses `smtp.gmail.com:587` with STARTTLS. Optional `EMAIL_*` variables can override those defaults, and `DEFAULT_FROM_EMAIL` defaults to `GMAIL_USER`. Supabase SMTP settings alone do not configure Django's separate mail backend.
+Other Django transactional messages are separate from Supabase Auth and use Django's SMTP backend. Configure the server-side Vercel variables `GMAIL_USER` and `GMAIL_APP_PASSWORD` (a Google app password, entered without display-only spaces); Django then uses `smtp.gmail.com:587` with STARTTLS. Optional `EMAIL_*` variables can override those defaults, and `DEFAULT_FROM_EMAIL` defaults to the SMTP username. Supabase SMTP settings alone do not configure Django's separate mail backend; production startup fails rather than silently logging transactional email to the console.
 
 Existing Django accounts are linked to Supabase Auth after a successful legacy sign-in when the server-side `SUPABASE_SERVICE_ROLE_KEY` is configured. Keep that key private and never expose it to browser code.
 

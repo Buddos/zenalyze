@@ -135,10 +135,13 @@
 
                 <div class="border-top mt-5 pt-4">
                     <h6 class="fw-bold text-danger mb-2"><i class="bi bi-trash3-fill me-1"></i> Data Privacy & Account</h6>
-                    <p class="text-muted small mb-3">You can export a complete PDF summary of your entries or permanently wipe your account.</p>
+                    <p class="text-muted small mb-3">Generate a private wellness summary to print or save as PDF. Edit or delete individual mood, journal, and goal records from their pages. To request account deletion, contact Zenalyze support.</p>
                     <div class="d-flex gap-2">
                         <a href="{% url 'wellness:report' %}" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
-                            <i class="bi bi-download me-1"></i> Export Data
+                            <i class="bi bi-download me-1"></i> Wellness Report
+                        </a>
+                        <a href="{% url 'core:contact' %}" class="btn btn-outline-danger btn-sm rounded-pill px-3">
+                            <i class="bi bi-envelope me-1"></i> Contact Support
                         </a>
                     </div>
                 </div>

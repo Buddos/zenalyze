@@ -87,4 +87,6 @@ class LegalPagesTests(TestCase):
         self.assertContains(privacy_resp, '1.4. Technical Usage Data:')
         self.assertContains(privacy_resp, '2.1. Encryption.')
         self.assertContains(privacy_resp, '3.3. Permanent Deletion.')
+        self.assertContains(privacy_resp, 'contact Zenalyze through the contact page')
+        self.assertNotContains(privacy_resp, 'initiated directly within your account settings panel')
 

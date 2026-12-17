@@ -64,6 +64,17 @@
         text-transform: uppercase;
         font-weight: 600;
     }
+    .report-privacy-note { border-left: 4px solid #059669; background: rgba(16, 185, 129, .07); }
+    .report-observation { border: 1px solid var(--border-color); border-radius: 14px; padding: 1rem; }
+    .report-observation p { margin: .4rem 0 0; color: var(--text-secondary); }
+    @media print {
+        .report-card, .report-header-banner { box-shadow: none; }
+        .no-print, form, button, .btn, nav, footer, .sidebar, .sidebar-overlay, .topbar { display: none !important; }
+        .report-card { padding: 0; border: 0; }
+        .report-preview-box { max-height: none; overflow: visible; }
+        .main-content { width: 100%; max-width: 100%; margin: 0; padding: 0; }
+        body { background: #fff !important; color: #111 !important; }
+    }
     @media (max-width: 768px) {
         .stats-summary-grid {
             grid-template-columns: repeat(2, 1fr);
@@ -74,8 +85,8 @@
 
 {% block content %}
 <div class="report-header-banner">
-    <h1><i class="bi bi-file-earmark-medical"></i> Health & Mood Analysis Report</h1>
-    <p class="mb-0 opacity-90">Personalized data insights formatted for personal reflection or sharing with a therapist.</p>
+    <h1><i class="bi bi-file-earmark-medical"></i> Wellness Progress Report</h1>
+    <p class="mb-0 opacity-90">A private summary of your selected period, ready to print or save as PDF.</p>
 </div>
 
 <div class="report-card">
@@ -84,17 +95,17 @@
         <div class="col-md-5">
             <label class="form-label text-secondary small fw-semibold">Date Range</label>
             <select name="range" class="form-select" style="border-radius: 12px; padding: 0.65rem 1rem;">
-                <option value="30days" {% if date_range == '30days' %}selected{% endif %}>Last 30 Days</option>
+                <option value="7days" {% if date_range == '7days' %}selected{% endif %}>Last 7 Days (Weekly)</option>
+                <option value="30days" {% if date_range == '30days' %}selected{% endif %}>Last 30 Days (Monthly)</option>
                 <option value="90days" {% if date_range == '90days' %}selected{% endif %}>Last 90 Days</option>
                 <option value="6months" {% if date_range == '6months' %}selected{% endif %}>Last 6 Months</option>
                 <option value="year" {% if date_range == 'year' %}selected{% endif %}>Past Year</option>
-                <option value="all" {% if date_range == 'all' %}selected{% endif %}>All Time History</option>
             </select>
         </div>
         <div class="col-md-4">
             <label class="form-label text-secondary small fw-semibold">Report Focus</label>
             <select name="type" class="form-select" style="border-radius: 12px; padding: 0.65rem 1rem;">
-                <option value="comprehensive" {% if report_type == 'comprehensive' %}selected{% endif %}>Comprehensive Health & Mood</option>
+                <option value="comprehensive" {% if report_type == 'comprehensive' %}selected{% endif %}>Comprehensive Wellness</option>
                 <option value="mood" {% if report_type == 'mood' %}selected{% endif %}>Mood & Emotions Only</option>
                 <option value="stress_sleep" {% if report_type == 'stress_sleep' %}selected{% endif %}>Stress & Sleep Quality</option>
             </select>
@@ -103,7 +114,7 @@
             <button type="submit" class="btn btn-primary w-100" style="border-radius: 12px; padding: 0.65rem;">
                 <i class="bi bi-arrow-repeat me-1"></i> Update
             </button>
-            <a href="{% url 'wellness:generate_report' %}?type={{ report_type }}&range={{ date_range }}&download=true" class="btn btn-outline-success" style="border-radius: 12px; padding: 0.65rem;" title="Download as Text File">
+            <a href="{% url 'wellness:generate_report' %}?type={{ report_type }}&amp;range={{ date_range }}&amp;download=true" class="btn btn-outline-success" style="border-radius: 12px; padding: 0.65rem;" title="Download private text report">
                 <i class="bi bi-download"></i>
             </a>
         </div>
@@ -112,36 +123,80 @@
     <div class="stats-summary-grid">
         <div class="summary-card">
             <div class="summary-val">{{ stats.total_entries|default:0 }}</div>
-            <div class="summary-label">Total Logs</div>
+            <div class="summary-label">Check-ins</div>
+        </div>
+        {% if report_type != 'stress_sleep' %}
+        <div class="summary-card">
+            <div class="summary-val">{% if stats.avg_mood != None %}{{ stats.avg_mood|floatformat:1 }}/10{% else %}—{% endif %}</div>
+            <div class="summary-label">Average Mood</div>
+        </div>
+        {% endif %}
+        {% if report_type != 'mood' %}
+        <div class="summary-card">
+            <div class="summary-val">{% if stats.avg_stress != None %}{{ stats.avg_stress|floatformat:1 }}/10{% else %}—{% endif %}</div>
+            <div class="summary-label">Average Stress</div>
         </div>
         <div class="summary-card">
-            <div class="summary-val">{{ stats.avg_mood|default:"0.0" }}/10</div>
-            <div class="summary-label">Avg Mood</div>
+            <div class="summary-val">{% if stats.avg_sleep != None %}{{ stats.avg_sleep|floatformat:1 }}/5{% else %}—{% endif %}</div>
+            <div class="summary-label">Average Sleep</div>
         </div>
         <div class="summary-card">
-            <div class="summary-val">{{ stats.avg_stress|default:"0.0" }}/10</div>
-            <div class="summary-label">Avg Stress</div>
+            <div class="summary-val">{% if stats.avg_energy != None %}{{ stats.avg_energy|floatformat:1 }}/10{% else %}—{% endif %}</div>
+            <div class="summary-label">Average Energy</div>
         </div>
-        <div class="summary-card">
-            <div class="summary-val">{{ stats.avg_energy|default:"0.0" }}/10</div>
-            <div class="summary-label">Avg Energy</div>
-        </div>
+        {% endif %}
     </div>
 
-    <div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex justify-content-between align-items-center mb-3 no-print">
         <h6 class="fw-bold mb-0"><i class="bi bi-eye me-2"></i> Report Preview</h6>
         <div class="d-flex gap-2">
-            <button onclick="window.print()" class="btn btn-sm btn-outline-secondary" style="border-radius: 10px;">
-                <i class="bi bi-printer me-1"></i> Print
+            <button type="button" onclick="window.print()" class="btn btn-sm btn-outline-secondary" style="border-radius: 10px;">
+                <i class="bi bi-printer me-1"></i> Print / Save as PDF
             </button>
-            <a href="{% url 'wellness:generate_report' %}?type={{ report_type }}&range={{ date_range }}&download=true" class="btn btn-sm btn-success" style="border-radius: 10px;">
+            <a href="{% url 'wellness:generate_report' %}?type={{ report_type }}&amp;range={{ date_range }}&amp;download=true" class="btn btn-sm btn-success" style="border-radius: 10px;">
                 <i class="bi bi-file-earmark-arrow-down me-1"></i> Download .txt
             </a>
         </div>
     </div>
 
-    <div class="report-preview-box">
-{{ report_text }}
-    </div>
+    <aside class="report-privacy-note p-3 rounded-3 mb-4">
+        <strong>Private by default.</strong> This report contains only your structured check-in summaries, aggregate activity counts, and descriptive observations. Journal text, gratitude notes, goal names, and free-text triggers are not included. It is not shared automatically; review it before choosing to share it yourself.
+    </aside>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">Activity and goal progress</h2>
+        <div class="row g-3">
+            <div class="col-sm-6 col-lg-3"><div class="summary-card"><div class="summary-val">{{ report.activities.completed_practice_count }}</div><div class="summary-label">Practices completed</div></div></div>
+            <div class="col-sm-6 col-lg-3"><div class="summary-card"><div class="summary-val">{{ report.activities.completed_practice_minutes }}</div><div class="summary-label">Practice minutes</div></div></div>
+            <div class="col-sm-6 col-lg-3"><div class="summary-card"><div class="summary-val">{{ report.activities.goal_update_count }}</div><div class="summary-label">Goal updates</div></div></div>
+            <div class="col-sm-6 col-lg-3"><div class="summary-card"><div class="summary-val">{{ report.activities.completed_goal_update_count }}</div><div class="summary-label">Goal completion updates</div></div></div>
+        </div>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">Personal observations</h2>
+        {% if report.insights %}
+            <div class="d-grid gap-2">
+                {% for insight in report.insights %}
+                <article class="report-observation">
+                    <h3 class="h6 fw-bold mb-0">{{ insight.title }}</h3>
+                    <p>{{ insight.what_was_observed }}</p>
+                    <div class="small text-muted mt-2">
+                        {{ insight.supporting_records.evidence_count }} supporting records ·
+                        {{ insight.data_sufficiency.level|title }} data
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="text-secondary">There are no observations for this period yet.</p>
+        {% endif %}
+    </section>
+
+    <section class="small text-secondary">
+        <h2 class="h6 fw-bold">How to read this report</h2>
+        <p>These observations describe recorded patterns. They are not diagnoses, do not establish cause, and do not assess immediate safety.</p>
+        <p class="mb-0">Period: {{ report.period.start_date }} to {{ report.period.end_date }}. This report was generated for the signed-in user and is not transmitted to another person.</p>
+    </section>
 </div>
 {% endblock %}

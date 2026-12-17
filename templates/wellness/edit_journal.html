@@ -1,0 +1,46 @@
+{% extends 'base_dashboard.html' %}
+
+{% block title %}Edit Journal Entry - Zenalyze{% endblock %}
+{% block topbar_title %}Edit Journal Entry{% endblock %}
+{% block topbar_subtitle %}Correct or update your private reflection{% endblock %}
+
+{% block dashboard_content %}
+<div class="container-fluid">
+    <div class="card p-4 p-md-5 rounded-4 border shadow-sm" style="background: var(--card-bg);">
+        <div class="alert alert-info">
+            Journal content is not included in Wellness &amp; Insights or sent to an external AI service. This editor does not change any sharing settings.
+        </div>
+        <form method="post">
+            {% csrf_token %}
+            <div class="mb-3">
+                <label for="journalTitle" class="form-label fw-semibold">Title</label>
+                <input id="journalTitle" class="form-control" type="text" name="title" maxlength="255" value="{{ entry.title }}">
+            </div>
+            <div class="mb-3">
+                <label for="journalType" class="form-label fw-semibold">Entry type</label>
+                <select id="journalType" class="form-select" name="entry_type">
+                    {% for value, label in entry.ENTRY_TYPE_CHOICES %}
+                    <option value="{{ value }}" {% if entry.entry_type == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="mb-3">
+                <label for="journalMood" class="form-label fw-semibold">Mood label (optional)</label>
+                <input id="journalMood" class="form-control" type="text" name="mood" maxlength="50" value="{{ entry.mood }}">
+            </div>
+            <div class="mb-3">
+                <label for="journalTags" class="form-label fw-semibold">Tags (optional)</label>
+                <input id="journalTags" class="form-control" type="text" name="tags" maxlength="500" value="{{ entry.tags }}">
+            </div>
+            <div class="mb-4">
+                <label for="journalContent" class="form-label fw-semibold">Your reflection</label>
+                <textarea id="journalContent" class="form-control" name="content" rows="10" required>{{ entry.content }}</textarea>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <button class="btn btn-primary rounded-pill px-4" type="submit">Save changes</button>
+                <a class="btn btn-outline-secondary rounded-pill px-4" href="{% url 'wellness:journal' %}">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
