@@ -1,0 +1,37 @@
+{% extends "base_dashboard.html" %}
+
+{% block title %}Zena AI - {{ SITE_NAME }}{% endblock %}
+{% block topbar_title %}Zena AI{% endblock %}
+{% block topbar_subtitle %}Your daily wellbeing companion{% endblock %}
+
+{% block extra_css %}
+<style>
+    .zena-ai-frame {
+        display: block;
+        width: 100%;
+        height: calc(100vh - 190px);
+        min-height: 480px;
+        border: 0;
+        border-radius: 1rem;
+        background: var(--card-bg);
+    }
+
+    @media (max-width: 576px) {
+        .zena-ai-frame {
+            height: calc(100vh - 150px);
+            min-height: 420px;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block dashboard_content %}
+<section class="container-fluid py-2">
+    <iframe
+        class="zena-ai-frame"
+        src="{% url 'zena_ai:app' %}"
+        title="Zena AI chat"
+        allow="microphone; camera">
+    </iframe>
+</section>
+{% endblock %}

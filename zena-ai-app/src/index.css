@@ -1,0 +1,148 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Playfair+Display:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 40 33% 97%;
+    --foreground: 160 20% 15%;
+
+    --card: 40 30% 95%;
+    --card-foreground: 160 20% 15%;
+
+    --popover: 40 33% 97%;
+    --popover-foreground: 160 20% 15%;
+
+    --primary: 152 35% 42%;
+    --primary-foreground: 40 33% 97%;
+
+    --secondary: 160 15% 88%;
+    --secondary-foreground: 160 20% 20%;
+
+    --muted: 40 20% 92%;
+    --muted-foreground: 160 10% 45%;
+
+    --accent: 28 60% 72%;
+    --accent-foreground: 28 60% 20%;
+
+    --destructive: 0 65% 55%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 160 12% 85%;
+    --input: 160 12% 85%;
+    --ring: 152 35% 42%;
+
+    --radius: 1rem;
+
+    --sidebar-background: 160 18% 95%;
+    --sidebar-foreground: 160 20% 20%;
+    --sidebar-primary: 152 35% 42%;
+    --sidebar-primary-foreground: 40 33% 97%;
+    --sidebar-accent: 160 15% 90%;
+    --sidebar-accent-foreground: 160 20% 20%;
+    --sidebar-border: 160 12% 88%;
+    --sidebar-ring: 152 35% 42%;
+
+    /* Custom tokens */
+    --zen-sage: 152 35% 42%;
+    --zen-sage-light: 152 30% 92%;
+    --zen-cream: 40 33% 97%;
+    --zen-warm: 28 60% 72%;
+    --zen-warm-light: 28 40% 94%;
+    --zen-text: 160 20% 15%;
+    --zen-text-soft: 160 10% 45%;
+    --zen-bubble-user: 152 35% 42%;
+    --zen-bubble-ai: 40 30% 95%;
+    --zen-glow: 152 40% 60%;
+  }
+
+  .dark {
+    --background: 160 20% 8%;
+    --foreground: 40 20% 92%;
+
+    --card: 160 18% 12%;
+    --card-foreground: 40 20% 92%;
+
+    --popover: 160 18% 12%;
+    --popover-foreground: 40 20% 92%;
+
+    --primary: 152 40% 50%;
+    --primary-foreground: 160 20% 8%;
+
+    --secondary: 160 15% 18%;
+    --secondary-foreground: 40 20% 85%;
+
+    --muted: 160 12% 16%;
+    --muted-foreground: 160 10% 55%;
+
+    --accent: 28 50% 55%;
+    --accent-foreground: 40 20% 92%;
+
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 160 12% 20%;
+    --input: 160 12% 20%;
+    --ring: 152 40% 50%;
+
+    --sidebar-background: 160 18% 10%;
+    --sidebar-foreground: 40 20% 85%;
+    --sidebar-primary: 152 40% 50%;
+    --sidebar-primary-foreground: 160 20% 8%;
+    --sidebar-accent: 160 12% 16%;
+    --sidebar-accent-foreground: 40 20% 85%;
+    --sidebar-border: 160 12% 18%;
+    --sidebar-ring: 152 40% 50%;
+
+    --zen-sage: 152 40% 50%;
+    --zen-sage-light: 152 20% 16%;
+    --zen-cream: 160 20% 8%;
+    --zen-warm: 28 50% 55%;
+    --zen-warm-light: 28 20% 14%;
+    --zen-text: 40 20% 92%;
+    --zen-text-soft: 160 10% 55%;
+    --zen-bubble-user: 152 40% 50%;
+    --zen-bubble-ai: 160 18% 14%;
+    --zen-glow: 152 40% 40%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+  }
+}
+
+@layer utilities {
+  .zen-gradient {
+    background: linear-gradient(135deg, hsl(var(--zen-sage-light)), hsl(var(--zen-cream)), hsl(var(--zen-warm-light)));
+  }
+
+  .zen-glow {
+    box-shadow: 0 0 30px -5px hsl(var(--zen-glow) / 0.2);
+  }
+
+  .zen-float {
+    animation: float 6s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+
+  @keyframes breathe {
+    0%, 100% { opacity: 0.4; transform: scale(1); }
+    50% { opacity: 0.7; transform: scale(1.05); }
+  }
+
+  .zen-breathe {
+    animation: breathe 4s ease-in-out infinite;
+  }
+}

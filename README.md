@@ -1,3 +1,5 @@
+
+
 # 🧠 Zenalyze — Mental Health & Wellness Platform
 
 <div align="center">
@@ -100,26 +102,8 @@ Zenalyze is a full-stack **mental health & wellness platform** built with **Djan
 | **ORM** | Django ORM |
 | **Authentication** | Django Auth + Custom User Model |
 
-## Wellness AI privacy and deployment
 
-The Wellness AI API is available under `/api/wellness-ai/`. Apply the reviewed Django
-migrations with `python manage.py migrate` before enabling the API in a deployed
-environment. The analysis engines operate on the signed-in user's structured mood,
-stress, emotion, sleep, energy, exercise, and goal-progress records. They do not read
-journal text, peer chats, counselling messages, or session notes.
-For a release sequence and smoke-test list, see the
-[Wellness AI deployment checklist](./WELLNESS_AI_DEPLOYMENT_CHECKLIST.md).
 
-The in-app assistant remains useful with the external language-model provider
-disabled: it can route requests to narrowly scoped, deterministic analysis and show
-platform help. To configure an optional OpenAI-compatible chat-completions provider,
-set `WELLNESS_AI_ENABLED=True`, `WELLNESS_AI_PROVIDER_URL`, `WELLNESS_AI_API_KEY`,
-`WELLNESS_AI_MODEL`, and optionally `WELLNESS_AI_TIMEOUT_SECONDS` as server-side
-environment variables. Never expose the API key to the browser. Users must explicitly
-opt in before their chat messages and relevant structured summaries are sent to the
-provider; withdrawing consent stops subsequent external calls. If the provider is
-unconfigured, unavailable, or returns an invalid response, the app uses a deterministic
-fallback. The deterministic analysis APIs do not depend on the provider.
 
 Users can delete individual conversations, dismiss insights, withdraw consent, or
 delete their assistant and insight records from the assistant screen. The deletion
@@ -139,13 +123,16 @@ in the actual deployment environment.
 
 ### Group counselling video rooms
 
-Virtual group counselling uses LiveKit for real-time video, audio, screen sharing, and room-only chat. Django issues short-lived access tokens only to the assigned verified facilitator and registered participants during the session window. Set `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` in the deployment environment; keep the API secret server-side and out of source control. Sessions are not recorded by Zenalyze.
+Virtual group counselling uses LiveKit for real-time video, audio, screen sharing, and room-only chat. Django issues short-lived access tokens only to the assigned verified facilitator and registered participants during the session window. Sessions are not recorded by Zenalyze.
 
-### Vercel deployment
 
-Vercel detects this Django project from `manage.py` and `WSGI_APPLICATION`; it also runs `collectstatic` because `STATIC_ROOT` is configured. A separate `api/index.py` entrypoint or custom static build command is not required.
 
-Before deploying, configure `DJANGO_SECRET_KEY`, `DATABASE_URL` (Supabase PostgreSQL with `sslmode=require`), `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_AUTH_REDIRECT_URL`, `SESSION_NOTE_ENCRYPTION_KEY`, `ANONYMOUS_CHAT_ENCRYPTION_KEY`, and SMTP credentials for Django transactional email. Set `ALLOWED_HOSTS` to the exact production/custom hostnames; Vercel's `VERCEL_URL` is added automatically. Do not use wildcard hosts or wildcard CSRF origins. Production settings fail at startup when required secrets or integrations are missing, and default to HTTPS redirect plus one-year HSTS.
+
+The Zena AI chat app is bundled into this Django deployment and available from the dashboard sidebar. From `zena-ai-app`, run `npm ci` and `npm run build` before deploying; Vite writes the built app to `static/zena-ai/`, where Django collects it. Set the server-side Vercel variable `ZENA_AI_API_KEY` to a Google AI Studio API key. Optionally set `ZENA_AI_MODEL`; it defaults to `gemini-3.8-flash`. Chat and speech requests use authenticated same-origin Django APIs, so the key is never sent to the browser. For every chat request, Zena AI reads the current dashboard navigation and public Help Center content as its product reference; update those sources with platform changes. During local Vite development, run Django at `http://127.0.0.1:8000`; Vite proxies the Zena API there by default, configurable with `DJANGO_DEV_SERVER`. Anonymous testing is allowed only on local loopback hosts; Vercel deployments and all non-loopback hosts still require sign-in. It does not inspect arbitrary source code, account records, or administrative data.
+
+### Supabase PostgreSQL and migrations
+
+Set `DATABASE_URL` to the PostgreSQL connection URI copied from **Supabase Dashboard → Connect** (the Transaction Pooler, normally port `6543`, with `sslmode=require`). `SUPABASE_URL` is the HTTPS API URL and is not a database connection string. Alternatively, configure all `SUPABASE_DB_HOST`, `SUPABASE_DB_USER`, `SUPABASE_DB_PASSWORD`, `SUPABASE_DB_NAME`, and `SUPABASE_DB_PORT` values from that same project. Run `python check_supabase_connection.py` to verify the configured connection, then `python manage.py migrate` to apply reviewed Django migrations. Configure `DATABASE_URL` separately in Vercel's environment settings; local `.env` values are not deployed.
 
 Keep encryption keys stable. If existing therapist notes or anonymous-chat messages were encrypted using the previous Django key, preserve that key as the corresponding encryption key before changing `DJANGO_SECRET_KEY`, or re-encrypt the records first. Changing encryption keys without a data migration makes existing ciphertext unreadable. The example environment file documents every supported setting; do not copy secrets into browser-side variables.
 
@@ -153,21 +140,11 @@ Keep encryption keys stable. If existing therapist notes or anonymous-chat messa
 
 Password sign-up, email confirmation, and password recovery use Supabase Auth. Configure Gmail SMTP in the Supabase Dashboard under **Authentication → SMTP Settings** (Gmail host `smtp.gmail.com`, port `587` with STARTTLS, and a Google app password). Set the sender to an address verified for that Gmail account. Keep these SMTP credentials in Supabase; they are not browser-side environment variables.
 
-Set the Vercel server-side variable `SUPABASE_AUTH_REDIRECT_URL` to the deployed callback URL, for example `https://zenalyze-peach.vercel.app/auth/confirm`, and add that exact URL to Supabase **Authentication → URL Configuration → Redirect URLs**. Set the Supabase Site URL to the deployed site and enable email confirmation. The confirmation email template should link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`; the password-recovery template should use the same callback with `type=recovery&next=/auth/reset-password/`.
-
-This repository is Django, so the callback is a Django route that exchanges the token hash through Supabase Auth's server API. It then establishes the Django session used by the existing application; there is no Next.js SSR middleware in this project. Configure the Google provider in Supabase Auth as well if Google sign-in is enabled.
-
-Other Django transactional messages are separate from Supabase Auth and use Django's SMTP backend. Configure the server-side Vercel variables `GMAIL_USER` and `GMAIL_APP_PASSWORD` (a Google app password, entered without display-only spaces); Django then uses `smtp.gmail.com:587` with STARTTLS. Optional `EMAIL_*` variables can override those defaults, and `DEFAULT_FROM_EMAIL` defaults to the SMTP username. Supabase SMTP settings alone do not configure Django's separate mail backend; production startup fails rather than silently logging transactional email to the console.
-
-Existing Django accounts are linked to Supabase Auth after a successful legacy sign-in when the server-side `SUPABASE_SERVICE_ROLE_KEY` is configured. Keep that key private and never expose it to browser code.
 
 
 
-## Shared account data and dashboard refresh
 
-Dashboard pages read their current data from the configured database on each request. To see the same account data across Vercel and other devices, configure them to use the same Supabase `DATABASE_URL`. Open dashboard views check for updates every 30 seconds and update in place without a document reload or address-bar change. A refresh is deferred while a form has unsaved edits, a modal is open, or practice media is playing or paused mid-session. Since the address bar stays fixed by design, browser Back, bookmarks, and copied URLs do not represent the currently selected in-app view.
 
-The bundled breathing-practice videos and thumbnails are served through Django static files so they can be collected for deployment. User-uploaded media still uses `MEDIA_ROOT` and needs persistent object storage in production.
 
 
 

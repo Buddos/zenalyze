@@ -18,6 +18,8 @@ admin.site.index_title = "Zenalyze Management & Database Control"
 urlpatterns = [
     path('favicon.ico', favicon_view, name='favicon'),
     path('brand/logo.png', brand_logo_view, name='brand-logo'),
+    path('zena-ai/', include('apps.zena_ai.urls')),
+    path('api/zena-ai/', include('apps.zena_ai.api_urls')),
 
     # Custom Administration endpoints (must precede admin.site.urls so specific routes like /admin/users/ are caught first)
     path('', include('apps.administration.urls')),

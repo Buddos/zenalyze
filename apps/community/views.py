@@ -1888,4 +1888,4 @@ def poll_anon_messages_api(request, session_code):
 
 @login_required
 def ai_chat_view(request):
-    return render(request, 'community/ai_chat.html', {'active_nav': 'ai_chat'})
+    return render(request, 'community/zena_ai.html', {'active_nav': 'ai_chat'})

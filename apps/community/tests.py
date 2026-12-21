@@ -44,19 +44,16 @@ class ZenaAssistantNavigationTests(TestCase):
             password='safe-test-pass-123',
         )
 
-    def test_ai_assistant_page_is_native_and_uses_authenticated_wellness_api(self):
+    def test_ai_assistant_page_embeds_zena_ai_with_dashboard_sidebar(self):
         self.client.force_login(self.user)
         response = self.client.get(reverse('community:ai_chat'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Zenalyze AI Companion')
+        self.assertContains(response, 'Zena AI')
         self.assertContains(response, 'href="/ai-chat/" class="nav-link active"')
-        self.assertContains(response, '/api/wellness-ai/')
-        self.assertContains(response, 'external_ai_processing')
-        self.assertContains(response, 'data-message-list')
+        self.assertContains(response, 'src="/zena-ai/"')
+        self.assertContains(response, 'title="Zena AI chat"')
         self.assertNotContains(response, 'zen-ai-34.lovable.app')
-        self.assertNotContains(response, '<iframe')
-        self.assertNotContains(response, 'Open in new tab')
 
     def test_ai_assistant_page_requires_authentication(self):
         response = self.client.get(reverse('community:ai_chat'))

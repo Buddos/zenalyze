@@ -1,11 +1,12 @@
 """
 Django settings for Zenalyze Platform.
-Converted from PHP to Python Django.
+
 """
 
 from pathlib import Path
 import os
 import sys
+from urllib.parse import urlsplit
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
@@ -113,6 +114,10 @@ if not CSRF_TRUSTED_ORIGINS and DEBUG:
         'http://localhost:8000',
         'http://127.0.0.1:8000',
     ]
+if DEBUG:
+    for origin in ('http://localhost:8080', 'http://127.0.0.1:8080'):
+        if origin not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(origin)
 if not DEBUG and any('*' in origin for origin in CSRF_TRUSTED_ORIGINS):
     raise ImproperlyConfigured(
         'Use exact origins in CSRF_TRUSTED_ORIGINS; wildcard origins are not allowed in production.'
@@ -209,8 +214,24 @@ WSGI_APPLICATION = 'zenalyze_project.wsgi.application'
 # Database
 # If DATABASE_URL is provided, connect to Supabase PostgreSQL.
 # Otherwise, fall back gracefully to local SQLite for development.
-DATABASE_URL = os.environ.get('DATABASE_URL')
+DATABASE_URL = os.environ.get('DATABASE_URL', '').strip() or None
 SUPABASE_DB_PASSWORD = os.environ.get('SUPABASE_DB_PASSWORD')
+
+if DATABASE_URL:
+    try:
+        database_url_scheme = urlsplit(DATABASE_URL).scheme.lower()
+    except ValueError as error:
+        raise ImproperlyConfigured(
+            'DATABASE_URL must be a valid PostgreSQL connection URI.'
+        ) from error
+    if database_url_scheme in {'http', 'https'}:
+        if SUPABASE_DB_PASSWORD:
+            DATABASE_URL = None
+        else:
+            raise ImproperlyConfigured(
+                'DATABASE_URL must be a PostgreSQL connection URI, not the Supabase '
+                'HTTPS API URL. Use SUPABASE_URL for the API endpoint.'
+            )
 
 if DATABASE_URL:
     import dj_database_url
@@ -244,7 +265,7 @@ elif SUPABASE_DB_PASSWORD:
             'PORT': os.environ.get('SUPABASE_DB_PORT', '6543'),
             'CONN_MAX_AGE': 0 if IS_VERCEL else 600,
             'CONN_HEALTH_CHECKS': True,
-            'OPTIONS': {'sslmode': 'require'} if IS_VERCEL else {},
+            'OPTIONS': {'sslmode': 'require'},
         }
     }
 else:

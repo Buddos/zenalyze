@@ -5,6 +5,8 @@ Diagnostic utility to check Supabase configuration and PostgreSQL database conne
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
+
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -17,16 +19,22 @@ def check_supabase():
     
     supabase_url = os.environ.get('SUPABASE_URL')
     supabase_key = os.environ.get('SUPABASE_ANON_KEY')
-    project_id = os.environ.get('SUPABASE_PROJECT_ID')
-    database_url = os.environ.get('DATABASE_URL')
+    database_url = os.environ.get('DATABASE_URL', '').strip()
     db_password = os.environ.get('SUPABASE_DB_PASSWORD')
-    
+    db_host = os.environ.get('SUPABASE_DB_HOST')
+    db_user = os.environ.get('SUPABASE_DB_USER')
 
-    print(f"[*] Supabase URL:        {supabase_url}")
-    print(f"[*] Project ID:          {project_id}")
+    try:
+        database_url_scheme = urlsplit(database_url).scheme.lower() if database_url else ''
+    except ValueError:
+        database_url_scheme = ''
+    postgres_url_configured = database_url_scheme in {'postgres', 'postgresql'}
+    split_connection_configured = bool(db_host and db_user and db_password)
+
+    print(f"[*] Supabase project URL:{' Configured' if supabase_url else ' Missing'}")
     print(f"[*] Anon/Publishable Key:{' Present' if supabase_key else ' Missing'}")
-    print(f"[*] Database URL:        {' Configured' if database_url else ' Not set'}")
-    print(f"[*] Supabase DB Password:{' Configured' if db_password else ' Not set'}")
+    print(f"[*] PostgreSQL URI:      {' Configured' if postgres_url_configured else ' Missing or invalid'}")
+    print(f"[*] Split DB settings:   {' Complete' if split_connection_configured else ' Incomplete'}")
     print("-" * 60)
     
     # 1. Test Supabase REST Reachability
@@ -43,21 +51,24 @@ def check_supabase():
                 print(f"    -> Supabase API is REACHABLE and ACTIVE (HTTP status: {res.status_code})")
             else:
                 print(f"    -> Supabase returned HTTP status: {res.status_code}")
-        except Exception as e:
-            print(f"    [!] Error reaching Supabase REST endpoint: {e}")
+        except Exception as error:
+            print(f"    [!] Supabase REST request failed ({type(error).__name__}).")
 
     # 2. Test PostgreSQL Database Connection
     print("\n[+] Testing Django PostgreSQL Database Connection...")
-    if not database_url and not db_password:
-        print("    [-] Neither DATABASE_URL nor SUPABASE_DB_PASSWORD is set in .env.")
-        print("    [-] Django is currently using the local SQLite fallback: BASE_DIR / 'db.sqlite3'.")
+    if not postgres_url_configured and not split_connection_configured:
+        if not database_url and not db_password:
+            print("    [-] Django is currently using the local SQLite fallback: BASE_DIR / 'db.sqlite3'.")
+        elif database_url_scheme in {'http', 'https'}:
+            print("    [-] DATABASE_URL is an HTTPS API endpoint, not a PostgreSQL connection URI.")
+        else:
+            print("    [-] PostgreSQL connection settings are incomplete.")
         print("\n--> TO CONNECT TO SUPABASE POSTGRESQL:")
         print("    1. Open the active project in your Supabase Dashboard.")
         print("    2. Open Connect and copy its Transaction Pooler connection string (port 6543).")
         print("    3. Paste it into your .env file as:")
         print("       DATABASE_URL=<complete-connection-string-from-Supabase>")
-        print("       Keep the username/project reference and pooler host from that same project.")
-        print("    4. Run: python manage.py migrate")
+        print("       Include sslmode=require and use the pooler host and username from that project.")
         return
 
     try:
@@ -66,15 +77,15 @@ def check_supabase():
         django.setup()
         from django.db import connection
         with connection.cursor() as cursor:
-            cursor.execute("SELECT version();")
-            row = cursor.fetchone()
-            print(f"    -> SUCCESS! Connected to PostgreSQL Database:")
-            print(f"       {row[0]}")
-    except Exception as e:
-        print(f"    [!] Database Connection Failed: {e}")
-        print("    Verify DATABASE_URL is copied from the active project's Connect dialog.")
-        print("    For a tenant/user ENOTFOUND error, confirm its username project reference")
-        print("    and pooler host/region belong to that same project.")
+            cursor.execute("SELECT 1;")
+            cursor.fetchone()
+        if connection.vendor != 'postgresql':
+            print(f"    [!] Connected to {connection.vendor}, not PostgreSQL.")
+        else:
+            print("    -> SUCCESS! Django connected to Supabase PostgreSQL.")
+    except Exception as error:
+        print(f"    [!] Database connection failed ({type(error).__name__}).")
+        print("    Verify the PostgreSQL URI or split settings in the Supabase Connect dialog.")
 
 if __name__ == '__main__':
     check_supabase()
