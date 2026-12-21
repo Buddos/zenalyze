@@ -26,7 +26,7 @@ export function WelcomeScreen({ onPromptSelect }: WelcomeScreenProps) {
         </h1>
         <p className="text-muted-foreground text-sm max-w-sm">
           Your mental health companion. I'm here to listen, support, and help you
-          find balance — with your mood, finances, and wellbeing.
+          find balance with your mood and wellbeing.
         </p>
       </motion.div>
 

@@ -240,6 +240,86 @@ class ZenaAiIntegrationTests(TestCase):
         self.assertEqual(provider.call_args.kwargs['json']['temperature'], 0.2)
         upstream.close.assert_called_once()
 
+    def test_chat_falls_back_when_primary_model_is_unavailable(self):
+        self.client.force_login(self.user)
+        stream = b'data: {"choices":[{"delta":{"content":"Hello from fallback"}}]}\n\n'
+        for primary_status in (404, 503):
+            with self.subTest(primary_status=primary_status):
+                primary = Mock(ok=False, status_code=primary_status)
+                fallback = Mock(
+                    ok=True,
+                    headers={'Content-Type': 'text/event-stream'},
+                    iter_content=lambda chunk_size: iter([stream]),
+                )
+                with patch.dict(os.environ, {
+                    'ZENA_AI_API_KEY': 'test-server-key',
+                    'ZENA_AI_MODEL': 'google/gemini-2.5-flash-lite',
+                }):
+                    with patch(
+                        'apps.zena_ai.views.requests.post',
+                        side_effect=[primary, fallback],
+                    ) as provider:
+                        response = self.client.post(
+                            reverse('zena_ai_api:chat'),
+                            data=json.dumps({'messages': [{'role': 'user', 'content': 'Hello'}]}),
+                            content_type='application/json',
+                        )
+                        response_body = b''.join(response.streaming_content)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(b'Hello from fallback', response_body)
+                self.assertEqual(provider.call_count, 2)
+                self.assertEqual(
+                    provider.call_args_list[1].kwargs['json']['model'],
+                    'gemini-3.5-flash-lite',
+                )
+                primary.close.assert_called_once()
+                fallback.close.assert_called_once()
+
+    def test_chat_retries_once_after_connection_error(self):
+        self.client.force_login(self.user)
+        stream = b'data: {"choices":[{"delta":{"content":"Hello after retry"}}]}\n\n'
+        upstream = Mock(
+            ok=True,
+            headers={'Content-Type': 'text/event-stream'},
+            iter_content=lambda chunk_size: iter([stream]),
+        )
+        with patch.dict(os.environ, {'ZENA_AI_API_KEY': 'test-server-key'}):
+            with patch(
+                'apps.zena_ai.views.requests.post',
+                side_effect=[views.requests.ConnectionError('DNS lookup failed'), upstream],
+            ) as provider:
+                response = self.client.post(
+                    reverse('zena_ai_api:chat'),
+                    data=json.dumps({'messages': [{'role': 'user', 'content': 'Hello'}]}),
+                    content_type='application/json',
+                )
+                response_body = b''.join(response.streaming_content)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'Hello after retry', response_body)
+        self.assertEqual(provider.call_count, 2)
+
+    def test_chat_reports_connection_error_after_retry_fails(self):
+        self.client.force_login(self.user)
+        with patch.dict(os.environ, {'ZENA_AI_API_KEY': 'test-server-key'}):
+            with patch(
+                'apps.zena_ai.views.requests.post',
+                side_effect=[
+                    views.requests.ConnectionError('DNS lookup failed'),
+                    views.requests.ConnectionError('DNS lookup failed'),
+                ],
+            ) as provider:
+                response = self.client.post(
+                    reverse('zena_ai_api:chat'),
+                    data=json.dumps({'messages': [{'role': 'user', 'content': 'Hello'}]}),
+                    content_type='application/json',
+                )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("can't reach Gemini", response.json()['error'])
+        self.assertEqual(provider.call_count, 2)
+
     def test_tts_uses_google_api_key_and_streams_pcm_as_client_sse(self):
         self.client.force_login(self.user)
         pcm = base64.b64encode(b'\x01\x00\x02\x00').decode('ascii')

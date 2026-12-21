@@ -127,27 +127,6 @@ Virtual group counselling uses LiveKit for real-time video, audio, screen sharin
 
 
 
-
-The Zena AI chat app is bundled into this Django deployment and available from the dashboard sidebar. From `zena-ai-app`, run `npm ci` and `npm run build` before deploying; Vite writes the built app to `static/zena-ai/`, where Django collects it. Set the server-side Vercel variable `ZENA_AI_API_KEY` to a Google AI Studio API key. Optionally set `ZENA_AI_MODEL`; it defaults to `gemini-3.8-flash`. Chat and speech requests use authenticated same-origin Django APIs, so the key is never sent to the browser. For every chat request, Zena AI reads the current dashboard navigation and public Help Center content as its product reference; update those sources with platform changes. During local Vite development, run Django at `http://127.0.0.1:8000`; Vite proxies the Zena API there by default, configurable with `DJANGO_DEV_SERVER`. Anonymous testing is allowed only on local loopback hosts; Vercel deployments and all non-loopback hosts still require sign-in. It does not inspect arbitrary source code, account records, or administrative data.
-
-### Supabase PostgreSQL and migrations
-
-Set `DATABASE_URL` to the PostgreSQL connection URI copied from **Supabase Dashboard → Connect** (the Transaction Pooler, normally port `6543`, with `sslmode=require`). `SUPABASE_URL` is the HTTPS API URL and is not a database connection string. Alternatively, configure all `SUPABASE_DB_HOST`, `SUPABASE_DB_USER`, `SUPABASE_DB_PASSWORD`, `SUPABASE_DB_NAME`, and `SUPABASE_DB_PORT` values from that same project. Run `python check_supabase_connection.py` to verify the configured connection, then `python manage.py migrate` to apply reviewed Django migrations. Configure `DATABASE_URL` separately in Vercel's environment settings; local `.env` values are not deployed.
-
-Keep encryption keys stable. If existing therapist notes or anonymous-chat messages were encrypted using the previous Django key, preserve that key as the corresponding encryption key before changing `DJANGO_SECRET_KEY`, or re-encrypt the records first. Changing encryption keys without a data migration makes existing ciphertext unreadable. The example environment file documents every supported setting; do not copy secrets into browser-side variables.
-
-### Email confirmation
-
-Password sign-up, email confirmation, and password recovery use Supabase Auth. Configure Gmail SMTP in the Supabase Dashboard under **Authentication → SMTP Settings** (Gmail host `smtp.gmail.com`, port `587` with STARTTLS, and a Google app password). Set the sender to an address verified for that Gmail account. Keep these SMTP credentials in Supabase; they are not browser-side environment variables.
-
-
-
-
-
-
-
-
-
 ## 📄 License
 
 Distributed under the MIT License.
