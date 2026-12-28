@@ -7,12 +7,13 @@ import { WelcomeScreen } from "@/components/WelcomeScreen";
 import { TypingIndicator } from "@/components/TypingIndicator";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ChatOptions, FeedbackReason } from "@/lib/chat-types";
 
 const zenaAvatar = `${import.meta.env.BASE_URL}favicon.png`;
 
 const Index = () => {
   const speech = useSpeech();
-  const { messages, isLoading, sendMessage, clearMessages } = useChat();
+  const { messages, isLoading, sendMessage, clearMessages, submitFeedback } = useChat();
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -23,9 +24,18 @@ const Index = () => {
 
   const hasMessages = messages.length > 0;
 
-  const handleSend = (text: string, images?: string[]) => {
+  const handleSend = (text: string, images?: string[], options?: ChatOptions) => {
     speech.stopSpeaking();
-    sendMessage(text, images);
+    sendMessage(text, images, options);
+  };
+
+  const handleFeedbackAdjustment = (reason: FeedbackReason) => {
+    speech.stopSpeaking();
+    sendMessage(
+      "Please try again, taking my feedback into account.",
+      undefined,
+      { responseAdjustment: reason },
+    );
   };
 
   return (
@@ -71,6 +81,9 @@ const Index = () => {
                 onRead={(text, id) => speech.speak(text, id)}
                 onStopReading={speech.stopSpeaking}
                 canSpeak={speech.supported}
+                canRate={!isLoading}
+                onFeedback={submitFeedback}
+                onAdjust={handleFeedbackAdjustment}
               />
             ))}
             {isLoading && messages[messages.length - 1]?.role === "user" && <TypingIndicator />}

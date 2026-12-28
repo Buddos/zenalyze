@@ -45,4 +45,55 @@ describe("useChat conversation persistence", () => {
 
     expect(sessionStorage.getItem(CHAT_STORAGE_KEY)).toBeNull();
   });
+
+  it("submits only the selected feedback rating", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
+    const { result } = renderHook(() => useChat());
+
+    await act(async () => {
+      await result.current.submitFeedback("helpful");
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/zena-ai/feedback/");
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ rating: "helpful" });
+  });
+
+  it("submits only a fixed feedback reason with the not-helpful rating", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
+    const { result } = renderHook(() => useChat());
+
+    await act(async () => {
+      await result.current.submitFeedback("not_helpful", "too_generic");
+    });
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      rating: "not_helpful",
+      reason: "too_generic",
+    });
+  });
+
+  it("sends selected support style and self-reported check-in with the chat request", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("data: [DONE]\n\n", {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      }),
+    );
+    const { result } = renderHook(() => useChat());
+
+    await act(async () => {
+      await result.current.sendMessage("I want to talk.", undefined, {
+        supportStyle: "listen",
+        selfReportedFeeling: "grieving",
+      });
+    });
+
+    const requestBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(requestBody.preferences).toEqual({
+      support_style: "listen",
+      self_reported_feeling: "grieving",
+    });
+    expect(requestBody.messages).toEqual([{ role: "user", content: "I want to talk." }]);
+  });
 });

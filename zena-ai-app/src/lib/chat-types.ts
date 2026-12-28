@@ -4,6 +4,37 @@ export type Message = {
   content: string;
   timestamp: Date;
   images?: string[]; // data URLs for attached images (user messages only)
+  supportStyle?: SupportStyle;
+  selfReportedFeeling?: SelfReportedFeeling;
+};
+
+export type FeedbackRating = "helpful" | "not_helpful";
+
+export type SupportStyle = "balanced" | "listen" | "reflect" | "next_step";
+export type SelfReportedFeeling =
+  | "low"
+  | "anxious"
+  | "overwhelmed"
+  | "grieving"
+  | "okay"
+  | "hopeful";
+export type FeedbackReason =
+  | "too_generic"
+  | "not_relevant"
+  | "unclear"
+  | "inaccurate";
+
+export const FEEDBACK_REASON_OPTIONS: { value: FeedbackReason; label: string }[] = [
+  { value: "too_generic", label: "Too generic" },
+  { value: "not_relevant", label: "Not relevant" },
+  { value: "unclear", label: "Unclear" },
+  { value: "inaccurate", label: "Possibly inaccurate" },
+];
+
+export type ChatOptions = {
+  supportStyle?: SupportStyle;
+  selfReportedFeeling?: SelfReportedFeeling;
+  responseAdjustment?: FeedbackReason;
 };
 
 export type MoodOption = {

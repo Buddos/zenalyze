@@ -1,10 +1,18 @@
 import { useState, useCallback, useRef, useEffect } from "react";
-import { Message } from "@/lib/chat-types";
+import {
+  ChatOptions,
+  FeedbackRating,
+  FeedbackReason,
+  Message,
+  SelfReportedFeeling,
+  SupportStyle,
+} from "@/lib/chat-types";
 import { getCsrfToken } from "@/lib/csrf";
 import { toast } from "@/hooks/use-toast";
 
 const CHAT_URL = "/api/zena-ai/chat/";
 const CSRF_URL = "/api/zena-ai/csrf/";
+const FEEDBACK_URL = "/api/zena-ai/feedback/";
 const CHAT_STORAGE_KEY = "zena-ai-chat-v1";
 
 function readSavedMessages(): Message[] {
@@ -38,6 +46,8 @@ function readSavedMessages(): Message[] {
         images: Array.isArray(message.images)
           ? message.images.filter((image): image is string => typeof image === "string")
           : undefined,
+        supportStyle: getSupportStyle(message.supportStyle),
+        selfReportedFeeling: getSelfReportedFeeling(message.selfReportedFeeling),
       }];
     });
   } catch (error) {
@@ -57,6 +67,32 @@ type ChatStreamChunk = {
   error?: string;
   choices?: Array<{ delta?: { content?: string } }>;
 };
+
+function getSupportStyle(value: unknown): SupportStyle | undefined {
+  switch (value) {
+    case "balanced":
+    case "listen":
+    case "reflect":
+    case "next_step":
+      return value;
+    default:
+      return undefined;
+  }
+}
+
+function getSelfReportedFeeling(value: unknown): SelfReportedFeeling | undefined {
+  switch (value) {
+    case "low":
+    case "anxious":
+    case "overwhelmed":
+    case "grieving":
+    case "okay":
+    case "hopeful":
+      return value;
+    default:
+      return undefined;
+  }
+}
 
 async function getOrCreateCsrfToken(signal: AbortSignal) {
   let token = getCsrfToken();
@@ -82,6 +118,26 @@ export function useChat(onAssistantDone?: (text: string) => void) {
   const abortRef = useRef<AbortController | null>(null);
   const persistenceErrorRef = useRef(false);
 
+  const submitFeedback = useCallback(async (rating: FeedbackRating, reason?: FeedbackReason) => {
+    const controller = new AbortController();
+    const csrfToken = await getOrCreateCsrfToken(controller.signal);
+    const response = await fetch(FEEDBACK_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken,
+      },
+      body: JSON.stringify({ rating, ...(reason ? { reason } : {}) }),
+      credentials: "same-origin",
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.error || "Could not record your feedback.");
+    }
+  }, []);
+
   useEffect(() => {
     try {
       if (messages.length) {
@@ -104,13 +160,15 @@ export function useChat(onAssistantDone?: (text: string) => void) {
   }, [messages]);
 
   const sendMessage = useCallback(
-    async (input: string, images?: string[]) => {
+    async (input: string, images?: string[], options?: ChatOptions) => {
       const userMsg: Message = {
         id: crypto.randomUUID(),
         role: "user",
         content: input,
         timestamp: new Date(),
         images: images && images.length ? images : undefined,
+        supportStyle: options?.supportStyle === "balanced" ? undefined : options?.supportStyle,
+        selfReportedFeeling: options?.selfReportedFeeling,
       };
       setMessages((prev) => [...prev, userMsg]);
       setIsLoading(true);
@@ -164,7 +222,16 @@ export function useChat(onAssistantDone?: (text: string) => void) {
             "Content-Type": "application/json",
             "X-CSRFToken": csrfToken,
           },
-          body: JSON.stringify({ messages: allMessages }),
+          body: JSON.stringify({
+            messages: allMessages,
+            preferences: {
+              support_style: options?.supportStyle ?? "balanced",
+              self_reported_feeling: options?.selfReportedFeeling,
+            },
+            ...(options?.responseAdjustment
+              ? { response_adjustment: options.responseAdjustment }
+              : {}),
+          }),
           credentials: "same-origin",
           signal: controller.signal,
         });
@@ -229,5 +296,5 @@ export function useChat(onAssistantDone?: (text: string) => void) {
 
   const clearMessages = useCallback(() => setMessages([]), []);
 
-  return { messages, isLoading, sendMessage, clearMessages };
+  return { messages, isLoading, sendMessage, clearMessages, submitFeedback };
 }

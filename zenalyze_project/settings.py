@@ -169,6 +169,7 @@ INSTALLED_APPS = [
     'apps.professional_portal.apps.ProfessionalPortalConfig',
     'apps.administration.apps.AdministrationConfig',
     'apps.notifications.apps.NotificationsConfig',
+    'apps.zena_ai.apps.ZenaAiConfig',
 ]
 
 REST_FRAMEWORK = {

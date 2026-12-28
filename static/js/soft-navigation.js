@@ -495,6 +495,7 @@
 
     function canRefreshPage() {
         if (navigationRequest || activeForm) return false;
+        if (document.querySelector('.zena-ai-frame')) return false;
         if (document.getElementById('sidebar')?.classList.contains('show')) return false;
         if (document.getElementById('sidebarOverlay')?.classList.contains('show')) return false;
         if (document.getElementById('activeChatBox') || document.querySelector('.radar-search-card')) return false;
