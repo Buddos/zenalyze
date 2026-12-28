@@ -1,9 +1,50 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import { Message } from "@/lib/chat-types";
 import { getCsrfToken } from "@/lib/csrf";
+import { toast } from "@/hooks/use-toast";
 
 const CHAT_URL = "/api/zena-ai/chat/";
 const CSRF_URL = "/api/zena-ai/csrf/";
+const CHAT_STORAGE_KEY = "zena-ai-chat-v1";
+
+function readSavedMessages(): Message[] {
+  try {
+    const saved = sessionStorage.getItem(CHAT_STORAGE_KEY);
+    if (!saved) return [];
+
+    const parsed: unknown = JSON.parse(saved);
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed.flatMap((value): Message[] => {
+      if (typeof value !== "object" || value === null) return [];
+      const message = value as Record<string, unknown>;
+      if (
+        typeof message.id !== "string" ||
+        (message.role !== "user" && message.role !== "assistant") ||
+        typeof message.content !== "string" ||
+        typeof message.timestamp !== "string"
+      ) {
+        return [];
+      }
+
+      const timestamp = new Date(message.timestamp);
+      if (Number.isNaN(timestamp.getTime())) return [];
+
+      return [{
+        id: message.id,
+        role: message.role,
+        content: message.content,
+        timestamp,
+        images: Array.isArray(message.images)
+          ? message.images.filter((image): image is string => typeof image === "string")
+          : undefined,
+      }];
+    });
+  } catch (error) {
+    console.error("Could not restore the saved Zena AI conversation.", error);
+    return [];
+  }
+}
 
 type ApiContent =
   | string
@@ -36,9 +77,31 @@ async function getOrCreateCsrfToken(signal: AbortSignal) {
 }
 
 export function useChat(onAssistantDone?: (text: string) => void) {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<Message[]>(readSavedMessages);
   const [isLoading, setIsLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const persistenceErrorRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      if (messages.length) {
+        sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages));
+      } else {
+        sessionStorage.removeItem(CHAT_STORAGE_KEY);
+      }
+      persistenceErrorRef.current = false;
+    } catch (error) {
+      console.error("Could not save the Zena AI conversation for this tab.", error);
+      if (!persistenceErrorRef.current) {
+        toast({
+          title: "Chat couldn't be saved",
+          description: "This conversation may not be restored if the page reloads.",
+          variant: "destructive",
+        });
+        persistenceErrorRef.current = true;
+      }
+    }
+  }, [messages]);
 
   const sendMessage = useCallback(
     async (input: string, images?: string[]) => {

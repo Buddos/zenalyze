@@ -38,6 +38,13 @@
     }
     .favorite-star.active { color: #f59e0b; }
     .favorite-star:hover { transform: scale(1.15); }
+    .journal-read-content {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        line-height: 1.85;
+        font-size: 1rem;
+        color: var(--text-primary);
+    }
 </style>
 {% endblock %}
 
@@ -109,7 +116,20 @@
                         <i class="bi {% if entry.is_private %}bi-lock-fill{% else %}bi-globe{% endif %} me-1"></i>
                         {% if entry.is_private %}Private{% else %}Public{% endif %}
                     </span>
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-2 flex-wrap justify-content-end">
+                        <button type="button"
+                                class="btn btn-sm btn-outline-secondary rounded-pill"
+                                data-bs-toggle="modal"
+                                data-bs-target="#journalReadModal"
+                                data-title="{{ entry.title|default:'Untitled Reflection' }}"
+                                data-type="{{ entry.get_entry_type_display }}"
+                                data-created-at="{{ entry.created_at|date:'F j, Y · g:i A' }}"
+                                data-mood="{{ entry.mood }}"
+                                data-tags="{{ entry.tags }}"
+                                data-privacy="{% if entry.is_private %}Private entry{% else %}Public entry{% endif %}"
+                                data-content-id="journal-content-{{ entry.id }}">
+                            <i class="bi bi-book-open me-1"></i>Read
+                        </button>
                         <a href="{% url 'wellness:edit_journal' entry.id %}" class="btn btn-sm btn-outline-primary rounded-pill">
                             <i class="bi bi-pencil-square me-1"></i>Edit
                         </a>
@@ -121,6 +141,7 @@
                         </form>
                     </div>
                 </div>
+                <template id="journal-content-{{ entry.id }}">{{ entry.content }}</template>
             </div>
         </div>
         {% endfor %}
@@ -205,4 +226,66 @@
         </div>
     </div>
 </div>
+
+<!-- Read Journal Entry Modal -->
+<div class="modal fade" id="journalReadModal" tabindex="-1" aria-labelledby="journalReadTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 rounded-4 shadow-lg" style="background: var(--card-bg);">
+            <div class="modal-header border-bottom px-4 py-3">
+                <div>
+                    <span id="journalReadType" class="badge bg-primary bg-opacity-10 text-primary rounded-pill mb-2"></span>
+                    <h4 id="journalReadTitle" class="modal-title fw-bold" style="color: var(--text-primary);"></h4>
+                    <div class="small text-muted mt-1">
+                        <span id="journalReadDate"></span>
+                        <span class="mx-1">·</span>
+                        <span id="journalReadPrivacy"></span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close ms-3" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4 p-md-5">
+                <div id="journalReadMood" class="d-none mb-3">
+                    <span class="small fw-semibold text-muted me-2">Mood</span>
+                    <span data-detail-value class="badge bg-warning bg-opacity-10 text-dark rounded-pill"></span>
+                </div>
+                <div id="journalReadTags" class="d-none mb-4">
+                    <span class="small fw-semibold text-muted me-2">Tags</span>
+                    <span data-detail-value class="text-secondary small"></span>
+                </div>
+                <div class="rounded-4 border p-4" style="background: var(--bg-primary);">
+                    <div id="journalReadContent" class="journal-read-content"></div>
+                </div>
+            </div>
+            <div class="modal-footer border-top px-4 py-3">
+                <button type="button" class="btn btn-primary rounded-pill px-4" data-bs-dismiss="modal">Done reading</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const journalReadModal = document.getElementById('journalReadModal');
+    journalReadModal.addEventListener('show.bs.modal', function (event) {
+        const trigger = event.relatedTarget;
+        if (!(trigger instanceof HTMLElement)) return;
+
+        document.getElementById('journalReadTitle').textContent = trigger.dataset.title || 'Untitled Reflection';
+        document.getElementById('journalReadType').textContent = trigger.dataset.type || 'Journal entry';
+        document.getElementById('journalReadDate').textContent = trigger.dataset.createdAt || '';
+        document.getElementById('journalReadPrivacy').textContent = trigger.dataset.privacy || '';
+        const contentTemplate = document.getElementById(trigger.dataset.contentId);
+        document.getElementById('journalReadContent').textContent =
+            contentTemplate instanceof HTMLTemplateElement ? contentTemplate.content.textContent : '';
+
+        const setOptionalDetail = (id, value) => {
+            const detail = document.getElementById(id);
+            detail.classList.toggle('d-none', !value);
+            detail.querySelector('[data-detail-value]').textContent = value || '';
+        };
+        setOptionalDetail('journalReadMood', trigger.dataset.mood);
+        setOptionalDetail('journalReadTags', trigger.dataset.tags);
+    });
+</script>
 {% endblock %}

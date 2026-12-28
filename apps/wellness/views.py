@@ -381,6 +381,9 @@ def delete_mood_entry_view(request, entry_id):
     entry.delete()
     _sync_mood_streak(request.user)
     messages.success(request, 'Mood check-in deleted.')
+    next_url = request.POST.get('next', '').strip()
+    if next_url in {reverse('wellness:history'), reverse('wellness:mood_log')}:
+        return redirect(next_url)
     return redirect('wellness:history')
 
 

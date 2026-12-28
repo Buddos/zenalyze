@@ -1,0 +1,104 @@
+<div class="modal fade" id="savedMoodReadModal" tabindex="-1" aria-labelledby="savedMoodReadTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 rounded-4 shadow-lg" style="background: var(--card-bg);">
+            <div class="modal-header border-bottom px-4 py-3">
+                <div class="d-flex align-items-center gap-3">
+                    <span id="savedMoodReadEmoji" class="fs-1" aria-hidden="true"></span>
+                    <div>
+                        <div class="small text-muted">Saved mood check-in</div>
+                        <h4 id="savedMoodReadTitle" class="modal-title fw-bold" style="color: var(--text-primary);"></h4>
+                        <div id="savedMoodReadDate" class="small text-muted mt-1"></div>
+                    </div>
+                </div>
+                <button type="button" class="btn-close ms-3" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="row g-3 mb-4">
+                    <div class="col-6 col-md-3">
+                        <div class="rounded-3 border p-3 h-100">
+                            <div class="small text-muted mb-1">Mood</div>
+                            <div id="savedMoodReadScore" class="fw-bold fs-5 text-primary"></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="rounded-3 border p-3 h-100">
+                            <div class="small text-muted mb-1">Stress</div>
+                            <div id="savedMoodReadStress" class="fw-bold fs-5"></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="rounded-3 border p-3 h-100">
+                            <div class="small text-muted mb-1">Energy</div>
+                            <div id="savedMoodReadEnergy" class="fw-bold fs-5"></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="rounded-3 border p-3 h-100">
+                            <div class="small text-muted mb-1">Sleep quality</div>
+                            <div id="savedMoodReadSleep" class="fw-bold fs-5"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="savedMoodReadSecondarySection" class="d-none rounded-3 border p-3 mb-3">
+                    <div class="small fw-semibold text-muted mb-1">Secondary emotion</div>
+                    <div id="savedMoodReadSecondary" class="mood-read-text"></div>
+                </div>
+                <div id="savedMoodReadFactorsSection" class="d-none rounded-3 border p-3 mb-3">
+                    <div class="small fw-semibold text-muted mb-1"><i class="bi bi-compass me-1"></i>Factors and influences</div>
+                    <div id="savedMoodReadFactors" class="mood-read-text"></div>
+                </div>
+                <div id="savedMoodReadGratitudeSection" class="d-none rounded-3 border p-3 mb-3">
+                    <div class="small fw-semibold text-muted mb-1"><i class="bi bi-heart me-1"></i>Gratitude</div>
+                    <div id="savedMoodReadGratitude" class="mood-read-text"></div>
+                </div>
+                <div id="savedMoodReadNoteSection" class="d-none rounded-3 border p-3" style="background: var(--bg-primary);">
+                    <div class="small fw-semibold text-muted mb-2"><i class="bi bi-journal-text me-1"></i>Personal note</div>
+                    <div id="savedMoodReadNote" class="mood-read-text" style="white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.75;"></div>
+                </div>
+            </div>
+            <div class="modal-footer border-top px-4 py-3">
+                <button type="button" class="btn btn-primary rounded-pill px-4" data-bs-dismiss="modal">Done reading</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .mood-read-text {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        color: var(--text-primary);
+    }
+</style>
+
+<script>
+    document.getElementById('savedMoodReadModal').addEventListener('show.bs.modal', function (event) {
+        const trigger = event.relatedTarget;
+        if (!(trigger instanceof HTMLElement)) return;
+
+        const setText = (id, value) => {
+            document.getElementById(id).textContent = value || '';
+        };
+        const setOptionalSection = (sectionId, valueId, value) => {
+            document.getElementById(sectionId).classList.toggle('d-none', !value);
+            setText(valueId, value);
+        };
+        const getTemplateText = (id) => {
+            const template = document.getElementById(id);
+            return template instanceof HTMLTemplateElement ? template.content.textContent : '';
+        };
+
+        setText('savedMoodReadEmoji', trigger.dataset.emoji);
+        setText('savedMoodReadTitle', `${trigger.dataset.score || '5'}/10 · ${trigger.dataset.primary || 'Check-in'}`);
+        setText('savedMoodReadDate', trigger.dataset.createdAt);
+        setText('savedMoodReadScore', `${trigger.dataset.score || '5'} / 10`);
+        setText('savedMoodReadStress', `${trigger.dataset.stress || '5'} / 10`);
+        setText('savedMoodReadEnergy', `${trigger.dataset.energy || '5'} / 10`);
+        setText('savedMoodReadSleep', `${trigger.dataset.sleep || '3'} / 5`);
+        setOptionalSection('savedMoodReadSecondarySection', 'savedMoodReadSecondary', trigger.dataset.secondary);
+        setOptionalSection('savedMoodReadFactorsSection', 'savedMoodReadFactors', getTemplateText(trigger.dataset.factorsId));
+        setOptionalSection('savedMoodReadGratitudeSection', 'savedMoodReadGratitude', getTemplateText(trigger.dataset.gratitudeId));
+        setOptionalSection('savedMoodReadNoteSection', 'savedMoodReadNote', getTemplateText(trigger.dataset.noteId));
+    });
+</script>

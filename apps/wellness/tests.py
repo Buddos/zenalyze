@@ -213,6 +213,29 @@ class MoodStreakAndEditingTests(TestCase):
         response = self.client.post(reverse('wellness:edit_mood', args=[other_entry.id]), {'mood_score': '9'})
         self.assertEqual(response.status_code, 404)
 
+    def test_saved_mood_checkins_can_be_read_and_deleted_without_edit_controls(self):
+        entry = MoodEntry.objects.create(
+            user=self.user,
+            mood_score=7,
+            primary_emotion='Hopeful',
+            journal_entry='A note for reading',
+        )
+        delete_url = reverse('wellness:delete_mood', args=[entry.pk])
+
+        mood_page = self.client.get(reverse('wellness:mood_log'))
+        self.assertContains(mood_page, 'data-bs-target="#savedMoodReadModal"')
+        self.assertContains(mood_page, f'id="mood-note-{entry.pk}">A note for reading</template>')
+        self.assertContains(mood_page, delete_url)
+        self.assertNotContains(mood_page, 'openEditMoodModal')
+        self.assertNotContains(mood_page, 'editMoodModal')
+
+        history_page = self.client.get(reverse('wellness:history'))
+        self.assertContains(history_page, 'data-bs-target="#savedMoodReadModal"')
+        self.assertContains(history_page, f'id="mood-note-{entry.pk}">A note for reading</template>')
+        self.assertContains(history_page, delete_url)
+        self.assertNotContains(history_page, 'openEditActivityMoodModal')
+        self.assertNotContains(history_page, 'editActivityMoodModal')
+
     def test_user_can_delete_only_their_own_mood_entry(self):
         entry = MoodEntry.objects.create(user=self.user, mood_score=4)
         other = User.objects.create_user(
@@ -230,8 +253,9 @@ class MoodStreakAndEditingTests(TestCase):
 
         response = self.client.post(
             reverse('wellness:delete_mood', args=[entry.pk]),
+            {'next': reverse('wellness:mood_log')},
         )
-        self.assertRedirects(response, reverse('wellness:history'))
+        self.assertRedirects(response, reverse('wellness:mood_log'))
         self.assertFalse(MoodEntry.objects.filter(pk=entry.pk).exists())
 
 
@@ -291,6 +315,20 @@ class JournalPrivacyControlTests(TestCase):
         self.assertEqual(response.status_code, 404)
         entry.refresh_from_db()
         self.assertEqual(entry.title, 'Other private title')
+
+    def test_saved_journal_entry_can_be_opened_in_a_readable_modal(self):
+        entry = JournalEntry.objects.create(
+            user=self.user,
+            title='A quiet reflection',
+            content='A thoughtful opening.\nA second paragraph with <reflection>.',
+        )
+
+        response = self.client.get(reverse('wellness:journal'))
+
+        self.assertContains(response, 'data-bs-target="#journalReadModal"')
+        self.assertContains(response, f'id="journal-content-{entry.pk}"')
+        self.assertContains(response, 'A thoughtful opening.\nA second paragraph with &lt;reflection&gt;.')
+        self.assertContains(response, 'journalReadContent')
 
     def test_user_can_delete_only_their_own_journal_entry(self):
         entry = JournalEntry.objects.create(

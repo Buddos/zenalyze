@@ -233,24 +233,33 @@
                                 {% if entry.secondary_emotion %}<span class="badge bg-secondary bg-opacity-10 text-secondary ms-1">{{ entry.secondary_emotion }}</span>{% endif %}
                             </div>
                         </div>
-                        <div class="d-flex align-items-center gap-2">
+                        <div class="d-flex align-items-center gap-2 flex-wrap justify-content-end">
                             <span class="small text-muted">{{ entry.created_at|date:"M d, g:i A" }}</span>
                             <button type="button"
                                     class="btn btn-sm btn-outline-primary rounded-pill px-2 py-0"
-                                    onclick="openEditMoodModal(this)"
-                                    data-id="{{ entry.id }}"
+                                    data-bs-toggle="modal"
+                                    data-bs-target="#savedMoodReadModal"
+                                    data-emoji="{{ entry.emoji }}"
                                     data-score="{{ entry.mood_score }}"
                                     data-primary="{{ entry.primary_emotion|default:'' }}"
                                     data-secondary="{{ entry.secondary_emotion|default:'' }}"
                                     data-stress="{{ entry.stress_level }}"
                                     data-energy="{{ entry.energy_level }}"
                                     data-sleep="{{ entry.sleep_quality }}"
-                                    data-factors="{{ entry.triggers_factors|default:'' }}"
-                                    data-gratitude="{{ entry.gratitude|default:'' }}"
-                                    data-note="{{ entry.journal_entry|default:'' }}"
-                                    title="Edit saved mood">
-                                <i class="bi bi-pencil-square me-1"></i>Edit
+                                    data-created-at="{{ entry.created_at|date:'F j, Y · g:i A' }}"
+                                    data-factors-id="mood-factors-{{ entry.id }}"
+                                    data-gratitude-id="mood-gratitude-{{ entry.id }}"
+                                    data-note-id="mood-note-{{ entry.id }}"
+                                    title="Read saved mood check-in">
+                                <i class="bi bi-book-open me-1"></i>Read
                             </button>
+                            <form method="POST" action="{% url 'wellness:delete_mood' entry.id %}" onsubmit="return confirm('Delete this mood check-in? This cannot be undone.');">
+                                {% csrf_token %}
+                                <input type="hidden" name="next" value="{% url 'wellness:mood_log' %}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-2 py-0" title="Delete saved mood check-in">
+                                    <i class="bi bi-trash3 me-1"></i>Delete
+                                </button>
+                            </form>
                         </div>
                     </div>
                     <div class="small text-muted mb-1">
@@ -265,6 +274,9 @@
                     {% if entry.journal_entry %}
                     <div class="small text-secondary fst-italic mt-2 p-2 rounded bg-light bg-opacity-50">"{{ entry.journal_entry|truncatewords:20 }}"</div>
                     {% endif %}
+                    <template id="mood-factors-{{ entry.id }}">{{ entry.triggers_factors }}</template>
+                    <template id="mood-gratitude-{{ entry.id }}">{{ entry.gratitude }}</template>
+                    <template id="mood-note-{{ entry.id }}">{{ entry.journal_entry }}</template>
                 </div>
                 {% endfor %}
                 {% else %}
@@ -277,75 +289,8 @@
         </div>
     </div>
 </div>
+{% include 'wellness/includes/mood_read_modal.html' %}
 
-<!-- Edit Saved Mood Modal -->
-<div class="modal fade" id="editMoodModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content rounded-4 border-0 p-3" style="background: var(--card-bg);">
-            <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title fw-bold" style="color: var(--text-primary);">
-                    <i class="bi bi-pencil-square text-primary me-2"></i>Edit Saved Mood
-                </h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <form method="POST" id="editMoodForm" action="">
-                {% csrf_token %}
-                <input type="hidden" name="next" value="{% url 'wellness:mood_log' %}">
-                <div class="modal-body py-3">
-                    <div class="mb-3">
-                        <label class="form-label fw-bold small d-flex justify-content-between">
-                            <span>Mood Score</span>
-                            <span class="text-primary fw-bold" id="editMoodScoreVal">5/10</span>
-                        </label>
-                        <input type="range" class="form-range" min="1" max="10" name="mood_score" id="editMoodScore" oninput="document.getElementById('editMoodScoreVal').innerText = this.value + '/10'">
-                    </div>
-                    <div class="row g-2 mb-3">
-                        <div class="col-6">
-                            <label class="form-label fw-bold small">Primary Emotion</label>
-                            <input type="text" class="form-control rounded-3" name="primary_emotion" id="editPrimaryEmotion" placeholder="e.g. Happy, Calm">
-                        </div>
-                        <div class="col-6">
-                            <label class="form-label fw-bold small">Secondary Nuance</label>
-                            <input type="text" class="form-control rounded-3" name="secondary_emotion" id="editSecondaryEmotion">
-                        </div>
-                    </div>
-                    <div class="row g-2 mb-3">
-                        <div class="col-6">
-                            <label class="form-label fw-bold small d-flex justify-content-between">
-                                <span>Stress</span>
-                                <span id="editStressVal">5/10</span>
-                            </label>
-                            <input type="range" class="form-range" min="1" max="10" name="stress_level" id="editStressLevel" oninput="document.getElementById('editStressVal').innerText = this.value + '/10'">
-                        </div>
-                        <div class="col-6">
-                            <label class="form-label fw-bold small d-flex justify-content-between">
-                                <span>Energy</span>
-                                <span id="editEnergyVal">5/10</span>
-                            </label>
-                            <input type="range" class="form-range" min="1" max="10" name="energy_level" id="editEnergyLevel" oninput="document.getElementById('editEnergyVal').innerText = this.value + '/10'">
-                        </div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-bold small">Factors & Influences</label>
-                        <input type="text" class="form-control rounded-3" name="triggers_factors" id="editTriggersFactors" placeholder="e.g. Work, Sleep">
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-bold small">Gratitude</label>
-                        <input type="text" class="form-control rounded-3" name="gratitude" id="editGratitude">
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label fw-bold small">Personal Note</label>
-                        <textarea class="form-control rounded-3" name="journal_entry" id="editJournalEntry" rows="3"></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer border-0 pt-0">
-                    <button type="button" class="btn btn-outline-secondary rounded-pill px-4 btn-sm" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary rounded-pill px-4 btn-sm fw-bold">Save Changes</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -388,29 +333,5 @@
         document.getElementById('factorsInput').value = selectedFactors.join(', ');
     }
 
-    function openEditMoodModal(btn) {
-        const id = btn.getAttribute('data-id');
-        const form = document.getElementById('editMoodForm');
-        form.action = `/mood-log/${id}/edit/`;
-
-        const score = btn.getAttribute('data-score') || '5';
-        const stress = btn.getAttribute('data-stress') || '5';
-        const energy = btn.getAttribute('data-energy') || '5';
-
-        document.getElementById('editMoodScore').value = score;
-        document.getElementById('editMoodScoreVal').innerText = `${score}/10`;
-        document.getElementById('editPrimaryEmotion').value = btn.getAttribute('data-primary') || '';
-        document.getElementById('editSecondaryEmotion').value = btn.getAttribute('data-secondary') || '';
-        document.getElementById('editStressLevel').value = stress;
-        document.getElementById('editStressVal').innerText = `${stress}/10`;
-        document.getElementById('editEnergyLevel').value = energy;
-        document.getElementById('editEnergyVal').innerText = `${energy}/10`;
-        document.getElementById('editTriggersFactors').value = btn.getAttribute('data-factors') || '';
-        document.getElementById('editGratitude').value = btn.getAttribute('data-gratitude') || '';
-        document.getElementById('editJournalEntry').value = btn.getAttribute('data-note') || '';
-
-        const modalEl = document.getElementById('editMoodModal');
-        bootstrap.Modal.getOrCreateInstance(modalEl).show();
-    }
 </script>
 {% endblock %}
