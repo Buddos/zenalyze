@@ -11,6 +11,7 @@ import { toast } from "@/hooks/use-toast";
 interface ChatInputProps {
   onSend: (message: string, images?: string[]) => void;
   isLoading: boolean;
+  conversationStarted: boolean;
 }
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4MB
@@ -25,7 +26,7 @@ function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
-export function ChatInput({ onSend, isLoading }: ChatInputProps) {
+export function ChatInput({ onSend, isLoading, conversationStarted }: ChatInputProps) {
   const [input, setInput] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -86,7 +87,12 @@ export function ChatInput({ onSend, isLoading }: ChatInputProps) {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      !e.nativeEvent.isComposing &&
+      !conversationStarted
+    ) {
       e.preventDefault();
       handleSubmit();
     }
@@ -112,7 +118,13 @@ export function ChatInput({ onSend, isLoading }: ChatInputProps) {
         </div>
       )}
 
-      <div className="flex items-end gap-1.5 p-3 sm:gap-2 sm:p-4">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          handleSubmit();
+        }}
+        className="flex items-end gap-1.5 p-3 sm:gap-2 sm:p-4"
+      >
         {/* Hidden inputs */}
         <input
           ref={fileInputRef}
@@ -167,14 +179,15 @@ export function ChatInput({ onSend, isLoading }: ChatInputProps) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
+          aria-describedby="chat-keyboard-help"
           placeholder="Share what's on your mind..."
           rows={1}
-          className="flex-1 min-w-0 resize-none bg-card border border-border rounded-xl px-3 py-2.5 sm:px-4 sm:py-3 text-sm sm:text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all"
+          className="chat-message-input flex-1 min-w-0 resize-none overflow-y-auto bg-card border border-border rounded-xl px-3 py-2.5 sm:px-4 sm:py-3 text-sm sm:text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all"
           disabled={isLoading}
         />
 
         <Button
-          onClick={handleSubmit}
+          type="submit"
           disabled={(!input.trim() && images.length === 0) || isLoading}
           size="icon"
           className="rounded-xl h-10 w-10 sm:h-11 sm:w-11 flex-shrink-0"
@@ -182,7 +195,15 @@ export function ChatInput({ onSend, isLoading }: ChatInputProps) {
         >
           <Send className="w-4 h-4" />
         </Button>
-      </div>
+      </form>
+      <p
+        id="chat-keyboard-help"
+        className="px-4 pb-2 text-right text-[11px] text-muted-foreground"
+      >
+        {conversationStarted
+          ? "Enter for a new line · Use Send to submit"
+          : "Enter to send · Shift+Enter for a new line"}
+      </p>
     </div>
   );
 }

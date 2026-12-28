@@ -6,6 +6,7 @@
 
 @layer base {
   :root {
+    color-scheme: light;
     --background: 40 33% 97%;
     --foreground: 160 20% 15%;
 
@@ -59,6 +60,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --background: 160 20% 8%;
     --foreground: 40 20% 92%;
 
@@ -144,5 +146,14 @@
 
   .zen-breathe {
     animation: breathe 4s ease-in-out infinite;
+  }
+
+  .chat-message-input {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .chat-message-input::-webkit-scrollbar {
+    display: none;
   }
 }

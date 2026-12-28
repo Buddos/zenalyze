@@ -683,6 +683,12 @@
             });
         }
 
+        window.addEventListener('storage', event => {
+            if (event.key === 'user_theme' && ['light', 'dark', 'auto'].includes(event.newValue)) {
+                changeTheme(event.newValue);
+            }
+        });
+
         // Toggle directly between light and dark mode
         function toggleTheme(event) {
             if (event) {

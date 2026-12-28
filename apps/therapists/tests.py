@@ -265,6 +265,20 @@ class TherapistPortalAndUITests(TestCase):
         self.assertContains(response, reverse('community:anonymous_chat'))
         self.assertContains(response, reverse('community:group_counselling'))
 
+    def test_dark_theme_styles_keep_counsellor_chat_text_readable(self):
+        self.client.force_login(self.client_user)
+        session = self.client.session
+        session['user_theme'] = 'dark'
+        session.save()
+
+        response = self.client.get(reverse('therapists:therapists'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'html[data-theme="dark"] .bg-body-tertiary')
+        self.assertContains(response, 'html[data-theme="dark"] .form-control::placeholder')
+        self.assertContains(response, 'html[data-theme="dark"] .text-secondary')
+        self.assertContains(response, 'html[data-theme="auto"] .bg-body-tertiary')
+
     def test_my_appointments_shows_only_the_signed_in_users_bookings(self):
         therapist_user = User.objects.create_user(
             username='appointment_counsellor',

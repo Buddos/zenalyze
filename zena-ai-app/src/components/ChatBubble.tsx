@@ -124,7 +124,7 @@ export function ChatBubble({
             {message.content && <p className="text-sm leading-relaxed whitespace-pre-wrap">{message.content}</p>}
           </>
         ) : (
-          <div className="prose prose-sm max-w-none text-card-foreground prose-p:my-1 prose-ul:my-1 prose-li:my-0 prose-headings:my-2 prose-strong:text-foreground">
+          <div className="prose prose-sm max-w-none text-card-foreground dark:prose-invert prose-p:my-1 prose-ul:my-1 prose-li:my-0 prose-headings:my-2 prose-strong:text-foreground">
             <ReactMarkdown>{message.content}</ReactMarkdown>
           </div>
         )}

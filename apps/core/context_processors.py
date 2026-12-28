@@ -162,6 +162,9 @@ html[data-theme="dark"] .main-content {
     background-color: var(--bg-primary);
     color: var(--text-primary);
 }
+html[data-theme="dark"] {
+    color-scheme: dark;
+}
 html[data-theme="dark"] .card {
     background-color: var(--card-bg) !important;
     border-color: var(--border-color) !important;
@@ -200,6 +203,10 @@ html[data-theme="dark"] .form-select:focus {
     color: var(--text-primary) !important;
     box-shadow: 0 0 0 0.25rem rgba(129, 140, 248, 0.25) !important;
 }
+html[data-theme="dark"] .form-control::placeholder {
+    color: var(--text-secondary) !important;
+    opacity: 1;
+}
 html[data-theme="dark"] .table {
     color: var(--text-primary) !important;
     border-color: var(--border-color) !important;
@@ -217,12 +224,39 @@ html[data-theme="dark"] .modal-content {
 html[data-theme="dark"] .text-dark {
     color: var(--text-primary) !important;
 }
+html[data-theme="dark"] .text-primary {
+    color: var(--link-color) !important;
+}
+html[data-theme="dark"] .text-secondary,
+html[data-theme="dark"] .text-muted,
+html[data-theme="dark"] .text-body-secondary {
+    color: var(--text-secondary) !important;
+}
+html[data-theme="dark"] .text-success {
+    color: var(--success-text) !important;
+}
+html[data-theme="dark"] .text-danger {
+    color: var(--danger-text) !important;
+}
+html[data-theme="dark"] .text-warning {
+    color: var(--warning-text) !important;
+}
+html[data-theme="dark"] .text-info {
+    color: var(--info-text) !important;
+}
 html[data-theme="dark"] .bg-white {
     background-color: var(--card-bg) !important;
 }
 html[data-theme="dark"] .bg-light {
     background-color: var(--hover-bg) !important;
     color: var(--text-primary) !important;
+}
+html[data-theme="dark"] .bg-body-tertiary {
+    background-color: var(--hover-bg) !important;
+    color: var(--text-primary) !important;
+}
+html[data-theme="dark"] .btn-close {
+    filter: invert(1) grayscale(100%) brightness(200%);
 }
 html[data-theme="dark"] .border {
     border-color: var(--border-color) !important;
@@ -234,6 +268,9 @@ html[data-theme="dark"] .border-top {
     border-color: var(--border-color) !important;
 }
 @media (prefers-color-scheme: dark) {
+    html[data-theme="auto"] {
+        color-scheme: dark;
+    }
     html[data-theme="auto"] body,
     html[data-theme="auto"] .main-content {
         background-color: var(--bg-primary);
@@ -267,6 +304,10 @@ html[data-theme="dark"] .border-top {
         border-color: var(--input-border) !important;
         color: var(--text-primary) !important;
     }
+    html[data-theme="auto"] .form-control::placeholder {
+        color: var(--text-secondary) !important;
+        opacity: 1;
+    }
     html[data-theme="auto"] .table {
         color: var(--text-primary) !important;
         border-color: var(--border-color) !important;
@@ -279,8 +320,41 @@ html[data-theme="dark"] .border-top {
     html[data-theme="auto"] .text-dark {
         color: var(--text-primary) !important;
     }
+    html[data-theme="auto"] .text-primary {
+        color: var(--link-color) !important;
+    }
+    html[data-theme="auto"] .text-secondary,
+    html[data-theme="auto"] .text-muted,
+    html[data-theme="auto"] .text-body-secondary {
+        color: var(--text-secondary) !important;
+    }
+    html[data-theme="auto"] .text-success {
+        color: var(--success-text) !important;
+    }
+    html[data-theme="auto"] .text-danger {
+        color: var(--danger-text) !important;
+    }
+    html[data-theme="auto"] .text-warning {
+        color: var(--warning-text) !important;
+    }
+    html[data-theme="auto"] .text-info {
+        color: var(--info-text) !important;
+    }
     html[data-theme="auto"] .bg-white {
         background-color: var(--card-bg) !important;
+    }
+    html[data-theme="auto"] .bg-light,
+    html[data-theme="auto"] .bg-body-tertiary {
+        background-color: var(--hover-bg) !important;
+        color: var(--text-primary) !important;
+    }
+    html[data-theme="auto"] .modal-content {
+        background-color: var(--card-bg) !important;
+        border-color: var(--border-color) !important;
+        color: var(--text-primary) !important;
+    }
+    html[data-theme="auto"] .btn-close {
+        filter: invert(1) grayscale(100%) brightness(200%);
     }
 }
 """

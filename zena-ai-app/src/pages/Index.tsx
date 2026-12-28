@@ -5,8 +5,9 @@ import { ChatBubble } from "@/components/ChatBubble";
 import { ChatInput } from "@/components/ChatInput";
 import { WelcomeScreen } from "@/components/WelcomeScreen";
 import { TypingIndicator } from "@/components/TypingIndicator";
-import { RotateCcw } from "lucide-react";
+import { Moon, RotateCcw, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useZenaTheme } from "@/hooks/use-zena-theme";
 import {
   ChatOptions,
   FeedbackReason,
@@ -18,6 +19,7 @@ const zenaAvatar = `${import.meta.env.BASE_URL}favicon.png`;
 
 const Index = () => {
   const speech = useSpeech();
+  const { isDark, toggleTheme } = useZenaTheme();
   const { messages, isLoading, sendMessage, clearMessages, submitFeedback } = useChat();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [supportStyle, setSupportStyle] = useState<SupportStyle>("balanced");
@@ -63,22 +65,35 @@ const Index = () => {
             <p className="text-xs text-muted-foreground">Your daily wellbeing companion</p>
           </div>
         </div>
-        {hasMessages && (
+        <div className="flex items-center gap-1">
           <Button
+            type="button"
             variant="ghost"
-            size="sm"
-            onClick={() => {
-              speech.stopSpeaking();
-              clearMessages();
-              setSupportStyle("balanced");
-              setSelfReportedFeeling("");
-            }}
+            size="icon"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
+            title={`Switch to ${isDark ? "light" : "dark"} mode`}
             className="text-muted-foreground hover:text-foreground"
           >
-            <RotateCcw className="w-4 h-4 mr-1" />
-            New chat
+            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </Button>
-        )}
+          {hasMessages && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                speech.stopSpeaking();
+                clearMessages();
+                setSupportStyle("balanced");
+                setSelfReportedFeeling("");
+              }}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <RotateCcw className="w-4 h-4 mr-1" />
+              New chat
+            </Button>
+          )}
+        </div>
       </header>
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto">
@@ -111,7 +126,11 @@ const Index = () => {
       </div>
 
       <div className="max-w-2xl mx-auto w-full">
-        <ChatInput onSend={handleSend} isLoading={isLoading} />
+        <ChatInput
+          onSend={handleSend}
+          isLoading={isLoading}
+          conversationStarted={hasMessages}
+        />
       </div>
     </div>
   );
