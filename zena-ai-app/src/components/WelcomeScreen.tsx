@@ -1,20 +1,30 @@
-import { QUICK_PROMPTS } from "@/lib/chat-types";
+import { QUICK_PROMPTS, SelfReportedFeeling, SupportStyle } from "@/lib/chat-types";
 import { motion } from "framer-motion";
 
 const zenaAvatar = `${import.meta.env.BASE_URL}favicon.png`;
 
 interface WelcomeScreenProps {
   onPromptSelect: (prompt: string) => void;
+  supportStyle: SupportStyle;
+  selfReportedFeeling: SelfReportedFeeling | "";
+  onSupportStyleChange: (style: SupportStyle) => void;
+  onFeelingChange: (feeling: SelfReportedFeeling | "") => void;
 }
 
-export function WelcomeScreen({ onPromptSelect }: WelcomeScreenProps) {
+export function WelcomeScreen({
+  onPromptSelect,
+  supportStyle,
+  selfReportedFeeling,
+  onSupportStyleChange,
+  onFeelingChange,
+}: WelcomeScreenProps) {
   return (
-    <div className="flex flex-col items-center justify-center h-full px-6 py-12">
+    <div className="flex min-h-full flex-col items-center justify-center px-6 py-8">
       <motion.div
         initial={{ opacity: 0, scale: 0.9 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.5 }}
-        className="text-center mb-10"
+        className="mb-6 text-center"
       >
         <img
           src={zenaAvatar}
@@ -30,6 +40,69 @@ export function WelcomeScreen({ onPromptSelect }: WelcomeScreenProps) {
         </p>
       </motion.div>
 
+      <div className="mb-5 w-full max-w-lg rounded-2xl border border-border bg-card/60 p-4">
+        <p className="mb-3 text-sm font-medium text-foreground">
+          Personalize your first reply (optional)
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-xs font-medium text-muted-foreground">
+            Response style
+            <select
+              value={supportStyle}
+              onChange={(event) => {
+                const value = event.target.value;
+                onSupportStyleChange(
+                  value === "listen" || value === "reflect" || value === "next_step"
+                    ? value
+                    : "balanced",
+                );
+              }}
+              className="mt-1 block w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+            >
+              <option value="balanced">Balanced (default)</option>
+              <option value="listen">Just listen</option>
+              <option value="reflect">Help me reflect</option>
+              <option value="next_step">Suggest one small next step</option>
+            </select>
+          </label>
+          <label className="text-xs font-medium text-muted-foreground">
+            Optional check-in
+            <select
+              value={selfReportedFeeling}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (
+                  value === "" ||
+                  value === "low" ||
+                  value === "anxious" ||
+                  value === "overwhelmed" ||
+                  value === "grieving" ||
+                  value === "okay" ||
+                  value === "hopeful"
+                ) {
+                  onFeelingChange(value);
+                }
+              }}
+              className="mt-1 block w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+            >
+              <option value="">No check-in</option>
+              <option value="low">Feeling low</option>
+              <option value="anxious">Feeling anxious</option>
+              <option value="overwhelmed">Feeling overwhelmed</option>
+              <option value="grieving">Grieving a loss</option>
+              <option value="okay">Feeling okay</option>
+              <option value="hopeful">Feeling hopeful</option>
+            </select>
+          </label>
+        </div>
+        <p className="mb-0 mt-2 text-[11px] text-muted-foreground">
+          These choices go with your first message. A check-in is not added to Mood Tracker.
+        </p>
+      </div>
+
+      <p className="mb-3 text-center text-xs text-muted-foreground">
+        Choose a topic to begin, or type your own message below.
+      </p>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-w-lg w-full">
         {QUICK_PROMPTS.map((qp, i) => (
           <motion.button

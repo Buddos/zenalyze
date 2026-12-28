@@ -1,4 +1,4 @@
-import { useRef, useEffect } from "react";
+import { useRef, useEffect, useState } from "react";
 import { useChat } from "@/hooks/use-chat";
 import { useSpeech } from "@/hooks/use-speech";
 import { ChatBubble } from "@/components/ChatBubble";
@@ -7,7 +7,12 @@ import { WelcomeScreen } from "@/components/WelcomeScreen";
 import { TypingIndicator } from "@/components/TypingIndicator";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ChatOptions, FeedbackReason } from "@/lib/chat-types";
+import {
+  ChatOptions,
+  FeedbackReason,
+  SelfReportedFeeling,
+  SupportStyle,
+} from "@/lib/chat-types";
 
 const zenaAvatar = `${import.meta.env.BASE_URL}favicon.png`;
 
@@ -15,6 +20,8 @@ const Index = () => {
   const speech = useSpeech();
   const { messages, isLoading, sendMessage, clearMessages, submitFeedback } = useChat();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [supportStyle, setSupportStyle] = useState<SupportStyle>("balanced");
+  const [selfReportedFeeling, setSelfReportedFeeling] = useState<SelfReportedFeeling | "">("");
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -24,9 +31,13 @@ const Index = () => {
 
   const hasMessages = messages.length > 0;
 
-  const handleSend = (text: string, images?: string[], options?: ChatOptions) => {
+  const handleSend = (text: string, images?: string[]) => {
     speech.stopSpeaking();
-    sendMessage(text, images, options);
+    const firstReplyOptions: ChatOptions = {
+      supportStyle,
+      ...(selfReportedFeeling ? { selfReportedFeeling } : {}),
+    };
+    sendMessage(text, images, hasMessages ? undefined : firstReplyOptions);
   };
 
   const handleFeedbackAdjustment = (reason: FeedbackReason) => {
@@ -59,6 +70,8 @@ const Index = () => {
             onClick={() => {
               speech.stopSpeaking();
               clearMessages();
+              setSupportStyle("balanced");
+              setSelfReportedFeeling("");
             }}
             className="text-muted-foreground hover:text-foreground"
           >
@@ -70,7 +83,13 @@ const Index = () => {
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto">
         {!hasMessages ? (
-          <WelcomeScreen onPromptSelect={sendMessage} />
+          <WelcomeScreen
+            onPromptSelect={handleSend}
+            supportStyle={supportStyle}
+            selfReportedFeeling={selfReportedFeeling}
+            onSupportStyleChange={setSupportStyle}
+            onFeelingChange={setSelfReportedFeeling}
+          />
         ) : (
           <div className="max-w-2xl mx-auto px-4 py-6 space-y-4">
             {messages.map((msg) => (

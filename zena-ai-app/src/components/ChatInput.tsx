@@ -7,10 +7,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
-import { ChatOptions, SelfReportedFeeling, SupportStyle } from "@/lib/chat-types";
 
 interface ChatInputProps {
-  onSend: (message: string, images?: string[], options?: ChatOptions) => void;
+  onSend: (message: string, images?: string[]) => void;
   isLoading: boolean;
 }
 
@@ -29,8 +28,6 @@ function fileToDataUrl(file: File): Promise<string> {
 export function ChatInput({ onSend, isLoading }: ChatInputProps) {
   const [input, setInput] = useState("");
   const [images, setImages] = useState<string[]>([]);
-  const [supportStyle, setSupportStyle] = useState<SupportStyle>("balanced");
-  const [selfReportedFeeling, setSelfReportedFeeling] = useState<SelfReportedFeeling | "">("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -83,14 +80,9 @@ export function ChatInput({ onSend, isLoading }: ChatInputProps) {
   const handleSubmit = () => {
     const trimmed = input.trim();
     if ((!trimmed && images.length === 0) || isLoading) return;
-    onSend(trimmed || "What do you see in this image?", images, {
-      supportStyle,
-      ...(selfReportedFeeling ? { selfReportedFeeling } : {}),
-    });
+    onSend(trimmed || "What do you see in this image?", images);
     setInput("");
     setImages([]);
-    setSupportStyle("balanced");
-    setSelfReportedFeeling("");
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -102,62 +94,6 @@ export function ChatInput({ onSend, isLoading }: ChatInputProps) {
 
   return (
     <div className="border-t border-border bg-background/80 backdrop-blur-sm">
-      <div className="grid gap-2 px-3 pt-3 sm:grid-cols-2 sm:px-4">
-        <label className="text-xs font-medium text-muted-foreground">
-          Response style for this reply
-          <select
-            value={supportStyle}
-            onChange={(event) => {
-              const value = event.target.value;
-              setSupportStyle(
-                value === "listen" || value === "reflect" || value === "next_step"
-                  ? value
-                  : "balanced",
-              );
-            }}
-            disabled={isLoading}
-            className="mt-1 block w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
-          >
-            <option value="balanced">Balanced (default)</option>
-            <option value="listen">Just listen</option>
-            <option value="reflect">Help me reflect</option>
-            <option value="next_step">Suggest one small next step</option>
-          </select>
-        </label>
-        <label className="text-xs font-medium text-muted-foreground">
-          Optional check-in to share with this message
-          <select
-            value={selfReportedFeeling}
-            onChange={(event) => {
-              const value = event.target.value;
-              if (
-                value === "" ||
-                value === "low" ||
-                value === "anxious" ||
-                value === "overwhelmed" ||
-                value === "grieving" ||
-                value === "okay" ||
-                value === "hopeful"
-              ) {
-                setSelfReportedFeeling(value);
-              }
-            }}
-            disabled={isLoading}
-            className="mt-1 block w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
-          >
-            <option value="">No check-in</option>
-            <option value="low">Feeling low</option>
-            <option value="anxious">Feeling anxious</option>
-            <option value="overwhelmed">Feeling overwhelmed</option>
-            <option value="grieving">Grieving a loss</option>
-            <option value="okay">Feeling okay</option>
-            <option value="hopeful">Feeling hopeful</option>
-          </select>
-        </label>
-      </div>
-      <p className="px-3 pt-1 text-[11px] text-muted-foreground sm:px-4">
-        These choices apply only to your next reply; a check-in is not added to Mood Tracker.
-      </p>
       {images.length > 0 && (
         <div className="flex gap-2 px-4 pt-3 flex-wrap">
           {images.map((src, i) => (
