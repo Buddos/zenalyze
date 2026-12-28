@@ -64,11 +64,17 @@ def therapists_view(request):
             if not image.startswith('//') and (image.startswith('/') or image.startswith('https://'))
             else ''
         )
-    user_sessions = (
+    session_candidates = (
         TherapySession.objects.filter(user=request.user)
+        .filter(status__in=('pending', 'scheduled', 'confirmed', 'in_progress', 'rescheduled'))
         .select_related('therapist', 'payment_transaction')
         .order_by('-session_date', '-created_at')
     )
+    now = timezone.now()
+    user_sessions = [
+        session for session in session_candidates
+        if session.room_access_state(now) != 'ended'
+    ]
 
     return render(request, 'therapists/therapists.html', {
         'active_nav': 'therapists',

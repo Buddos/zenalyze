@@ -279,6 +279,39 @@ class TherapistPortalAndUITests(TestCase):
         self.assertContains(response, 'html[data-theme="dark"] .text-secondary')
         self.assertContains(response, 'html[data-theme="auto"] .bg-body-tertiary')
 
+    def test_find_counsellor_hides_expired_sessions_but_keeps_live_sessions(self):
+        self.client.force_login(self.client_user)
+        now = timezone.localtime()
+        expired_therapist = Therapist.objects.create(name='Expired booking counsellor')
+        live_therapist = Therapist.objects.create(name='Live booking counsellor')
+        expired_start = now - timedelta(minutes=60)
+        live_start = now - timedelta(minutes=20)
+        expired_session = TherapySession.objects.create(
+            user=self.client_user,
+            therapist=expired_therapist,
+            session_date=expired_start.date(),
+            session_time=expired_start.time().replace(tzinfo=None),
+            duration_minutes=50,
+            status='scheduled',
+            payment_status='not_required',
+        )
+        TherapySession.objects.create(
+            user=self.client_user,
+            therapist=live_therapist,
+            session_date=live_start.date(),
+            session_time=live_start.time().replace(tzinfo=None),
+            duration_minutes=50,
+            status='scheduled',
+            payment_status='not_required',
+        )
+
+        response = self.client.get(reverse('therapists:therapists'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Expired booking counsellor')
+        self.assertContains(response, 'Live booking counsellor')
+        self.assertTrue(TherapySession.objects.filter(pk=expired_session.pk).exists())
+
     def test_my_appointments_shows_only_the_signed_in_users_bookings(self):
         therapist_user = User.objects.create_user(
             username='appointment_counsellor',
